@@ -1,0 +1,4 @@
+enableMacosAI (RegionSpoof.kext, install.sh, region-kext-load.sh, com.local.regionkext.plist, pcc-diagnose.sh)
+Source: https://github.com/SkyBlue997/enableMacosAI (commit b4c0807803e3)
+Author: SkyBlue997
+License: Apache License 2.0 (see LICENSE in this directory)

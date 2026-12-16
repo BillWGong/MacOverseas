@@ -1,0 +1,311 @@
+#if LAUNCHPAD_TEST
+import AppKit
+
+@main enum OfficialLaunchpadTests {
+    static func main() throws {
+        let _ = NSApplication.shared
+        NSApp.setActivationPolicy(.accessory)
+        let suite = "MacOverseas.OfficialTest." + UUID().uuidString
+        let prefs = UserDefaults(suiteName: suite)!
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally(); prefs.removePersistentDomain(forName: suite) }
+
+        // 0. Built-in RegionSpoof bundled file SHA-256 verification & output classifier (zero sudo)
+        if CommandLine.arguments.count > 1 {
+            let vendorDir = URL(fileURLWithPath: CommandLine.arguments[1])
+            try BuiltInRegionSpoofRunner.verifyBundledFiles(in: vendorDir)
+        }
+        if case .needsPrivacyApproval = RegionSpoofParser.classify(command: .install, exitCode: 0, rawOutput: "kext 需要你先手动批准一次\ncom.local.RegionSpoof 被阻止") {} else {
+            fatalError("expected needsPrivacyApproval")
+        }
+        if case .needsRecoveryMode = RegionSpoofParser.classify(command: .install, exitCode: 1, rawOutput: "当前 SIP 配置仍强制 kext 签名") {} else {
+            fatalError("expected needsRecoveryMode")
+        }
+        if case .succeeded = RegionSpoofParser.classify(command: .install, exitCode: 0, rawOutput: "Apple 智能已开启! GREYMATTER=4") {} else {
+            fatalError("expected succeeded")
+        }
+        if case .needsReboot = RegionSpoofParser.classify(command: .uninstall, exitCode: 0, rawOutput: "已移除 kext / LaunchDaemon") {} else {
+            fatalError("expected needsReboot on uninstall")
+        }
+        precondition(RegionSpoofParser.classify(command: .install, exitCode: 1, rawOutput: "execution error: User canceled. (-128)") == .cancelled)
+        precondition(BuiltInLocaleHelper.targetLocale(currentLocale: "zh-Hans_CN", targetRegion: "US") == "zh-Hans_US")
+        precondition(BuiltInLocaleHelper.targetLocale(currentLocale: "zh_Hans_CN", targetRegion: "US") == "zh_Hans_US")
+        precondition(BuiltInLocaleHelper.targetLocale(currentLocale: "zh_Hant_TW@calendar=gregorian", targetRegion: "US") == "zh_Hant_US@calendar=gregorian")
+
+        // Verify helper partial-failure output parsing never silently reports success
+        if case .partialWarning = BuiltInLocationRunner.parseApplyOutput("applied|country_error:已被其他工具锁定", preset: .applePark, localeNote: "") {} else {
+            fatalError("expected partialWarning when country_error occurs during apply")
+        }
+        if case .partialWarning = BuiltInLocationRunner.parseApplyOutput("applied|country_skipped_missing", preset: .applePark, localeNote: "") {} else {
+            fatalError("expected partialWarning when countryCodeCache.plist is missing")
+        }
+        if case .applied = BuiltInLocationRunner.parseApplyOutput("applied|country_applied:US", preset: .applePark, localeNote: "") {} else {
+            fatalError("expected applied when both location and country succeed")
+        }
+        if case .partialWarning = BuiltInLocationRunner.parseRestoreOutput("restored|country_error:无法解锁", localeNote: "") {} else {
+            fatalError("expected partialWarning when country restore fails")
+        }
+        if case .partialWarning = BuiltInLocationRunner.parseRestoreOutput("location_error:读取失败|country_restored", localeNote: "") {} else {
+            fatalError("expected partialWarning when location restore fails")
+        }
+        if case .restored(let msg) = BuiltInLocationRunner.parseRestoreOutput("nothing", localeNote: ""), msg.contains("未检测到") {} else {
+            fatalError("expected clear nothing-to-restore message")
+        }
+
+        // Verify BuiltInAppleCDNSpeedupRunner outcome parser
+        if case .applied(let msg) = BuiltInAppleCDNSpeedupRunner.parseOutcome(isRestore: false, exitCode: 0, rawOutput: "cdn_speedup_applied|45|金山云国内 CDN"),
+           msg.contains("45ms") && msg.contains("Wi-Fi") && msg.contains("DIRECT") {} else {
+            fatalError("expected clear applied message with Wi-Fi reconnect & DIRECT guidance")
+        }
+        if case .restored(let msg) = BuiltInAppleCDNSpeedupRunner.parseOutcome(isRestore: true, exitCode: 0, rawOutput: "cdn_speedup_restored|2"),
+           msg.contains("/etc/hosts") {} else {
+            fatalError("expected restored outcome for CDN speedup")
+        }
+        precondition(BuiltInAppleCDNSpeedupRunner.parseOutcome(isRestore: false, exitCode: 1, rawOutput: "User canceled. (-128)") == .cancelled)
+
+        // 0b. AI Assistant catalog deduplication & deep-link prompt prefill tests
+        let fakeInstalled: Set<String> = [
+            "/Applications/Antigravity.app",
+            "/Applications/ChatGPT.app",
+            "/Applications/Claude.app",
+        ]
+        let discovered = AIAssistantCatalog.discoverDesktopTargets(
+            fileExists: { fakeInstalled.contains($0) },
+            bundleLocator: { bid in
+                // Simulate unified ChatGPT.app carrying com.openai.codex bundle ID!
+                if bid == "com.openai.codex" { return URL(fileURLWithPath: "/Applications/ChatGPT.app") }
+                return nil
+            },
+            schemesReader: { url in
+                switch url.lastPathComponent {
+                case "Antigravity.app": return ["antigravity"]
+                case "ChatGPT.app": return ["codex"]
+                case "Claude.app": return ["claude"]
+                default: return []
+                }
+            }
+        )
+        // ChatGPT and Codex MUST deduplicate to a single ChatGPT entry!
+        precondition(discovered.map(\.id) == [.antigravity, .chatgptDesktop, .claudeDesktop], "dedup failed: \(discovered.map(\.id))")
+        precondition(discovered[0].supportsAutoPrefill && !discovered[1].supportsAutoPrefill && discovered[2].supportsAutoPrefill)
+
+        // Distinct Codex.app path SHOULD still appear alongside ChatGPT.app
+        let distinctInstalled = fakeInstalled.union(["/Applications/Codex.app"])
+        let discoveredDistinct = AIAssistantCatalog.discoverDesktopTargets(
+            fileExists: { distinctInstalled.contains($0) },
+            bundleLocator: { _ in nil },
+            schemesReader: { _ in ["codex"] }
+        )
+        precondition(discoveredDistinct.contains(where: { $0.id == .chatgptDesktop }) && discoveredDistinct.contains(where: { $0.id == .codexDesktop }))
+
+        // Verify strict RFC-3986 encoding (&, +, =, #, Chinese) and deep link routes
+        let trickyPrompt = "iCloud+ & Apple TV+ #1 a=b\n中文测试"
+        let agyURL = AIHandoffPayloadBuilder.buildLaunchURL(for: discovered[0], fullPrompt: trickyPrompt, compactPrompt: trickyPrompt, cachedPromptPath: nil)!
+        precondition(agyURL.absoluteString.hasPrefix("antigravity://chat?prompt="))
+        precondition(!agyURL.absoluteString.contains("&") && !agyURL.absoluteString.contains("#") && !agyURL.absoluteString.contains("+"))
+
+        // ChatGPT desktop does not support official prompt deep link, so buildLaunchURL returns nil (opens .app + clipboard/auto-paste)
+        precondition(AIHandoffPayloadBuilder.buildLaunchURL(for: discovered[1], fullPrompt: trickyPrompt, compactPrompt: trickyPrompt, cachedPromptPath: nil) == nil)
+
+        let claudeDesktopURL = AIHandoffPayloadBuilder.buildLaunchURL(for: discovered[2], fullPrompt: trickyPrompt, compactPrompt: trickyPrompt, cachedPromptPath: nil)!
+        precondition(claudeDesktopURL.absoluteString.hasPrefix("claude://claude.ai/new?q="))
+
+        let geminiWeb = AIAssistantCatalog.resolveTarget(id: .geminiWeb)!
+        precondition(!geminiWeb.supportsAutoPrefill)
+        precondition(AIHandoffPayloadBuilder.buildLaunchURL(for: geminiWeb, fullPrompt: trickyPrompt, compactPrompt: trickyPrompt, cachedPromptPath: nil)?.absoluteString == "https://gemini.google.com/app")
+        precondition(AIAssistantCatalog.resolveTarget(id: .minimaxWeb)?.webBaseURL?.absoluteString == "https://chat.minimax.io/")
+        precondition(AIAssistantCatalog.resolveTarget(id: .kimiWeb)?.webBaseURL?.absoluteString == "https://www.kimi.com/")
+        precondition(AIAssistantCatalog.resolveTarget(id: .deepseekWeb)?.webBaseURL?.absoluteString == "https://chat.deepseek.com/")
+        precondition(AIAssistantCatalog.resolveTarget(id: .yuanbaoWeb)?.webBaseURL?.absoluteString == "https://yuanbao.tencent.com/")
+        precondition(AIAssistantCatalog.resolveTarget(id: .qwenWeb)?.webBaseURL?.absoluteString == "https://chat.qwen.ai/")
+
+        let chatgptWeb = AIAssistantCatalog.resolveTarget(id: .chatgptWeb)!
+        precondition(chatgptWeb.supportsAutoPrefill)
+        let hugePrompt = String(repeating: "测试Mac外区功能与代理规则配置", count: 400)
+        let compactSample = "简短待办：请帮我修 Apple News"
+        let cappedWebURL = AIHandoffPayloadBuilder.buildLaunchURL(for: chatgptWeb, fullPrompt: hugePrompt, compactPrompt: compactSample, cachedPromptPath: "/tmp/ai-handoff-latest.md")!
+        precondition(cappedWebURL.absoluteString.count <= AIHandoffPayloadBuilder.maxEncodedURLLength)
+        precondition(cappedWebURL.absoluteString.hasPrefix("https://chatgpt.com/?q="))
+
+        let cappedLocalURL = AIHandoffPayloadBuilder.buildLaunchURL(for: discovered[0], fullPrompt: hugePrompt, compactPrompt: compactSample, cachedPromptPath: "/Users/test/Library/Caches/MacOverseas/ai-handoff-latest.md")!
+        precondition(cappedLocalURL.absoluteString.count <= AIHandoffPayloadBuilder.maxEncodedURLLength)
+        precondition(cappedLocalURL.absoluteString.contains("ai-handoff-latest.md"))
+
+        let app = AppDelegate(defaults: prefs, pasteboard: board)
+        app.prepareWindow()
+        app.window.appearance = NSAppearance(named: .aqua)
+
+        // 1. Overseas Mac with CN countryd -> built-in location destinations (no external MacGPS jump!)
+        let overseas = DeviceRegionClass.nativeOverseas(code: "LL/A")
+        let snap = makeSnapshot(region: overseas, countrydCombined: ["CN"])
+        let state = LaunchpadState(snapshot: snap, manualConfirmed: ["gpt.step2"])
+        precondition(state.status(for: .appleNews) == .remaining(1))
+        precondition(state.status(for: .intlMaps) == .remaining(1))
+        precondition(state.status(for: .chatgptExtension) == .available)
+        precondition(state.status(for: .devAndSafety) == .recovery && !state.pendingScenarios.contains(.devAndSafety))
+
+        let newsAct = state.nextAction(for: state.remainingSteps(for: .appleNews).first!)
+        precondition(newsAct.destination == .builtInLocation(preset: .applePark, switchRegionToUS: true))
+        let mapsAct = state.nextAction(for: state.remainingSteps(for: .intlMaps).first!)
+        precondition(mapsAct.destination == .builtInLocation(preset: .sanFrancisco, switchRegionToUS: false))
+
+        let batchPrompt = state.buildAIHandoff(for: nil)!
+        precondition(batchPrompt.contains("Apple News") && batchPrompt.contains("国际版地图") && batchPrompt.contains("全程不要关闭 SIP"))
+        precondition(!batchPrompt.contains(snap.macGPS!.path))
+
+        // 2. Mainland China (CH/A) Apple Silicon -> in-app Recovery Guide when SIP enabled, 1-click install when SIP allows kext!
+        let chLockedSIP = makeSnapshot(region: .chinaMainland(code: "CH/A"), kextDisabled: false, countrydCombined: ["US"])
+        let chLockedState = LaunchpadState(snapshot: chLockedSIP, manualConfirmed: [])
+        let actLocked = chLockedState.nextAction(for: chLockedState.remainingSteps(for: .appleIntelligence).first!)
+        precondition(actLocked.destination == .builtInRecoveryGuide)
+
+        let chUnlockedSIP = makeSnapshot(region: .chinaMainland(code: "CH/A"), kextDisabled: true, countrydCombined: ["US"])
+        let chUnlockedState = LaunchpadState(snapshot: chUnlockedSIP, manualConfirmed: [])
+        let actUnlocked = chUnlockedState.nextAction(for: chUnlockedState.remainingSteps(for: .appleIntelligence).first!)
+        precondition(actUnlocked.destination == .builtInRegionSpoofInstall)
+
+        // Native overseas Mac with amfi_get_out_of_my_way must NOT install RegionSpoof.kext!
+        let overseasAMFI = makeSnapshot(region: .nativeOverseas(code: "LL/A"), amfiBypass: true, countrydCombined: ["US"])
+        let overseasAMFIState = LaunchpadState(snapshot: overseasAMFI, manualConfirmed: [])
+        let actOverseasAMFI = overseasAMFIState.nextAction(for: overseasAMFIState.remainingSteps(for: .appleIntelligence).first!)
+        precondition(actOverseasAMFI.destination == .copyBootArgsCleanup, "overseas Mac with AMFI bypass must clean boot-args instead of installing kext")
+
+        // Already-overseas countryd with CN AppleLocale -> zero-sudo one-click region switch for both News and Spotlight!
+        let usCountryCNLocale = makeSnapshot(region: overseas, locale: "zh-Hans_CN", regionCode: "CN", countrydCombined: ["US"])
+        let localeOnlyState = LaunchpadState(snapshot: usCountryCNLocale, manualConfirmed: [])
+        precondition(localeOnlyState.nextAction(for: localeOnlyState.remainingSteps(for: .appleNews).first!).destination == .builtInSwitchRegionToUS)
+        precondition(localeOnlyState.nextAction(for: localeOnlyState.remainingSteps(for: .spotlightWeather).first!).destination == .builtInSwitchRegionToUS)
+
+        // 3. Intel Mac -> unsupported only for AI, still supports Apple News / Maps
+        let intelState = LaunchpadState(snapshot: makeSnapshot(isArm64: false), manualConfirmed: [])
+        precondition(intelState.status(for: .appleIntelligence) == .unsupported && intelState.status(for: .appleNews) == .available)
+
+        // 4. Native UI tile grid, hit-testing, modal choice, recovery guide, AI copy & manual confirm flow
+        let rootView = app.window.contentView!
+        let tiles = (rootView as! LaunchpadBackdropView).grid.subviews.compactMap { $0 as? LaunchTileButton }
+        precondition(tiles.count == 8)
+
+        func findButton(_ title: String, inside parent: NSView) -> NSButton? {
+            if let b = parent as? NSButton, b.title == title || b.accessibilityLabel() == title { return b }
+            for sub in parent.subviews { if let hit = findButton(title, inside: sub) { return hit } }
+            return nil
+        }
+        func click(_ title: String) {
+            let scope = app.overlay?.body ?? (rootView as! LaunchpadBackdropView).grid
+            guard let b = findButton(title, inside: scope) else { fatalError("missing button: \(title)") }
+            precondition(b.isEnabled && !b.isHidden)
+            rootView.layoutSubtreeIfNeeded()
+            let center = NSPoint(x: b.bounds.midX, y: b.bounds.midY)
+            let pt = b.convert(center, to: rootView.superview)
+            precondition(rootView.hitTest(pt) === b, "Hit target mismatch for \(title)")
+            b.performClick(nil)
+            rootView.layoutSubtreeIfNeeded()
+        }
+
+        // Verify CH/A recovery guide opens in-app cleanly
+        app.apply(snapshot: chLockedSIP, confirmed: [])
+        tiles[0].performClick(nil)
+        click("软件内直接搞定")
+        click("查看 3 步恢复模式引导")
+        click("复制恢复模式命令")
+        precondition(board.string(forType: .string) == "csrutil enable --without kext")
+        click("关闭")
+
+        // Verify overseas batch handoff, emoji-free AI selector buttons (including Gemini / DeepSeek / ChatGPT Web / More AI), & manual confirmation
+        app.apply(snapshot: snap, confirmed: ["gpt.step2"])
+        rootView.layoutSubtreeIfNeeded()
+        click("交给 AI 全搞定")
+        precondition(board.string(forType: .string) == batchPrompt)
+        precondition(findButton("Gemini", inside: app.overlay!.body) != nil)
+        precondition(findButton("DeepSeek", inside: app.overlay!.body) != nil)
+        precondition(findButton("ChatGPT 网页", inside: app.overlay!.body) != nil)
+        precondition(findButton("更多 AI ▾", inside: app.overlay!.body) != nil)
+        precondition(findButton("自动 ⌘V：关", inside: app.overlay!.body) != nil || findButton("自动 ⌘V：开", inside: app.overlay!.body) != nil)
+        click("关闭")
+
+        let readySnap = makeSnapshot(region: overseas)
+        app.apply(snapshot: readySnap, confirmed: [])
+        tiles[1].performClick(nil)
+        click("我花 30 秒自己点")
+        click("我已确认完成")
+        precondition(app.state!.pendingScenarios.isEmpty)
+        click("关闭")
+        precondition(findButton("交给 AI 全搞定", inside: rootView)!.isHidden)
+
+        // Verify Proxy Cleanliness titlebar pill, modal overlay, metric tiles, Apple CDN strip, and sanitized copy
+        click("纯净度 72 · 较纯净")
+        precondition(app.overlay != nil)
+        precondition(findButton("重新测速体检", inside: app.overlay!.body) != nil)
+        precondition(findButton("复制脱敏报告", inside: app.overlay!.body) != nil)
+        precondition(findButton("让 AI 帮优化", inside: app.overlay!.body) != nil)
+        precondition(findButton("复制直连规则", inside: app.overlay!.body) != nil)
+        click("复制脱敏报告")
+        let copiedClean = board.string(forType: .string) ?? ""
+        precondition(copiedClean.contains("较纯净 · 72 分") && copiedClean.contains("45.78.*.*") && !copiedClean.contains("45.78.76.111") && copiedClean.contains("Apple 模型下载 CDN"))
+        precondition(findButton("已复制报告", inside: app.overlay!.body) != nil)
+        click("关闭")
+        precondition(app.overlay == nil && findButton("纯净度 72 · 较纯净", inside: rootView)!.isEnabled)
+
+        // Verify slow-proxied Apple CDN surfaces notice in Apple Intelligence + Cleanliness modal + Recovery card when hosts active
+        let slowCDNSnap = SystemEnvironmentSnapshot(
+            hardwareModel: "Mac15,9",
+            architecture: "Apple Silicon (arm64)",
+            isAppleSilicon: true,
+            osVersionString: "Version 27.2.1",
+            regionClass: overseas,
+            sip: SIPStatusInfo(rawSummary: "Enabled", isEnabled: true, isCustom: false, kextSigningDisabled: false),
+            hasRegionSpoofKext: false,
+            amfiBypassDetected: false,
+            macGPS: nil,
+            detectedProxyClient: .clashYAML,
+            detectedProxyAppName: "Clash Verge",
+            detectedProxyAppPath: "/Applications/Clash Verge.app",
+            primaryLanguage: "en-US",
+            localeIdentifier: "zh-Hans_US",
+            systemRegionCode: "US",
+            countrydPresent: true,
+            countrydLocked: true,
+            countrydCombined: ["US"],
+            countrydWiFi: ["US"],
+            countrydGeoIP: ["US"],
+            geoServicesCountryCode: "US",
+            tileGroupStatus: .international,
+            eligibility: readySnap.eligibility,
+            probes: makeProbes(appleCDN: AppleCDNProbeSnapshot(
+                status: .slowProxied(edgeLabel: "美国洛杉矶边缘", handshakeMs: 1031, fakeIP: true),
+                handshakeMs: 1031,
+                totalMs: 1400,
+                edgeHint: "美国洛杉矶边缘",
+                fakeIPDetected: true
+            )),
+            appleCDNSpeedup: AppleCDNSpeedupState(activeUAFDownloadCount: 1, hostsSpeedupActive: true, hostsSpeedupMarkers: ["# temp-apple-cdn-speedup"])
+        )
+        app.apply(snapshot: slowCDNSnap, confirmed: ["gpt.step2"])
+        precondition(app.state!.shouldShowAppleCDNNotice)
+        tiles[7].performClick(nil) // Recovery card shows restore CDN button when hostsSpeedupActive
+        precondition(findButton("一键还原 Apple CDN 临时加速", inside: app.overlay!.body) != nil)
+        click("关闭")
+        tiles[0].performClick(nil) // Apple Intelligence available modal offers CDN speedup management
+        click("模型卡 13%？去提速")
+        precondition(findButton("一键还原临时 CDN 加速", inside: app.overlay!.body) != nil)
+        click("复制直连规则（长期治本）")
+        precondition((board.string(forType: .string) ?? "").contains("DOMAIN-SUFFIX,cdn-apple.com,DIRECT"))
+        click("关闭")
+        app.apply(snapshot: readySnap, confirmed: ["gpt.step2"])
+        precondition(!app.state!.shouldShowAppleCDNNotice, "no CDN clutter when fast and idle")
+
+        // Verify "给作者加 Star" titlebar button, modal overlay, and copy-repo-link action
+        click("给作者加 Star")
+        precondition(app.overlay != nil)
+        precondition(findButton("前往 GitHub 给作者点 Star", inside: app.overlay!.body) != nil)
+        precondition(findButton("顺手给 MacGPS 点 Star", inside: app.overlay!.body) != nil)
+        click("复制仓库链接")
+        precondition(board.string(forType: .string) == LocalSystemInspector.projectHomeURL)
+        precondition(findButton("已复制链接", inside: app.overlay!.body) != nil)
+        click("关闭")
+        precondition(app.overlay == nil && findButton("给作者加 Star", inside: rootView)!.isEnabled)
+
+        print("PASS: all-in-one SHA-256 verification, RegionSpoof parser, built-in location/CH-A flows, star support modal, and 8-tile UI tests passed.")
+    }
+}
+#endif

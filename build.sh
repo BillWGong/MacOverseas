@@ -1,0 +1,115 @@
+#!/bin/bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+OUT_APP="${1:-$ROOT/dist/Mac外区伴侣.app}"
+VENDOR_AI="$ROOT/Vendor/enableMacosAI"
+BUILD_TMP="$(mktemp -d)"
+trap 'rm -rf "$BUILD_TMP"' EXIT
+
+sha_file() {
+  local h
+  h="$(/usr/bin/shasum -a 256 < "$1")"
+  printf '%s' "${h%% *}"
+}
+
+echo "[1/8] Syncing shared rules.json -> GeneratedRules.swift & docs/rules.generated.js..."
+python3 "$ROOT/Tools/sync-rules.py"
+
+echo "[2/8] Building Universal 2 MacLocationHelper & pinning SHA-256 digests..."
+SDK="$(xcrun --sdk macosx --show-sdk-path)"
+for ARCH in arm64 x86_64; do
+  xcrun swiftc -O -swift-version 5 -sdk "$SDK" -target "$ARCH-apple-macos13.0" \
+    "$ROOT/Helper/LocationCore.swift" "$ROOT/Helper/main.swift" -o "$BUILD_TMP/helper-$ARCH"
+done
+HELPER_BIN="$BUILD_TMP/MacLocationHelper"
+lipo -create "$BUILD_TMP/helper-arm64" "$BUILD_TMP/helper-x86_64" -output "$HELPER_BIN"
+chmod 755 "$HELPER_BIN"
+codesign --force --sign - --identifier com.chuupiaye.macoverseas.helper --options runtime "$HELPER_BIN"
+
+HELPER_SHA="$(sha_file "$HELPER_BIN")"
+HELPER_SIZE="$(/usr/bin/stat -f %z "$HELPER_BIN")"
+
+AI_INSTALL_SHA="$(sha_file "$VENDOR_AI/install.sh")"
+AI_LOADER_SHA="$(sha_file "$VENDOR_AI/region-kext-load.sh")"
+AI_PLIST_SHA="$(sha_file "$VENDOR_AI/com.local.regionkext.plist")"
+AI_PCC_SHA="$(sha_file "$VENDOR_AI/pcc-diagnose.sh")"
+AI_KEXT_BIN_SHA="$(sha_file "$VENDOR_AI/RegionSpoof.kext/Contents/MacOS/RegionSpoof")"
+AI_KEXT_PLIST_SHA="$(sha_file "$VENDOR_AI/RegionSpoof.kext/Contents/Info.plist")"
+
+PINNED_SWIFT="$BUILD_TMP/PinnedAssets.swift"
+cat > "$PINNED_SWIFT" <<EOF
+// Auto-generated at build time by build.sh. Do not edit manually.
+let expectedLocationHelperSHA256 = "$HELPER_SHA"
+let expectedLocationHelperSize = $HELPER_SIZE
+let expectedEnableAIInstallSHSHA256 = "$AI_INSTALL_SHA"
+let expectedEnableAILoaderSHSHA256 = "$AI_LOADER_SHA"
+let expectedEnableAIPlistSHA256 = "$AI_PLIST_SHA"
+let expectedEnableAIPCCSHSHA256 = "$AI_PCC_SHA"
+let expectedEnableAIKextBinSHA256 = "$AI_KEXT_BIN_SHA"
+let expectedEnableAIKextPlistSHA256 = "$AI_KEXT_PLIST_SHA"
+EOF
+
+CORE_SOURCES=("$ROOT/Sources/GeneratedRules.swift" "$ROOT/Sources/CompanionCore.swift")
+APP_SOURCES=(
+  "$ROOT/Sources/GeneratedRules.swift"
+  "$ROOT/Sources/CompanionCore.swift"
+  "$ROOT/Sources/NetworkProber.swift"
+  "$PINNED_SWIFT"
+  "$ROOT/Sources/BuiltInEngines.swift"
+  "$ROOT/Sources/AIHandoff.swift"
+  "$ROOT/Sources/GlassUI.swift"
+  "$ROOT/Sources/LaunchpadLogic.swift"
+  "$ROOT/Sources/LaunchpadViews.swift"
+  "$ROOT/Sources/main.swift"
+)
+FRAMEWORKS=(-framework AppKit -framework ApplicationServices -framework Foundation -framework IOKit -framework QuartzCore -framework SystemConfiguration -framework Security -framework CoreServices)
+
+echo "[3/8] Running CompanionCore & Swift<->JS parity unit tests..."
+swiftc -O -framework Foundation -framework IOKit -framework SystemConfiguration -framework Security -framework CoreServices -framework JavaScriptCore \
+  "${CORE_SOURCES[@]}" "$ROOT/Tests/main.swift" -o "$BUILD_TMP/core-tests"
+"$BUILD_TMP/core-tests" "$ROOT"
+
+echo "[4/8] Running official Launchpad UI & built-in engine tests (zero sudo)..."
+{
+  sed -n '/^func makeProbes(/,/^test(/{ /^test(/!p; }' "$ROOT/Tests/main.swift"
+} | swiftc -O -parse-as-library -whole-module-optimization -module-name MacOverseas -D LAUNCHPAD_TEST "${FRAMEWORKS[@]}" \
+  "${APP_SOURCES[@]}" "$ROOT/Tests/LaunchpadTests.swift" - -o "$BUILD_TMP/ui-tests"
+"$BUILD_TMP/ui-tests" "$VENDOR_AI"
+
+if [ ! -f "$ROOT/AppIcon.icns" ]; then
+  echo "[5/8] Generating AppIcon.icns..."
+  swift "$ROOT/Tools/make-icon.swift" "$ROOT/AppIcon.icns"
+else
+  echo "[5/8] Using existing AppIcon.icns"
+fi
+
+echo "[6/8] Compiling Universal 2 binaries (arm64 + x86_64)..."
+BUILD_FLAGS=(-O -parse-as-library -whole-module-optimization -module-name MacOverseas "${FRAMEWORKS[@]}")
+swiftc "${BUILD_FLAGS[@]}" -target arm64-apple-macos13.0 "${APP_SOURCES[@]}" -o "$BUILD_TMP/MacOverseas-arm64"
+swiftc "${BUILD_FLAGS[@]}" -target x86_64-apple-macos13.0 "${APP_SOURCES[@]}" -o "$BUILD_TMP/MacOverseas-x86_64"
+lipo -create -output "$BUILD_TMP/MacOverseas" "$BUILD_TMP/MacOverseas-arm64" "$BUILD_TMP/MacOverseas-x86_64"
+
+echo "[7/8] Assembling all-in-one app bundle..."
+STAGE_APP="$BUILD_TMP/Mac外区伴侣.app"
+mkdir -p "$STAGE_APP/Contents/MacOS" "$STAGE_APP/Contents/Helpers" "$STAGE_APP/Contents/Resources/enableMacosAI"
+cp "$BUILD_TMP/MacOverseas" "$STAGE_APP/Contents/MacOS/MacOverseas"
+chmod 755 "$STAGE_APP/Contents/MacOS/MacOverseas"
+cp "$HELPER_BIN" "$STAGE_APP/Contents/Helpers/MacLocationHelper"
+chmod 755 "$STAGE_APP/Contents/Helpers/MacLocationHelper"
+cp -R "$VENDOR_AI/." "$STAGE_APP/Contents/Resources/enableMacosAI/"
+cp "$ROOT/Info.plist" "$STAGE_APP/Contents/Info.plist"
+cp "$ROOT/AppIcon.icns" "$STAGE_APP/Contents/Resources/AppIcon.icns"
+cp "$ROOT/LICENSE" "$STAGE_APP/Contents/Resources/LICENSE"
+cp "$ROOT/rules.json" "$STAGE_APP/Contents/Resources/rules.json"
+
+echo "[8/8] Ad-hoc signing & verifying..."
+codesign --force --sign - --entitlements "$ROOT/Entitlements.plist" "$STAGE_APP"
+codesign --verify --deep --strict --all-architectures "$STAGE_APP"
+[[ "$(sha_file "$STAGE_APP/Contents/Helpers/MacLocationHelper")" == "$HELPER_SHA" ]]
+
+mkdir -p "$(dirname "$OUT_APP")"
+rm -rf "$OUT_APP"
+mv "$STAGE_APP" "$OUT_APP"
+lipo -info "$OUT_APP/Contents/MacOS/MacOverseas"
+echo "Built: $OUT_APP"
