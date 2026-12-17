@@ -5,19 +5,24 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 ## [Unreleased] - 2026-12-16
 
 ### 更新内容
+- **新增三段式「GitHub 验网 + 解锁里程碑」有机点 Star 引导（全程免费用爱发电、零强制、防打扰）**：
+  1. **首次启动「GitHub 连通性验网 + 顺手点 Star」引导**：应用首次打开时实时探测 `api.github.com/repos/yushu-ing/MacOverseas`（超时自动回退 `HEAD github.com`）展示毫秒级延迟与 Star 数，说明能顺畅访问 GitHub 是解锁外区功能的最低网络门槛；后台并行完成 8 项体检，可一键「打开 GitHub 验网并点 Star」或点「先直接体检，稍后再说」零门槛进入。
+  2. **Apple 智能（Siri AI）完美解锁庆祝弹窗**：仅在真实完成从「未就绪 → 已可用」（支持跨 Mac 重启状态持久化）后触发一次，引导用爱发电点 Star 支持持续更新免费黑科技软件。
+  3. **全功能大满贯解锁庆祝弹窗**：本机全部外区功能就绪时触发一次；若与 Siri AI 同时达成，仅弹出大满贯弹窗绝不连环打扰；一旦用户点过任意 Star 按钮，所有自动引导永久静默。
 - 将应用内与文档中的项目仓库、点 Star 按钮、GitHub Star 数接口及网页指南地址全部更新为正式仓库 `https://github.com/yushu-ing/MacOverseas`（GitHub API：`https://api.github.com/repos/yushu-ing/MacOverseas`，GitHub Pages：`https://yushu-ing.github.io/MacOverseas/`）。
 
 ### 修改内容
-- `Sources/CompanionCore.swift`：更新 `LocalSystemInspector.projectHomeURL`、`projectStarAPIURL` 与 `webGuideURL`。
-- `Sources/main.swift`：更新「给作者加个 Star」弹窗徽章文案为 `GitHub · yushu-ing/MacOverseas`。
-- `docs/index.html`、`README.md`：同步顶部「给作者加 Star」、Releases 下载与网页版指南链接。
-- `Tests/LaunchpadTests.swift`：补充 Star 弹窗仓库地址与复制链接断言校验。
+- `Sources/LaunchpadLogic.swift`：新增 `StarPromptContext`、`GitHubConnectivityStatus`、`StarPromptFlags` 与纯函数状态机 `StarPromptCoordinator`。
+- `Sources/main.swift`：新增实时 GitHub 连通性 + Star 数探测（含 `HEAD` 回退）、三段式 Star 引导与庆祝弹窗、跨重启未完成状态追踪，以及「给作者加个 Star」手动入口的实时验网状态与「用爱发电」文案。
+- `Sources/CompanionCore.swift`、`docs/index.html`、`README.md`：更新 `projectHomeURL`、`projectStarAPIURL` 与 `webGuideURL` 为 `yushu-ing/MacOverseas`。
+- `Tests/LaunchpadTests.swift`：补齐开机验网、Siri AI 解锁、全功能大满贯、跨重启触发、同帧防双弹、已点 Star 永久静默、GitHub 徽章文案与弹窗按钮全套单测。
 
 ### 原因与踩坑
 - 仓库已正式托管至 `yushu-ing/MacOverseas`，原占位地址 `chuupiAye/mac-overseas` 会导致点击 Star 或拉取 Star 数量 404；保留 `CFBundleIdentifier`（`com.chuupiaye.macoverseas`）与配套 `MacGPS`（`chuupiAye/macgps`）地址不变，避免影响已存用户偏好与辅助功能授权。
+- 解锁 Apple 智能与定位后通常需要重启 Mac 才变绿，因此把 `seenAIPending` / `seenAnyPending` 持久化到 `UserDefaults`，且把里程碑消费与弹窗展示解耦（`consumeUnlockMilestone` 仅在真正弹窗时才置位），既能在重启回到软件时精准庆祝，又绝不会在首次已就绪的机器上误弹或静默吞掉提示。
 
 ### 验证方式
-- 全仓检索确认零残留 `chuupiAye/mac-overseas` 旧链接；`bash build.sh` 0 警告编译通过，15/15 核心单测与 Launchpad UI（含 Star 弹窗链接校验）全部通过，并已更新至 `/Applications/Mac外区伴侣.app` 验签启动。
+- 全仓检查确认零残留旧链、0 源码 emoji；`bash build.sh` 0 警告编译通过，15/15 核心与 Swift↔JS 一致性单测及 Launchpad UI（含三段式 Star 状态机与弹窗交互）全部通过，并已更新至 `/Applications/Mac外区伴侣.app` 验签启动。
 
 ## [Unreleased] - 2026-12-15
 
