@@ -126,6 +126,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var heading: NSTextField!
     private var statusBadge: GlassBadgePill!
     private var batchAIButton: LaunchActionButton!
+    private var macGPSButton: LaunchActionButton!
     private var cleanlinessButton: LaunchActionButton!
     private var starButton: LaunchActionButton!
     private var moreButton: LaunchActionButton!
@@ -207,6 +208,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let grid = surface.grid
+        macGPSButton = grid.place(
+            LaunchActionButton(
+                "MacGPS 定位",
+                symbol: "location.fill",
+                symbolTint: .systemBlue
+            ) { [weak self] _ in
+                self?.showMacGPSModal()
+            },
+            132, 8, 118, 29
+        )
+        macGPSButton.font = .systemFont(ofSize: 12, weight: .medium)
+        macGPSButton.toolTip = "打开配套定位工具 MacGPS（自由选点、大陆/港澳台纠偏、与本软件备份互通，⌘L）"
+
         cleanlinessButton = grid.place(
             LaunchActionButton(
                 "网络体检中…",
@@ -292,7 +306,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let aiAll = MenuClosureItem("一键交给 AI 全搞定", key: "p") { [weak self] in self?.handoffToAI(nil) }
         aiAll.keyEquivalentModifierMask = [.command, .shift]
         tools.addItem(aiAll)
-        tools.addItem(MenuClosureItem("需要地图选点？打开 MacGPS") { [weak self] in self?.openExternalMacGPS() })
+        tools.addItem(MenuClosureItem("MacGPS 定位工具", key: "l") { [weak self] in self?.showMacGPSModal() })
         tools.addItem(MenuClosureItem("打开网页版指南", key: "g") { [weak self] in self?.openExternalURL(LocalSystemInspector.webGuideURL) })
         tools.addItem(.separator())
         tools.addItem(MenuClosureItem("给作者加 Star（GitHub）") { [weak self] in self?.showStarSupportModal() })
@@ -464,6 +478,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay = nil
         surface.grid.setAccessibilityHidden(false)
         for tile in tiles.values { tile.isEnabled = true }
+        macGPSButton.isEnabled = true
         cleanlinessButton.isEnabled = !checking
         starButton.isEnabled = true
         moreButton.isEnabled = true
@@ -480,6 +495,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay = nil
         for tile in tiles.values { tile.isEnabled = false }
         batchAIButton.isEnabled = false
+        macGPSButton.isEnabled = false
         cleanlinessButton.isEnabled = false
         starButton.isEnabled = false
         moreButton.isEnabled = false
@@ -1883,6 +1899,81 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #if !LAUNCHPAD_TEST
         probeGitHubConnectivity(force: context == .onboardingNetworkCheck)
         #endif
+    }
+
+    private func showMacGPSModal() {
+        let modalW: CGFloat = 446
+        let modalH: CGFloat = 266
+        let body = presentPopover(width: modalW, height: modalH)
+        let installed = state?.snapshot.macGPS ?? LocalSystemInspector.findMacGPSInstallInfo()
+
+        let iconView = NSImageView()
+        if let info = installed, FileManager.default.fileExists(atPath: info.path) {
+            iconView.image = NSWorkspace.shared.icon(forFile: info.path)
+            iconView.imageScaling = .scaleProportionallyUpOrDown
+        } else {
+            iconView.image = NSImage(systemSymbolName: "location.circle.fill", accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: 36, weight: .medium))
+            iconView.contentTintColor = .systemBlue
+        }
+        body.place(iconView, ((modalW - 46) / 2).rounded(), 14, 46, 46)
+        body.addText("MacGPS · Mac 定位修改", 22, 64, modalW - 44, 24, size: 17, weight: .semibold)
+
+        let badgeText = installed.map { "本机已安装 · \($0.displayLabel)" } ?? "免费开源配套项目 · chuupiAye/macgps"
+        let badgeTint: NSColor = installed != nil ? .systemGreen : .systemBlue
+        let badge = GlassBadgePill(text: badgeText, tint: badgeTint, fontSize: 11)
+        let badgeW = max(190, min(modalW - 40, badge.fittingSize.width + 12))
+        body.place(badge, ((modalW - badgeW) / 2).rounded(), 94, badgeW, 22)
+
+        body.addText(
+            "自由在地图选点修改 Mac 系统定位，内置精准大陆与港澳台边界纠偏，支持解析高德 / Apple / Google 分享链接，并与本软件共用同一份安全还原备份。",
+            26, 122, modalW - 52, 52,
+            size: 12.5, secondary: true
+        )
+
+        if installed != nil {
+            body.place(
+                LaunchActionButton("打开 MacGPS 自由选点", symbol: "location.fill", primary: true) { [weak self] _ in
+                    self?.dismissOverlay()
+                    self?.openExternalMacGPS()
+                },
+                24, 180, modalW - 48, 36
+            )
+        } else {
+            body.place(
+                LaunchActionButton("前往 GitHub 下载 MacGPS", symbol: "arrow.down.circle.fill", primary: true) { [weak self] _ in
+                    self?.dismissOverlay()
+                    self?.openExternalURL(LocalSystemInspector.macGPSReleaseURL)
+                },
+                24, 180, modalW - 48, 36
+            )
+        }
+
+        let halfW = floor((modalW - 48 - 10) / 2)
+        if installed != nil {
+            let starGPSBtn = LaunchActionButton("给 MacGPS 点 Star", symbol: "star.fill") { [weak self] _ in
+                self?.openGitHubStarPage(
+                    urlString: LocalSystemInspector.macGPSHomeURL,
+                    hudMessage: "已打开 MacGPS 项目页，点一下右上角 Star 即可支持作者"
+                )
+            }
+            starGPSBtn.font = .systemFont(ofSize: 12, weight: .medium)
+            body.place(starGPSBtn, 24, 224, halfW, 30)
+        } else {
+            let builtInBtn = LaunchActionButton("先用内置一键切美区定位", symbol: "wand.and.stars") { [weak self] _ in
+                self?.confirmAndApplyBuiltInLocation(preset: .applePark, switchRegionToUS: false)
+            }
+            builtInBtn.font = .systemFont(ofSize: 12, weight: .medium)
+            body.place(builtInBtn, 24, 224, halfW, 30)
+        }
+
+        let copyBtn = LaunchActionButton("复制 MacGPS 链接", symbol: "doc.on.doc") { [weak self] sender in
+            if self?.copyToPasteboard(LocalSystemInspector.macGPSHomeURL) == true {
+                sender.title = "已复制链接"
+            }
+        }
+        copyBtn.font = .systemFont(ofSize: 12, weight: .medium)
+        body.place(copyBtn, 24 + halfW + 10, 224, halfW, 30)
     }
 
     private func showAbout() {

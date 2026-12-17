@@ -360,6 +360,19 @@ import AppKit
         click("下次再说")
         precondition(app.overlay == nil)
 
+        // Verify "MacGPS 定位" titlebar pill, modal overlay, and copy-MacGPS-link action
+        click("MacGPS 定位")
+        precondition(app.overlay != nil)
+        precondition(
+            findButton("打开 MacGPS 自由选点", inside: app.overlay!.body) != nil ||
+            findButton("前往 GitHub 下载 MacGPS", inside: app.overlay!.body) != nil
+        )
+        click("复制 MacGPS 链接")
+        precondition(board.string(forType: .string) == LocalSystemInspector.macGPSHomeURL)
+        precondition(findButton("已复制链接", inside: app.overlay!.body) != nil)
+        click("关闭")
+        precondition(app.overlay == nil && findButton("MacGPS 定位", inside: rootView)!.isEnabled)
+
         // Verify "给作者加 Star" titlebar button, modal overlay, and copy-repo-link action
         precondition(LocalSystemInspector.projectHomeURL == "https://github.com/yushu-ing/MacOverseas")
         precondition(LocalSystemInspector.projectStarAPIURL == "https://api.github.com/repos/yushu-ing/MacOverseas")
