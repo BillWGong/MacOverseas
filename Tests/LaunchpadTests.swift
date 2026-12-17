@@ -229,8 +229,12 @@ import AppKit
         click("我花 30 秒自己点")
         click("我已确认完成")
         precondition(app.state!.pendingScenarios.isEmpty)
-        click("关闭")
-        precondition(findButton("交给 AI 全搞定", inside: rootView)!.isHidden)
+        // Completing the final pending step triggers the one-time "All Unlocked" Star celebration modal!
+        precondition(app.overlay != nil)
+        precondition(findButton("前往 GitHub 点 Star 支持作者", inside: app.overlay!.body) != nil)
+        precondition(findButton("已就绪，先用起来", inside: app.overlay!.body) != nil)
+        click("已就绪，先用起来")
+        precondition(app.overlay == nil && findButton("交给 AI 全搞定", inside: rootView)!.isHidden)
 
         // Verify Proxy Cleanliness titlebar pill, modal overlay, metric tiles, Apple CDN strip, and sanitized copy
         click("纯净度 72 · 较纯净")
@@ -294,6 +298,68 @@ import AppKit
         app.apply(snapshot: readySnap, confirmed: ["gpt.step2"])
         precondition(!app.state!.shouldShowAppleCDNNotice, "no CDN clutter when fast and idle")
 
+        // Verify StarPromptCoordinator state machine (onboarding, Siri AI unlock, All unlocked, cross-reboot, no double-prompt, silent once starred)
+        precondition(StarPromptCoordinator.shouldShowOnboarding(flags: .empty))
+        var seenOnb = StarPromptFlags.empty
+        seenOnb.seenOnboarding = true
+        precondition(!StarPromptCoordinator.shouldShowOnboarding(flags: seenOnb))
+        var starredFlags = StarPromptFlags.empty
+        starredFlags.hasStarred = true
+        precondition(!StarPromptCoordinator.shouldShowOnboarding(flags: starredFlags))
+
+        let allReadyState = LaunchpadState(snapshot: readySnap, manualConfirmed: ["gpt.step2"])
+        let aiReadyNewsPendingState = LaunchpadState(snapshot: usCountryCNLocale, manualConfirmed: ["gpt.step2"])
+        precondition(aiReadyNewsPendingState.status(for: .appleIntelligence) == .available && !aiReadyNewsPendingState.pendingScenarios.isEmpty)
+        // Already ready on first launch -> do NOT falsely celebrate
+        let (firstRunPrompt, _) = StarPromptCoordinator.evaluateUnlockMilestone(previous: nil, current: allReadyState, flags: .empty)
+        precondition(firstRunPrompt == nil, "must not celebrate on already-ready first launch")
+
+        // Pending CH/A -> AI unlocked while News still pending -> celebrates .aiUnlocked ONCE
+        let (aiPrompt, afterAI) = StarPromptCoordinator.evaluateUnlockMilestone(previous: chLockedState, current: aiReadyNewsPendingState, flags: .empty)
+        precondition(aiPrompt == .aiUnlocked && afterAI.promptedAIUnlocked && !afterAI.promptedAllUnlocked)
+        let (aiRepeat, _) = StarPromptCoordinator.evaluateUnlockMilestone(previous: chLockedState, current: aiReadyNewsPendingState, flags: afterAI)
+        precondition(aiRepeat == nil, "AI unlock celebration must fire at most once")
+
+        // Remaining News fixed -> all unlocked -> celebrates .allUnlocked ONCE
+        let (allPrompt, afterAll) = StarPromptCoordinator.evaluateUnlockMilestone(previous: aiReadyNewsPendingState, current: allReadyState, flags: afterAI)
+        precondition(allPrompt == .allUnlocked && afterAll.promptedAllUnlocked)
+        let (allRepeat, _) = StarPromptCoordinator.evaluateUnlockMilestone(previous: aiReadyNewsPendingState, current: allReadyState, flags: afterAll)
+        precondition(allRepeat == nil, "all-unlocked celebration must fire at most once")
+
+        // Simultaneous AI unlock + All unlocked -> fires ONLY .allUnlocked and suppresses subsequent .aiUnlocked
+        let (comboPrompt, afterCombo) = StarPromptCoordinator.evaluateUnlockMilestone(previous: chLockedState, current: allReadyState, flags: .empty)
+        precondition(comboPrompt == .allUnlocked && afterCombo.promptedAllUnlocked && afterCombo.promptedAIUnlocked)
+
+        // Cross-reboot detection (previous == nil, seenAIPending == true) -> celebrates .aiUnlocked
+        var rebootFlags = StarPromptFlags.empty
+        rebootFlags.seenAIPending = true
+        rebootFlags.seenAnyPending = true
+        let (rebootPrompt, _) = StarPromptCoordinator.evaluateUnlockMilestone(previous: nil, current: aiReadyNewsPendingState, flags: rebootFlags)
+        precondition(rebootPrompt == .aiUnlocked)
+
+        // Once user has starred -> permanently silent
+        let (silentPrompt, _) = StarPromptCoordinator.evaluateUnlockMilestone(previous: chLockedState, current: allReadyState, flags: starredFlags)
+        precondition(silentPrompt == nil)
+
+        // GitHub connectivity status badge formatting
+        precondition(GitHubConnectivityStatus.checking.badgeText(cachedStars: nil).contains("正在检测 GitHub"))
+        precondition(GitHubConnectivityStatus.reachable(latencyMs: 142, stars: 88).badgeText(cachedStars: nil) == "GitHub 连通正常（142ms）· yushu-ing/MacOverseas · 88 Stars")
+        precondition(GitHubConnectivityStatus.unreachable(detail: "timeout").badgeText(cachedStars: nil).contains("暂无法连上 GitHub"))
+
+        // Verify Onboarding GitHub network-check Star modal & AI-unlocked celebration modal UI
+        app.showStarSupportModal(context: .onboardingNetworkCheck)
+        precondition(findButton("打开 GitHub 验网并点 Star", inside: app.overlay!.body) != nil)
+        precondition(findButton("重新检测 GitHub", inside: app.overlay!.body) != nil)
+        precondition(findButton("先直接体检，稍后再说", inside: app.overlay!.body) != nil)
+        click("先直接体检，稍后再说")
+        precondition(app.overlay == nil)
+
+        app.showStarSupportModal(context: .aiUnlocked)
+        precondition(findButton("前往 GitHub 点 Star 支持作者", inside: app.overlay!.body) != nil)
+        precondition(findButton("下次再说", inside: app.overlay!.body) != nil)
+        click("下次再说")
+        precondition(app.overlay == nil)
+
         // Verify "给作者加 Star" titlebar button, modal overlay, and copy-repo-link action
         precondition(LocalSystemInspector.projectHomeURL == "https://github.com/yushu-ing/MacOverseas")
         precondition(LocalSystemInspector.projectStarAPIURL == "https://api.github.com/repos/yushu-ing/MacOverseas")
@@ -308,7 +374,7 @@ import AppKit
         click("关闭")
         precondition(app.overlay == nil && findButton("给作者加 Star", inside: rootView)!.isEnabled)
 
-        print("PASS: all-in-one SHA-256 verification, RegionSpoof parser, built-in location/CH-A flows, star support modal, and 8-tile UI tests passed.")
+        print("PASS: all-in-one SHA-256 verification, RegionSpoof parser, built-in location/CH-A flows, star onboarding/milestone flows, and 8-tile UI tests passed.")
     }
 }
 #endif

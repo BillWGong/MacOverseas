@@ -479,3 +479,113 @@ struct LaunchpadState {
         """
     }
 }
+
+// MARK: - Organic Star Guidance & GitHub Network Gate State Machine
+
+enum StarPromptContext: Equatable {
+    case onboardingNetworkCheck
+    case aiUnlocked
+    case allUnlocked
+    case manualSupport
+}
+
+enum GitHubConnectivityStatus: Equatable {
+    case checking
+    case reachable(latencyMs: Int, stars: Int?)
+    case unreachable(detail: String)
+
+    func badgeText(cachedStars: Int?) -> String {
+        let stars = { () -> Int? in
+            if case .reachable(_, let s) = self, let s, s > 0 { return s }
+            return (cachedStars ?? 0) > 0 ? cachedStars : nil
+        }()
+        let starSuffix = stars.map { " · \($0) Stars" } ?? ""
+        switch self {
+        case .checking:
+            return "正在检测 GitHub 连通性…"
+        case .reachable(let ms, _):
+            return "GitHub 连通正常（\(ms)ms）· yushu-ing/MacOverseas\(starSuffix)"
+        case .unreachable:
+            return "暂无法连上 GitHub · 请先开启海外代理"
+        }
+    }
+}
+
+struct StarPromptFlags: Equatable {
+    var hasStarred: Bool
+    var seenOnboarding: Bool
+    var seenAIPending: Bool
+    var seenAnyPending: Bool
+    var promptedAIUnlocked: Bool
+    var promptedAllUnlocked: Bool
+
+    static let empty = StarPromptFlags(
+        hasStarred: false,
+        seenOnboarding: false,
+        seenAIPending: false,
+        seenAnyPending: false,
+        promptedAIUnlocked: false,
+        promptedAllUnlocked: false
+    )
+}
+
+enum StarPromptCoordinator {
+    static func shouldShowOnboarding(flags: StarPromptFlags) -> Bool {
+        !flags.hasStarred && !flags.seenOnboarding
+    }
+
+    /// Evaluates one-time unlock celebration Star prompts while persisting cross-reboot pending state.
+    /// Guarantees:
+    /// 1. Silent forever once user has starred.
+    /// 2. Each milestone fires at most once per machine.
+    /// 3. Never double-prompts if AI unlock and all-unlocked happen on the same transition.
+    /// 4. Only celebrates genuine pending -> available transitions (in-session or across Mac reboot).
+    static func evaluateUnlockMilestone(
+        previous: LaunchpadState?,
+        current: LaunchpadState,
+        flags: StarPromptFlags
+    ) -> (prompt: StarPromptContext?, updatedFlags: StarPromptFlags) {
+        var next = flags
+        let aiStatus = current.status(for: .appleIntelligence)
+        let aiNowReady = (aiStatus == .available)
+        let aiNowPending: Bool
+        switch aiStatus {
+        case .remaining, .confirm: aiNowPending = true
+        default: aiNowPending = false
+        }
+        let allNowReady = current.pendingScenarios.isEmpty
+        let anyNowPending = !allNowReady
+
+        let aiWasPending: Bool = {
+            if flags.seenAIPending { return true }
+            guard let prev = previous else { return false }
+            switch prev.status(for: .appleIntelligence) {
+            case .remaining, .confirm: return true
+            default: return false
+            }
+        }()
+        let anyWasPending: Bool = {
+            if flags.seenAnyPending { return true }
+            guard let prev = previous else { return false }
+            return !prev.pendingScenarios.isEmpty
+        }()
+
+        if aiNowPending { next.seenAIPending = true }
+        if anyNowPending { next.seenAnyPending = true }
+
+        guard !flags.hasStarred else { return (nil, next) }
+
+        if allNowReady && anyWasPending && !flags.promptedAllUnlocked {
+            next.promptedAllUnlocked = true
+            if aiNowReady { next.promptedAIUnlocked = true }
+            return (.allUnlocked, next)
+        }
+
+        if aiNowReady && aiWasPending && !flags.promptedAIUnlocked {
+            next.promptedAIUnlocked = true
+            return (.aiUnlocked, next)
+        }
+
+        return (nil, next)
+    }
+}

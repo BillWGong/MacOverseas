@@ -25,7 +25,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let autoPasteKey = "autoPasteAfterLaunchV12"
     private let lastPCCRefreshKey = "lastPCCRefreshTimestamp"
     private let hasStarredKey = "hasStarredAuthorV11"
+    private let seenOnboardingStarKey = "seenOnboardingStarV12"
+    private let seenAIPendingKey = "seenAIPendingV12"
+    private let seenAnyPendingKey = "seenAnyPendingV12"
+    private let promptedAIUnlockedKey = "promptedAIUnlockedV12"
+    private let promptedAllUnlockedKey = "promptedAllUnlockedV12"
     private let windowFrameName = "MacOverseasLaunchpadWindowV11"
+
+    private var starFlags: StarPromptFlags {
+        get {
+            StarPromptFlags(
+                hasStarred: defaults.bool(forKey: hasStarredKey),
+                seenOnboarding: defaults.bool(forKey: seenOnboardingStarKey),
+                seenAIPending: defaults.bool(forKey: seenAIPendingKey),
+                seenAnyPending: defaults.bool(forKey: seenAnyPendingKey),
+                promptedAIUnlocked: defaults.bool(forKey: promptedAIUnlockedKey),
+                promptedAllUnlocked: defaults.bool(forKey: promptedAllUnlockedKey)
+            )
+        }
+        set {
+            defaults.set(newValue.hasStarred, forKey: hasStarredKey)
+            defaults.set(newValue.seenOnboarding, forKey: seenOnboardingStarKey)
+            defaults.set(newValue.seenAIPending, forKey: seenAIPendingKey)
+            defaults.set(newValue.seenAnyPending, forKey: seenAnyPendingKey)
+            defaults.set(newValue.promptedAIUnlocked, forKey: promptedAIUnlockedKey)
+            defaults.set(newValue.promptedAllUnlocked, forKey: promptedAllUnlockedKey)
+        }
+    }
 
     private var customDesktopTarget: ResolvedAITarget? {
         AIAssistantCatalog.customDesktopTarget(appPath: defaults.string(forKey: customAIAppPathKey))
@@ -105,7 +131,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var moreButton: LaunchActionButton!
     private var tiles: [ScenarioID: LaunchTileButton] = [:]
     private var cachedGitHubStars: Int?
+    private var gitHubStatus: GitHubConnectivityStatus = .checking
+    private var gitHubProbeToken = 0
     private weak var starRepoBadge: GlassBadgePill?
+    private var starBadgeModalWidth: CGFloat = 456
+    private var activeStarContext: StarPromptContext?
 
     private(set) var overlay: GlassModalOverlay?
     private(set) var window: NSWindow!
@@ -128,10 +158,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupMainMenu()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
-        refreshAll()
-        #if !LAUNCHPAD_TEST
-        fetchGitHubStarCountIfNeeded()
-        #endif
+        if StarPromptCoordinator.shouldShowOnboarding(flags: starFlags) {
+            showStarSupportModal(context: .onboardingNetworkCheck)
+            refreshAll(preserveOverlay: true)
+        } else {
+            refreshAll()
+            #if !LAUNCHPAD_TEST
+            probeGitHubConnectivity()
+            #endif
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
@@ -313,12 +348,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.minY), in: sender)
     }
 
-    private func refreshAll(resume scenario: ScenarioID? = nil, openCleanliness: Bool = false) {
+    private func refreshAll(resume scenario: ScenarioID? = nil, openCleanliness: Bool = false, preserveOverlay: Bool = false) {
         guard !checking, !busyOperation else { return }
         recheckOnReturn = nil
         refreshToken += 1
         let token = refreshToken
-        dismissOverlay()
+        if !preserveOverlay {
+            dismissOverlay()
+        }
         checking = true
         batchAIButton.isEnabled = false
         cleanlinessButton.isEnabled = false
@@ -332,15 +369,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 DispatchQueue.main.async { [weak self] in
                     guard let self, token == self.refreshToken else { return }
                     let saved = self.defaults.stringArray(forKey: self.manualDoneKey) ?? []
+                    let prev = self.state
                     self.apply(snapshot: snap, confirmed: Set(saved))
                     if openCleanliness {
                         self.showProxyCleanlinessModal()
                     } else if let scenario {
-                        self.openManualStep(scenario)
+                        if self.state?.remainingSteps(for: scenario).isEmpty == true,
+                           let milestone = self.consumeUnlockMilestone(previous: prev) {
+                            self.showStarSupportModal(context: milestone)
+                        } else {
+                            self.openManualStep(scenario)
+                        }
+                    } else if self.overlay == nil,
+                              let milestone = self.consumeUnlockMilestone(previous: prev) {
+                        self.showStarSupportModal(context: milestone)
                     }
                 }
             }
         }
+    }
+
+    private func consumeUnlockMilestone(previous: LaunchpadState?) -> StarPromptContext? {
+        guard let current = self.state else { return nil }
+        let (milestone, updated) = StarPromptCoordinator.evaluateUnlockMilestone(
+            previous: previous,
+            current: current,
+            flags: starFlags
+        )
+        starFlags = updated
+        return milestone
     }
 
     private func cleanlinessTint(for grade: ProxyCleanlinessGrade) -> NSColor {
@@ -354,10 +411,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func apply(snapshot: SystemEnvironmentSnapshot, confirmed: Set<String>) {
+        let previousState = self.state
         checking = false
         lastChecked = Date()
         let nextState = LaunchpadState(snapshot: snapshot, manualConfirmed: confirmed)
         self.state = nextState
+
+        // Passively record pending history (survives Mac reboot) without consuming one-time celebration prompts.
+        let (_, observed) = StarPromptCoordinator.evaluateUnlockMilestone(
+            previous: previousState,
+            current: nextState,
+            flags: starFlags
+        )
+        var passive = starFlags
+        passive.seenAIPending = passive.seenAIPending || observed.seenAIPending
+        passive.seenAnyPending = passive.seenAnyPending || observed.seenAnyPending
+        starFlags = passive
 
         for (sc, tile) in tiles {
             tile.setStatus(nextState.status(for: sc))
@@ -387,6 +456,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func dismissOverlay() {
         guard !busyOperation else { return }
+        if activeStarContext == .onboardingNetworkCheck {
+            defaults.set(true, forKey: seenOnboardingStarKey)
+        }
+        activeStarContext = nil
         overlay?.removeFromSuperview()
         overlay = nil
         surface.grid.setAccessibilityHidden(false)
@@ -399,6 +472,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func presentPopover(width: CGFloat, height: CGFloat, allowDismiss: Bool = true) -> FlippedView {
+        if activeStarContext == .onboardingNetworkCheck {
+            defaults.set(true, forKey: seenOnboardingStarKey)
+        }
+        activeStarContext = nil
         overlay?.removeFromSuperview()
         overlay = nil
         for tile in tiles.values { tile.isEnabled = false }
@@ -617,8 +694,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     var updated = state.manualConfirmed
                     updated.insert(step.id)
                     self.defaults.set(Array(updated), forKey: self.manualDoneKey)
+                    let prev = self.state
                     self.apply(snapshot: state.snapshot, confirmed: updated)
-                    self.openManualStep(scenario)
+                    if self.state?.remainingSteps(for: scenario).isEmpty == true,
+                       let milestone = self.consumeUnlockMilestone(previous: prev) {
+                        self.showStarSupportModal(context: milestone)
+                    } else {
+                        self.openManualStep(scenario)
+                    }
                 } else {
                     self.refreshAll(resume: scenario)
                 }
@@ -1464,42 +1547,98 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }, 197, 258, 126, 34)
     }
 
-    private func starRepoBadgeText() -> String {
-        if let stars = cachedGitHubStars, stars > 0 {
-            return "GitHub · yushu-ing/MacOverseas · \(stars) Stars"
+    private func starBadgeAppearance(for context: StarPromptContext) -> (text: String, tint: NSColor) {
+        switch context {
+        case .onboardingNetworkCheck, .manualSupport:
+            let tint: NSColor
+            switch gitHubStatus {
+            case .checking: tint = .secondaryLabelColor
+            case .reachable: tint = .systemGreen
+            case .unreachable: tint = .systemOrange
+            }
+            return (gitHubStatus.badgeText(cachedStars: cachedGitHubStars), tint)
+        case .aiUnlocked, .allUnlocked:
+            if let stars = cachedGitHubStars, stars > 0 {
+                return ("GitHub · yushu-ing/MacOverseas · \(stars) Stars", .systemOrange)
+            }
+            return ("GitHub · yushu-ing/MacOverseas", .systemOrange)
         }
-        return "GitHub · yushu-ing/MacOverseas"
     }
 
-    private func fetchGitHubStarCountIfNeeded() {
-        guard cachedGitHubStars == nil, let url = URL(string: LocalSystemInspector.projectStarAPIURL) else { return }
-        var req = URLRequest(url: url)
-        req.timeoutInterval = 4.0
+    private func updateStarRepoBadgeUI() {
+        guard let badge = starRepoBadge, let ctx = activeStarContext else { return }
+        let (text, tint) = starBadgeAppearance(for: ctx)
+        badge.update(text: text, tint: tint)
+        let maxW = starBadgeModalWidth - 40
+        let w = max(200, min(maxW, badge.fittingSize.width + 12))
+        badge.frame = NSRect(x: ((starBadgeModalWidth - w) / 2).rounded(), y: 90, width: w, height: 22)
+    }
+
+    private func probeGitHubConnectivity(force: Bool = false) {
+        if !force {
+            if case .reachable = gitHubStatus, cachedGitHubStars != nil { return }
+        }
+        gitHubProbeToken += 1
+        let token = gitHubProbeToken
+        gitHubStatus = .checking
+        updateStarRepoBadgeUI()
+
+        guard let apiURL = URL(string: LocalSystemInspector.projectStarAPIURL) else { return }
+        var req = URLRequest(url: apiURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4.5)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         req.setValue("MacOverseas/\(appVersionString)", forHTTPHeaderField: "User-Agent")
-        URLSession.shared.dataTask(with: req) { [weak self] data, _, _ in
-            guard let data,
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let count = json["stargazers_count"] as? Int else { return }
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.cachedGitHubStars = count
-                if let badge = self.starRepoBadge {
-                    badge.update(text: self.starRepoBadgeText(), tint: .systemOrange)
-                    let w = max(180, min(340, badge.fittingSize.width + 10))
-                    badge.frame = NSRect(x: ((424 - w) / 2).rounded(), y: 90, width: w, height: 22)
+        let started = CFAbsoluteTimeGetCurrent()
+
+        URLSession.shared.dataTask(with: req) { [weak self] data, response, err in
+            let ms = max(1, Int((CFAbsoluteTimeGetCurrent() - started) * 1000))
+            if let http = response as? HTTPURLResponse, (200...499).contains(http.statusCode) {
+                let stars: Int? = {
+                    guard http.statusCode == 200, let data,
+                          let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+                    return json["stargazers_count"] as? Int
+                }()
+                DispatchQueue.main.async {
+                    guard let self, token == self.gitHubProbeToken else { return }
+                    if let stars { self.cachedGitHubStars = stars }
+                    self.gitHubStatus = .reachable(latencyMs: ms, stars: stars ?? self.cachedGitHubStars)
+                    self.updateStarRepoBadgeUI()
                 }
+                return
             }
+
+            // Fallback: HEAD github.com repo page (handles api.github.com blocks/timeouts separately)
+            guard let webURL = URL(string: LocalSystemInspector.projectHomeURL) else { return }
+            var headReq = URLRequest(url: webURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4.5)
+            headReq.httpMethod = "HEAD"
+            headReq.setValue("MacOverseas/\(appVersionString)", forHTTPHeaderField: "User-Agent")
+            let headStart = CFAbsoluteTimeGetCurrent()
+            URLSession.shared.dataTask(with: headReq) { [weak self] _, webResp, webErr in
+                let headMs = max(1, Int((CFAbsoluteTimeGetCurrent() - headStart) * 1000))
+                DispatchQueue.main.async {
+                    guard let self, token == self.gitHubProbeToken else { return }
+                    if let http = webResp as? HTTPURLResponse, (200...499).contains(http.statusCode) {
+                        self.gitHubStatus = .reachable(latencyMs: headMs, stars: self.cachedGitHubStars)
+                    } else {
+                        let reason = webErr?.localizedDescription ?? err?.localizedDescription ?? "连接超时"
+                        self.gitHubStatus = .unreachable(detail: reason)
+                    }
+                    self.updateStarRepoBadgeUI()
+                }
+            }.resume()
         }.resume()
     }
 
-    private func openGitHubStarPage(urlString: String = LocalSystemInspector.projectHomeURL) {
+    private func openGitHubStarPage(
+        urlString: String = LocalSystemInspector.projectHomeURL,
+        hudMessage: String = "已打开 GitHub 项目页，点一下右上角 Star 即可支持作者"
+    ) {
         defaults.set(true, forKey: hasStarredKey)
+        defaults.set(true, forKey: seenOnboardingStarKey)
         starButton.updateAppearance(title: "感谢 Star", symbol: "star.fill", symbolTint: .systemOrange)
         openExternalURL(urlString)
         dismissOverlay()
         FloatingPasteHUD.shared.show(
-            message: "已打开 GitHub 项目页，点一下右上角 Star 即可支持作者",
+            message: hudMessage,
             symbol: "star.fill",
             tint: .systemOrange
         )
@@ -1623,49 +1762,126 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
-    private func showStarSupportModal() {
-        let body = presentPopover(width: 424, height: 256)
-        let img = NSImageView()
-        img.image = NSImage(systemSymbolName: "star.fill", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 34, weight: .medium))
-        img.contentTintColor = .systemOrange
-        body.place(img, 190, 16, 44, 42)
-        body.addText("给作者加个 Star", 20, 60, 384, 24, size: 17.5, weight: .semibold)
+    func showStarSupportModal(context: StarPromptContext = .manualSupport) {
+        let modalW: CGFloat = 456
+        let modalH: CGFloat = (context == .onboardingNetworkCheck) ? 292 : 276
+        let body = presentPopover(width: modalW, height: modalH)
+        activeStarContext = context
+        starBadgeModalWidth = modalW
 
-        let badge = GlassBadgePill(text: starRepoBadgeText(), tint: .systemOrange, fontSize: 11)
-        let badgeW = max(180, min(340, badge.fittingSize.width + 10))
-        body.place(badge, ((424 - badgeW) / 2).rounded(), 90, badgeW, 22)
+        let glyph: String
+        let tint: NSColor
+        let titleText: String
+        let descText: String
+        let primaryLabel: String
+        let hudText: String
+
+        switch context {
+        case .onboardingNetworkCheck:
+            glyph = "star.circle.fill"
+            tint = .systemOrange
+            titleText = "欢迎使用 Mac外区伴侣 · 先测一下 GitHub"
+            descText = "能顺畅打开 GitHub 是解锁 Apple 智能、Apple News 等外区功能的最低海外网络门槛。本项目完全免费开源、用爱发电，点下方即可顺手验网并给项目点颗 Star，为我们持续更新免费黑科技增加动力。"
+            primaryLabel = "打开 GitHub 验网并点 Star"
+            hudText = "已打开 GitHub：页面能顺利打开即说明基础海外网络达标，顺手点右上角 Star 支持作者"
+        case .aiUnlocked:
+            glyph = "sparkles"
+            tint = .systemGreen
+            titleText = "恭喜！Apple 智能（Siri AI）已完美解锁"
+            descText = "Apple 智能的全部检测项都已通过，快去体验写作工具、图乐园与新版 Siri 吧。本项目坚持免费开源、用爱发电，点一颗 Star 就是给我们持续维护更新免费黑科技软件最大的动力。"
+            primaryLabel = "前往 GitHub 点 Star 支持作者"
+            hudText = "已打开 GitHub 项目页，点一下右上角 Star 为我们用爱发电加把劲"
+        case .allUnlocked:
+            glyph = "checkmark.seal.fill"
+            tint = .systemOrange
+            titleText = "大满贯！本机全部外区功能已解锁"
+            descText = "Apple 智能、ChatGPT 扩展、Apple News、国际版地图等全套外区生态已全部就绪。软件全程免费开源、用爱发电，去 GitHub 点一颗 Star，给我们持续打磨免费黑科技软件增加动力。"
+            primaryLabel = "前往 GitHub 点 Star 支持作者"
+            hudText = "已打开 GitHub 项目页，感谢你的 Star 支持，我们会持续免费更新"
+        case .manualSupport:
+            glyph = "star.fill"
+            tint = .systemOrange
+            titleText = "给作者加个 Star · 用爱发电持续更新"
+            descText = "Mac外区伴侣完全免费开源、用爱发电。能顺畅打开 GitHub 也意味着满足外区功能的基础网络门槛——如果它帮到了你，点一颗 Star 就是给我们持续更新免费黑科技软件最大的动力。"
+            primaryLabel = "前往 GitHub 给作者点 Star"
+            hudText = "已打开 GitHub 项目页，点一下右上角 Star 即可支持作者"
+        }
+
+        let img = NSImageView()
+        img.image = NSImage(systemSymbolName: glyph, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 34, weight: .medium))
+        img.contentTintColor = tint
+        body.place(img, ((modalW - 44) / 2).rounded(), 14, 44, 42)
+        body.addText(titleText, 22, 58, modalW - 44, 24, size: 17, weight: .semibold)
+
+        let (badgeText, badgeTint) = starBadgeAppearance(for: context)
+        let badge = GlassBadgePill(text: badgeText, tint: badgeTint, fontSize: 11)
+        let badgeW = max(200, min(modalW - 40, badge.fittingSize.width + 12))
+        body.place(badge, ((modalW - badgeW) / 2).rounded(), 90, badgeW, 22)
         starRepoBadge = badge
 
-        body.addText(
-            "Mac外区伴侣完全免费开源。如果它帮你顺利解锁了外区生态，去 GitHub 点一颗 Star 就是对作者持续更新最大的鼓励。",
-            26, 120, 372, 42,
-            size: 12.5, secondary: true
-        )
+        let descH: CGFloat = (context == .onboardingNetworkCheck) ? 72 : 62
+        body.addText(descText, 26, 118, modalW - 52, descH, size: 12.5, secondary: true)
 
+        let primaryY: CGFloat = (context == .onboardingNetworkCheck) ? 198 : 186
         body.place(
-            LaunchActionButton("前往 GitHub 给作者点 Star", symbol: "star.fill", primary: true) { [weak self] _ in
-                self?.openGitHubStarPage()
+            LaunchActionButton(primaryLabel, symbol: "star.fill", primary: true) { [weak self] _ in
+                self?.openGitHubStarPage(hudMessage: hudText)
             },
-            24, 170, 376, 36
+            24, primaryY, modalW - 48, 36
         )
 
-        let copyBtn = LaunchActionButton("复制仓库链接", symbol: "doc.on.doc") { [weak self] sender in
-            if self?.copyToPasteboard(LocalSystemInspector.projectHomeURL) == true {
-                sender.title = "已复制链接"
+        let secondaryY = primaryY + 44
+        let halfW = floor((modalW - 48 - 10) / 2)
+        switch context {
+        case .onboardingNetworkCheck:
+            let retestBtn = LaunchActionButton("重新检测 GitHub", symbol: "arrow.clockwise") { [weak self] _ in
+                self?.probeGitHubConnectivity(force: true)
             }
-        }
-        copyBtn.font = .systemFont(ofSize: 12, weight: .medium)
-        body.place(copyBtn, 24, 214, 184, 30)
+            retestBtn.font = .systemFont(ofSize: 12, weight: .medium)
+            body.place(retestBtn, 24, secondaryY, halfW, 30)
 
-        let macGPSStarBtn = LaunchActionButton("顺手给 MacGPS 点 Star", symbol: "location.fill") { [weak self] _ in
-            self?.openGitHubStarPage(urlString: LocalSystemInspector.macGPSHomeURL)
+            let skipBtn = LaunchActionButton("先直接体检，稍后再说", symbol: "arrow.right") { [weak self] _ in
+                self?.defaults.set(true, forKey: self?.seenOnboardingStarKey ?? "")
+                self?.dismissOverlay()
+            }
+            skipBtn.font = .systemFont(ofSize: 12, weight: .medium)
+            body.place(skipBtn, 24 + halfW + 10, secondaryY, halfW, 30)
+
+        case .aiUnlocked, .allUnlocked:
+            let copyBtn = LaunchActionButton("复制仓库链接", symbol: "doc.on.doc") { [weak self] sender in
+                if self?.copyToPasteboard(LocalSystemInspector.projectHomeURL) == true {
+                    sender.title = "已复制链接"
+                }
+            }
+            copyBtn.font = .systemFont(ofSize: 12, weight: .medium)
+            body.place(copyBtn, 24, secondaryY, halfW, 30)
+
+            let laterTitle = (context == .allUnlocked) ? "已就绪，先用起来" : "下次再说"
+            let laterBtn = LaunchActionButton(laterTitle) { [weak self] _ in
+                self?.dismissOverlay()
+            }
+            laterBtn.font = .systemFont(ofSize: 12, weight: .medium)
+            body.place(laterBtn, 24 + halfW + 10, secondaryY, halfW, 30)
+
+        case .manualSupport:
+            let copyBtn = LaunchActionButton("复制仓库链接", symbol: "doc.on.doc") { [weak self] sender in
+                if self?.copyToPasteboard(LocalSystemInspector.projectHomeURL) == true {
+                    sender.title = "已复制链接"
+                }
+            }
+            copyBtn.font = .systemFont(ofSize: 12, weight: .medium)
+            body.place(copyBtn, 24, secondaryY, halfW, 30)
+
+            let macGPSStarBtn = LaunchActionButton("顺手给 MacGPS 点 Star", symbol: "location.fill") { [weak self] _ in
+                self?.openGitHubStarPage(urlString: LocalSystemInspector.macGPSHomeURL)
+            }
+            macGPSStarBtn.font = .systemFont(ofSize: 12, weight: .medium)
+            body.place(macGPSStarBtn, 24 + halfW + 10, secondaryY, halfW, 30)
         }
-        macGPSStarBtn.font = .systemFont(ofSize: 12, weight: .medium)
-        body.place(macGPSStarBtn, 216, 214, 184, 30)
 
         #if !LAUNCHPAD_TEST
-        fetchGitHubStarCountIfNeeded()
+        probeGitHubConnectivity(force: context == .onboardingNetworkCheck)
         #endif
     }
 
