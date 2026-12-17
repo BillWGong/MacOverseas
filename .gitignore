@@ -3,4 +3,7 @@
 dist/
 *.app/
 *.zip
+*.dmg
 *.iconset/
+.loop-state/
+

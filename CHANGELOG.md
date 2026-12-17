@@ -5,6 +5,7 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 ## [Unreleased] - 2026-12-17
 
 ### 更新内容
+- **搭建对标 Magpie 的「3 条半自动维护 Loop + 3 项底座」工程基础设施**：在仓库新增 `AGENTS.md`（沉淀原生 Liquid Glass 极简审美、8 大场景边界、提权/SHA-256/脱敏安全红线、初期保守半自动禁令与三振升规规则）、`.agent/LESSONS.md`（技术错题本与 3 天不同日期复发自动升规机制）及 `Tools/loop/` 零 Token 增量采集与通知脚本（GitHub Issues/PR + 人工投喂箱增量检查、X `@xiaoyuboi` 主题帖回复与抗 429 单次合并搜索采集、飞书卡片/本地队列双模式通知）。
 - **GitHub 主页首屏新增微信公众号保姆级教程入口卡片（`assets/card-tutorial.png`）**：针对小红书等不方便放外链的平台引流场景，在顶部下载按钮正下方放置高辨识度珠光液态玻璃教程卡片（由 GPT-6.3 Astra Ultra 设计，1728×474 @3x 透明圆角），点击直达微信公众号「小宇黑科技」文章《免费开源！国行 Mac 限制功能一键全开：Siri AI 接入 ChatGPT 保姆级教程》，并同步在顶栏快捷导航与「怎么用」开头补充直达链接。
 - **App 图标定稿换新为 `01-Opal`（珠光白液态玻璃解锁图标）**：采用珠光白连续曲率 squircle 底 + 透明玻璃渐变虹彩解锁锁头，精准契合「外区生态解锁 + Apple Intelligence 光晕 + 原生 Liquid Glass」主题；同步更新 GitHub 主页 README 图标（`assets/icon.png`）、`AppIcon.icns`、`Tools/AppIcon.svg`、`Tools/AppIcon-1024.png`、`docs/favicon.svg`、`docs/apple-touch-icon.png`，并重新编译打包替换 `v1.1.0` Release 中的 `.dmg` / `.zip` / `SHA256.txt`。
 - **新增标准 macOS `.dmg` 镜像安装包（DMG + ZIP 双发），并将 README 顶部一键下载按钮直连 `.dmg`**：升级 `Tools/package.sh` 在单次构建中同时产出 `MacOverseas-1.1.0-macOS-Universal.dmg`（内置 `Applications` 快捷方式、卷图标与 Finder 拖放窗口布局）、`MacOverseas-1.1.0-macOS-Universal.zip` 与合并 `MacOverseas-1.1.0-SHA256.txt`；同步上传至 `v1.1.0` Release，将 README 顶部主视觉蓝色按钮直指 `MacOverseas-1.1.0-macOS-Universal.dmg` 并在导航栏保留「全部版本 / ZIP」入口。
@@ -13,6 +14,10 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 - 同步替换 GitHub 主页 README 图标（`assets/icon.png`）、`docs/favicon.svg` 与 `docs/apple-touch-icon.png`。
 
 ### 修改内容
+- `AGENTS.md`（新增）：产品品味、共享规则与高危提权安全红线、外部 PR 实测门禁、初期半自动放权边界与三振升规永久门禁章节。
+- `.agent/LESSONS.md`（新增）：仓库级技术错题本，预录 4 条真实历史与运维踩坑观察项（`L-001`～`L-004`）。
+- `Tools/loop/fetch_github_delta.py`、`Tools/loop/fetch_x_delta.py`、`Tools/loop/notify_feishu.py`、`Tools/loop/README.md`（新增）：零 Token 增量采集（`check`/`ack` 双阶段幂等提交）、防 X 429 限流保护与飞书通知/本地队列脚本；所有运行期游标、草稿、飞书配置与黑名单均隔离存放于本机 `~/.yushu/macoverseas-loop/`，绝不入公开仓库。
+- `.gitignore`：补充忽略 `*.dmg` 与 `.loop-state/`。
 - GitHub Release `yushu-ing/MacOverseas` tag `v1.1.0`（指向 `732e00d`，附件 `MacOverseas-1.1.0-macOS-Universal.dmg`、`MacOverseas-1.1.0-macOS-Universal.zip`、`MacOverseas-1.1.0-SHA256.txt`）。
 - `Tools/package.sh`：升级为单次构建同步产出 Universal 2 `.dmg`（含 `/Applications` 符号链接、卷图标与 Finder 拖放布局，无 GUI 时自动降级）、`.zip` 及合并 `SHA256.txt`。
 - `README.md`：顶部主下载按钮直连 `MacOverseas-1.1.0-macOS-Universal.dmg`，快捷导航新增「全部版本 / ZIP」入口，同步更新「怎么用」与源码校验命令。
@@ -22,12 +27,15 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 - `AppIcon.icns`、`assets/icon.png`、`docs/favicon.svg`、`docs/apple-touch-icon.png`、`CHANGELOG.md`。
 
 ### 原因与踩坑
+- 软件公开开源后预计将持续涌入 GitHub Issue/PR 与 X 社区反馈，建立半自动巡检底座与安全红线可避免 AI 自动改动破坏提权校验或无脑合入未测试 PR；公开仓库与本机私有状态目录物理隔离可彻底杜绝飞书配置、黑名单用户名等敏感运行态误提交。
+- 实测发现 `opencli twitter search` 短时间连续请求会立刻触发 X 的 HTTP 429 限流（冷却 15～30 分钟），因此在 `fetch_x_delta.py` 中收敛为「优先拉取 `@xiaoyuboi` 主题帖回复 + 单轮至多 1 次合并搜索 + 35 分钟 429 自动冷却」并记入错题本 `L-004`；同时修正了 `parse_manual_inbox` 误匹配多行 HTML 注释内 `- [ ]` 示例行的问题。
 - 此前仓库虽已将 README 按钮指向 `/releases` 并写明 `v1.1.0`，但尚未执行 `Tools/package.sh` 与 `gh release create`，导致点击下载入口时出现空 Release 页。
 - GitHub 私有仓库无需转为公开即可创建与下载 Release（仓库成员可直接访问）；待图标定稿与准备对外发布时再切换 Public 即可自动公开已有 Release。
 - 老板反馈旧橙色开关图标「和 App 里面不是一个风格、看不出什么意思、不太好看」；新图标由 ChatGPT Astra（Ultra）出 6 款提案后选定第 04 款，后续仍可能在备选中再调整。
 - 新 SVG 使用 `feGaussianBlur` 等滤镜，CoreGraphics / NSImage 无法可靠还原，因此仓库同时保留 SVG 源文件与 1024 主 PNG，打包脚本只依赖 PNG，避免引入 `rsvg-convert` 等额外依赖。
 
 ### 验证方式
+- `python3 -m py_compile Tools/loop/*.py` 语法编译通过；实跑 `fetch_github_delta.py check/ack` 验证注释示例不误触发且游标落盘正常；实跑 `fetch_x_delta.py check --skip-search` 成功拉取 `@xiaoyuboi` 两条 MacOverseas 主题帖 41 条真实回复并输出 Stage 0 信号分类；实测 `notify_feishu.py` 未配置时无报错降级写入本地队列；全量运行 `bash build.sh /tmp/MacOverseas-loop-verify.app` 16 项核心/Swift↔JS 单测、UI/安全引擎单测及 Universal 2 严签全部通过。
 - `bash Tools/package.sh` 完整通过 16 项核心与 Swift↔JS 一致性单测、UI/安全引擎单测、Universal 2 编译及 Ad-hoc 验签，产出 `.dmg` 与 `.zip` 双包；`hdiutil verify` 校验 DMG 完整性通过，只读挂载后核验 `.DS_Store`、`Applications -> /Applications`、`codesign --verify --deep --strict --all-architectures` 与 `lipo -info`（`x86_64 arm64`）全部通过。
 - `gh release view v1.1.0 -R yushu-ing/MacOverseas` 核对 `Latest` 标签及 3 份附件（`.dmg` / `.zip` / `SHA256.txt`）上传与校验值一致。
 - `swift Tools/make-icon.swift AppIcon.icns` 生成成功，`iconutil -c iconset` 解包核对 16～1024 全部 10 个尺寸均带透明通道；人工查看 256 / 32 像素渲染清晰无破图。

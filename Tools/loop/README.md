@@ -1,0 +1,68 @@
+# MacOverseas 自动化维护 Loop 工具链
+
+参考 yetone（Magpie）的「3 条 Loop + 3 项底座」工作流，针对 `Mac外区伴侣（MacOverseas）` 的 **初期保守半自动模式** 搭建。
+
+## 1. 三条 Loop 分工
+
+| Loop | 建议周期 | 职责 | 放权红线（初期半自动） |
+|---|---|---|---|
+| **Loop 1** | 每 30 分钟 | 巡检 GitHub Issues / PR 与本机 QQ/公众号人工投喂池；分析、复现、隔离分支修复并跑全测提 Draft PR、逐行实测审查社区 PR、拟好回复草稿 | 严禁自动 merge/close/comment/push main |
+| **Loop 2** | 每 2 小时 | 跟踪 `@xiaoyuboi` 相关主帖回复 + 单次合并全站 X 搜索；先 0 Token 游标去重，再用轻量模型初筛真实 Bug/高价值建议，复现修复提 Draft PR 并拟好带 `@` 的回复草稿 | 严禁自动发推/回复/合 PR/发 Release |
+| **Loop 3** | 每日北京时间 03:00 | 审计最近 24h 提交与 `loop/*` 分支去屎山、检查提权/SHA-256/隐私脱敏红线、更新 `.agent/LESSONS.md`（同错跨 3 天复发自动提 PR 升规写入 `AGENTS.md`）、维护本机黑名单 | 所有代码重构与升规均通过 Draft PR 提交 |
+
+## 2. 仓库公有文件 vs 本机私有状态目录
+
+为避免把飞书 ID、个人游标、草稿回复或用户名黑名单误提交到公开仓库，所有运行期状态均存放在本机私有目录 `~/.yushu/macoverseas-loop/`：
+
+- **公开仓库（Git 版本控制）**：
+  - `AGENTS.md` — 产品品味、安全提权红线、半自动禁令与升规门禁
+  - `.agent/LESSONS.md` — 技术错题本（3 次不同日期复发触发升规）
+  - `Tools/loop/fetch_github_delta.py` — Loop 1 零 Token 增量拉取脚本（`check` / `ack`）
+  - `Tools/loop/fetch_x_delta.py` — Loop 2 零 Token 增量采集 + 抗 429 限流脚本（`check` / `ack`）
+  - `Tools/loop/notify_feishu.py` — 飞书卡片推送 / 本地降级队列脚本
+- **本机私有状态目录（`~/.yushu/macoverseas-loop/`）**：
+  - `github-cursor.json` / `x-cursor.json` — 已处理游标
+  - `blacklist.json` — 低质量/恶意 PR 贡献者本地黑名单
+  - `manual-inbox.md` — QQ 频道 / 微信公众号留言人工投喂收件箱（`- [ ] ...` 条目会被 Loop 1 自动消费）
+  - `notify-config.json` — 飞书推送配置（Webhook 或 `feishu_mcp` 接收者 ID）
+  - `drafts/` — 所有拟好的公开回复草稿
+  - `reports/` — Loop 3 每日代码巡检与复盘报告
+
+## 3. 配置飞书推送
+
+编辑 `~/.yushu/macoverseas-loop/notify-config.json`：
+
+- **方式 A（推荐，最省心）：飞书自定义群机器人 Webhook**
+  ```json
+  {
+    "mode": "webhook",
+    "webhook_url": "https://open.feishu.cn/open-apis/bot/v2/hook/xxxxxxxx",
+    "webhook_secret": ""
+  }
+  ```
+- **方式 B：`feishu-mcp` 机器人直推群聊或个人**
+  ```json
+  {
+    "mode": "feishu_mcp",
+    "receive_id_type": "chat_id",
+    "receive_id": "oc_xxxxxxxx"
+  }
+  ```
+
+配置后执行测试：
+```bash
+python3 Tools/loop/notify_feishu.py --test
+```
+
+## 4. 常用手动验证命令
+
+```bash
+# 仅只读检测 GitHub 增量（不推进游标）
+python3 Tools/loop/fetch_github_delta.py check
+
+# 仅只读检测 X 增量（可加 --skip-search 只查 @xiaoyuboi 主题帖回复）
+python3 Tools/loop/fetch_x_delta.py check --skip-search
+
+# 全量测试与编译验证门禁
+bash build.sh /tmp/MacOverseas-verify.app
+```
