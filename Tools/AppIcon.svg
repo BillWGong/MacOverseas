@@ -1,20 +1,113 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <path fill="#FF6A2B" d="M388 100H636
-    C749.65 100 789.30 100 832 124.65
-    C859.97 140.80 883.20 164.03 899.35 192
-    C924 234.70 924 274.35 924 388V636
-    C924 749.65 924 789.30 899.35 832
-    C883.20 859.97 859.97 883.20 832 899.35
-    C789.30 924 749.65 924 636 924H388
-    C274.35 924 234.70 924 192 899.35
-    C164.03 883.20 140.80 859.97 124.65 832
-    C100 789.30 100 749.65 100 636V388
-    C100 274.35 100 234.70 124.65 192
-    C140.80 164.03 164.03 140.80 192 124.65
-    C234.70 100 274.35 100 388 100Z"/>
-  <g transform="rotate(-38 512 512)">
-    <rect x="200" y="336" width="624" height="352" rx="176" fill="#FFF6EE"/>
-    <circle cx="648" cy="512" r="139" fill="#FF6A2B"/>
-    <path fill="#FFFFFF" transform="rotate(38 648 512)" d="M546 515 585 476 629 520 717 432 756 471 629 598Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024" stroke-linecap="round" stroke-linejoin="round">
+<title>跨洋定位</title>
+<defs>
+  <path id="tile" d="M388 100H636
+  C749.65 100 789.30 100 832 124.65 C859.97 140.80 883.20 164.03 899.35 192
+  C924 234.70 924 274.35 924 388V636
+  C924 749.65 924 789.30 899.35 832 C883.20 859.97 859.97 883.20 832 899.35
+  C789.30 924 749.65 924 636 924H388
+  C274.35 924 234.70 924 192 899.35 C164.03 883.20 140.80 859.97 124.65 832
+  C100 789.30 100 749.65 100 636V388
+  C100 274.35 100 234.70 124.65 192 C140.80 164.03 164.03 140.80 192 124.65
+  C234.70 100 274.35 100 388 100Z"/>
+  <clipPath id="trim"><use xlink:href="#tile"/></clipPath>
+  <linearGradient id="base" x1="0.44" y1="0" x2="0.56" y2="1">
+    <stop offset="0" stop-color="#24364D" stop-opacity="1"/>
+    <stop offset=".53" stop-color="#0D1B32" stop-opacity="1"/>
+    <stop offset="1" stop-color="#0A111E" stop-opacity="1"/>
+  </linearGradient>
+  <radialGradient id="light" cx="0.23" cy="-0.05" r="0.92">
+    <stop offset="0" stop-color="#6898BE" stop-opacity=".55"/>
+    <stop offset="1" stop-color="#3D70AE" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="caustic" cx="0.54" cy="1.13" r="0.74">
+    <stop offset="0" stop-color="#0664C6" stop-opacity=".46"/>
+    <stop offset="1" stop-color="#0664C6" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#FFFFFF" stop-opacity=".86"/>
+    <stop offset="0.22" stop-color="#FFFFFF" stop-opacity=".17"/>
+    <stop offset=".68" stop-color="#F7FCFF" stop-opacity=".06"/>
+    <stop offset="1" stop-color="#C3EAFF" stop-opacity=".34"/>
+  </linearGradient>
+  <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#FFFFFF" stop-opacity=".72"/>
+    <stop offset=".36" stop-color="#FFFFFF" stop-opacity=".08"/>
+    <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+  </linearGradient>
+  <filter id="broad" filterUnits="userSpaceOnUse" x="-200" y="-200" width="1424" height="1424" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="19"/></filter>
+  <filter id="soft" filterUnits="userSpaceOnUse" x="-200" y="-200" width="1424" height="1424" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="9"/></filter>
+  <filter id="tight" filterUnits="userSpaceOnUse" x="-200" y="-200" width="1424" height="1424" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="3.4"/></filter>
+  <radialGradient id="ocean" cx="0.27" cy="0.14" r="0.93">
+    <stop offset="0" stop-color="#53DEFF" stop-opacity="1"/>
+    <stop offset=".41" stop-color="#1198FF" stop-opacity="1"/>
+    <stop offset=".73" stop-color="#0062ED" stop-opacity="1"/>
+    <stop offset=".92" stop-color="#043AB5" stop-opacity="1"/>
+    <stop offset="1" stop-color="#0558CF" stop-opacity="1"/>
+  </radialGradient>
+  <linearGradient id="shore" x1="258" y1="160" x2="533" y2="784" gradientUnits="userSpaceOnUse">
+    <stop offset="0" stop-color="#D0FFF8" stop-opacity="1"/>
+    <stop offset=".32" stop-color="#7CF9D0" stop-opacity="1"/>
+    <stop offset=".69" stop-color="#3BE0B8" stop-opacity="1"/>
+    <stop offset="1" stop-color="#04AEA8" stop-opacity="1"/>
+  </linearGradient>
+  <radialGradient id="polar" cx="0.25" cy="0.02" r="0.6">
+    <stop offset="0" stop-color="#DDFBFF" stop-opacity=".57"/>
+    <stop offset="1" stop-color="#99FAFF" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="rimBlue" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#E0FFFF" stop-opacity=".9"/>
+    <stop offset=".39" stop-color="#78E5FF" stop-opacity=".42"/>
+    <stop offset=".74" stop-color="#529CFF" stop-opacity=".44"/>
+    <stop offset="1" stop-color="#84E3FF" stop-opacity=".88"/>
+  </linearGradient>
+  <linearGradient id="pointerLight" x1="0.66" y1="0.22" x2="0.78" y2="0.95">
+    <stop offset="0" stop-color="#FFFFFF" stop-opacity="1"/>
+    <stop offset=".44" stop-color="#FFFFFF" stop-opacity="1"/>
+    <stop offset="1" stop-color="#CFE9FF" stop-opacity="1"/>
+  </linearGradient>
+  <linearGradient id="pointerEdge" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#FFFFFF" stop-opacity="1"/>
+    <stop offset=".48" stop-color="#D9F4FF" stop-opacity="1"/>
+    <stop offset="1" stop-color="#7EB7ED" stop-opacity="1"/>
+  </linearGradient>
+  <circle id="planet" cx="472" cy="473" r="299"/>
+  <clipPath id="disk"><use xlink:href="#planet"/></clipPath>
+  <g id="land">
+    <path d="M110 138 H528 L574 194 Q582 208 562 214 L522 215 Q500 220 518 234 L572 250 Q600 261 627 245 L642 238 L668 236 L679 255 L669 277 Q662 291 641 289 L613 286 Q597 285 590 299 L572 336 Q562 359 553 340 L551 320 Q552 311 542 312 C499 316 496 344 507 369 Q516 385 504 395 L487 407 Q471 414 475 427 C482 446 469 461 449 467 L430 471 Q410 476 422 492 L442 519 Q452 534 440 546 L419 561 C403 566 409 548 401 539 L386 522 Q378 516 376 532 L383 557 Q396 577 393 588 Q387 600 369 579 L354 539 Q350 522 339 513 Q326 506 331 490 Q334 469 316 475 L291 493 L272 536 C264 553 253 542 250 526 L242 496 C239 465 216 462 197 457 L136 441 Z"/>
+    <path d="M562 371 C577 365 577 385 566 399 C554 416 532 431 523 423 C515 413 539 404 546 394Z"/>
+    <path d="M490 493 Q505 483 515 510 L522 536 Q521 553 509 545 L493 521 Q486 507 490 493Z"/>
+    <path d="M413 581 Q412 571 424 566 L450 552 Q465 546 458 562 L447 579 Q437 589 424 592 Q411 594 413 581Z"/>
+    <path d="M338 586 Q345 581 354 596 Q362 609 390 617 Q408 623 394 630 C376 635 350 620 340 604 Q332 593 338 586Z"/>
+    <path d="M457 737 Q452 713 470 703 L496 688 L516 664 Q539 646 553 662 L580 673 Q595 674 594 657 Q596 643 604 650 L628 688 L658 747 L539 816 L450 786Z"/>
   </g>
+  <path id="pointer" d="M440 600 L788 437 C818 423 841 446 827 476 L664 824 C650 854 613 849 609 817 L595 694 Q592 669 568 666 L446 653 C414 650 410 614 440 600Z"/>
+</defs>
+<g id="surface">
+  <use xlink:href="#tile" transform="translate(0 18)" fill="#0D1828" color="#0D1828" opacity="0.19" filter="url(#broad)"/>
+  <use xlink:href="#tile" transform="translate(0 5)" fill="#0B1420" color="#0B1420" opacity="0.16" filter="url(#tight)"/>
+  <use xlink:href="#tile" fill="url(#base)"/>
+  <use xlink:href="#tile" fill="url(#light)"/>
+  <use xlink:href="#tile" fill="url(#caustic)"/>
+  
+  <g clip-path="url(#trim)" fill="none">
+    <use xlink:href="#tile" transform="translate(0 -7)" stroke="#050C19" stroke-opacity=".30" stroke-width="23" filter="url(#broad)"/>
+    <use xlink:href="#tile" transform="translate(0 6)" stroke="url(#shine)" stroke-opacity=".55" stroke-width="12" filter="url(#soft)"/>
+    <use xlink:href="#tile" stroke="url(#rim)" stroke-width="8"/>
+    <use xlink:href="#tile" transform="translate(0 -1.5)" stroke="#050C19" stroke-opacity=".16" stroke-width="4"/>
+  </g>
+</g>
+<use xlink:href="#planet" transform="translate(0 21)" fill="#000A22" color="#000A22" opacity="0.59" filter="url(#broad)"/>
+<use xlink:href="#planet" fill="url(#ocean)"/>
+<g clip-path="url(#disk)">
+  <use xlink:href="#land" transform="translate(0 7)" fill="#004C9A" color="#004C9A" opacity="0.32" filter="url(#tight)"/>
+  <use xlink:href="#land" fill="url(#shore)"/>
+  <use xlink:href="#planet" stroke="#0150A0" stroke-width="30" fill="none" opacity=".55" filter="url(#broad)"/>
+  <use xlink:href="#planet" fill="url(#polar)" stroke="url(#rimBlue)" stroke-width="11"/>
+</g>
+<g id="locate">
+  <use xlink:href="#pointer" transform="translate(-9 18)" fill="#051D4D" color="#051D4D" opacity="0.56" filter="url(#broad)"/>
+  <use xlink:href="#pointer" transform="translate(-3 7)" fill="#020F40" color="#020F40" opacity="0.25" filter="url(#tight)"/>
+  <use xlink:href="#pointer" fill="url(#pointerLight)" stroke="url(#pointerEdge)" stroke-width="5"/>
+</g>
 </svg>
