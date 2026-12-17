@@ -17,7 +17,11 @@
   <a href="https://x.com/xiaoyuboi"><img src="https://img.shields.io/badge/%40xiaoyuboi-111827?style=flat-square&logo=x&logoColor=white" alt="X @xiaoyuboi" /></a>
 </p>
 
-**[⬇️ 下载最新版本](https://github.com/yushu-ing/MacOverseas/releases)** · **[💬 问题反馈](#问题反馈与交流)** · **[✨ 8 大解锁场景](#覆盖的-8-大外区解锁场景)** · **[🚀 快速上手](#怎么用)** · **[🛡 权限与隐私](#权限边界风险声明与网络隐私披露)**
+<p>
+  <a href="https://github.com/yushu-ing/MacOverseas/releases"><img src="assets/btn-download.png" alt="下载最新版本 v1.1.0 (Universal 2)" width="368" /></a>
+</p>
+
+[💬 问题反馈](#问题反馈与交流) · [✨ 8 大解锁场景](#覆盖的-8-大外区解锁场景) · [🚀 快速上手](#怎么用) · [🛡 权限与隐私](#权限边界风险声明与网络隐私披露)
 
 <br />
 

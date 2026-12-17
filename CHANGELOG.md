@@ -5,6 +5,7 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 ## [Unreleased] - 2026-12-16
 
 ### 更新内容
+- **升级 GitHub 主页顶部「下载最新版本」为主视觉蓝色大按钮（`assets/btn-download.png`）**：将原文本链接替换为 @3x 透明圆角液态玻璃质感主按钮（内置 `v1.1.0 · Universal 2` 胶囊标签），与次级锚点导航分离，一眼定位下载入口。
 - **GitHub 项目主页开头新增「问题反馈与交流」三栏入口（公众号 / QQ 频道优先推荐 / X & Issues）**：
   - 顶部徽章栏与快捷导航同步接入 X（`@xiaoyuboi`）与「问题反馈」锚点，Hero 下方开头处以对称三栏卡片并排展示微信公众号二维码、QQ 频道（小宇黑科技 `XiaoyuBoi001`，标注优先推荐）二维码及 X / GitHub Issues 直达按钮。
   - 将两张二维码统一裁切对齐为 512×512 等留白无损 PNG（`assets/qr-wechat.png`、`assets/qr-qq-channel.png`），并通过 Apple Vision 条码识别校验确保扫码准确。
@@ -14,7 +15,7 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
   - 移除 README 与仓库简介中对独立自建网站（GitHub Pages 网页指南）的依赖与入口引导，全部收敛至 GitHub 项目主页与 Releases。
 
 ### 修改内容
-- `README.md`、`assets/icon.png`、`assets/preview-home.png`、`assets/preview-purity.png`、`assets/preview-rollback.png`、`assets/preview-macgps.png`、`assets/qr-wechat.png`、`assets/qr-qq-channel.png`、`CHANGELOG.md`。
+- `README.md`、`assets/icon.png`、`assets/btn-download.png`、`assets/preview-home.png`、`assets/preview-purity.png`、`assets/preview-rollback.png`、`assets/preview-macgps.png`、`assets/qr-wechat.png`、`assets/qr-qq-channel.png`、`CHANGELOG.md`。
 
 ### 原因与踩坑
 - 无需额外维护独立网页指南，直接把 GitHub 项目主页装修到位即可承接说明与下载入口；保留仓库内 `docs/` 规则脚本不动，确保 `build.sh` 与 Swift↔JS 一致性单测继续零回归通过。
