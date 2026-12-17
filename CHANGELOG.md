@@ -5,6 +5,7 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 ## [Unreleased] - 2026-12-17
 
 ### 更新内容
+- **GitHub 主页首屏新增微信公众号保姆级教程入口卡片（`assets/card-tutorial.png`）**：针对小红书等不方便放外链的平台引流场景，在顶部下载按钮正下方放置高辨识度珠光液态玻璃教程卡片（由 GPT-6.3 Astra Ultra 设计，1728×474 @3x 透明圆角），点击直达微信公众号「小宇黑科技」文章《免费开源！国行 Mac 限制功能一键全开：Siri AI 接入 ChatGPT 保姆级教程》，并同步在顶栏快捷导航与「怎么用」开头补充直达链接。
 - **App 图标定稿换新为 `01-Opal`（珠光白液态玻璃解锁图标）**：采用珠光白连续曲率 squircle 底 + 透明玻璃渐变虹彩解锁锁头，精准契合「外区生态解锁 + Apple Intelligence 光晕 + 原生 Liquid Glass」主题；同步更新 GitHub 主页 README 图标（`assets/icon.png`）、`AppIcon.icns`、`Tools/AppIcon.svg`、`Tools/AppIcon-1024.png`、`docs/favicon.svg`、`docs/apple-touch-icon.png`，并重新编译打包替换 `v1.1.0` Release 中的 `.dmg` / `.zip` / `SHA256.txt`。
 - **新增标准 macOS `.dmg` 镜像安装包（DMG + ZIP 双发），并将 README 顶部一键下载按钮直连 `.dmg`**：升级 `Tools/package.sh` 在单次构建中同时产出 `MacOverseas-1.1.0-macOS-Universal.dmg`（内置 `Applications` 快捷方式、卷图标与 Finder 拖放窗口布局）、`MacOverseas-1.1.0-macOS-Universal.zip` 与合并 `MacOverseas-1.1.0-SHA256.txt`；同步上传至 `v1.1.0` Release，将 README 顶部主视觉蓝色按钮直指 `MacOverseas-1.1.0-macOS-Universal.dmg` 并在导航栏保留「全部版本 / ZIP」入口。
 - **正式发布 GitHub Release `v1.1.0`（含 Universal 2 发行包与 SHA-256 校验文件）**：在 `yushu-ing/MacOverseas` 发布首个 `v1.1.0`（`Latest`）Release，修复点击 README 顶部「下载最新版本」按钮跳转 `/releases` 时提示「There aren't any releases here」的问题；私有仓库本身完整支持 Release，因此保持仓库 `Private` 未提前对外公开。
