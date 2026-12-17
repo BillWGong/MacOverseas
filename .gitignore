@@ -6,4 +6,7 @@ dist/
 *.dmg
 *.iconset/
 .loop-state/
+__pycache__/
+*.pyc
+
 
