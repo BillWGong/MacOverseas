@@ -2,7 +2,7 @@ import AppKit
 import CoreGraphics
 import Foundation
 
-// MacOverseas (Mac外区伴侣) — "跨洋定位" App Icon
+// MacOverseas (Mac外区伴侣) — "01-Opal" Liquid Glass Unlock App Icon
 // Source of truth: Tools/AppIcon.svg (hand-written vector, uses gradients + blur filters).
 // Master raster:   Tools/AppIcon-1024.png (1024×1024 transparent render of the SVG).
 // This script downsamples the master PNG into every macOS iconset size and packs AppIcon.icns.
