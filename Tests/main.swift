@@ -473,6 +473,22 @@ test("ProxyRuleGenerator uses valid Mihomo +. fake-ip-filter and matches docs/en
     expect(issues2.contains { $0.contains("网络纯净度") }, "JS analyzer flags low Proxy Cleanliness score")
     expect(issues2.contains { $0.contains("cdn-apple.com") }, "JS analyzer flags slow proxied Apple Model CDN")
 
+    // Verify JS analyzeSanitizedReport catches "Apple pep/gcc: unavailable" (never matches "UN" as ok!)
+    let unavailReport = "- Apple pep/gcc: unavailable\n- countryd: present=true, locked=true, combined=US, wifi=US, geoIP=US"
+    let resUnavail = analyzeFn.call(withArguments: [unavailReport])!.toDictionary()!
+    let issuesUnavail = (resUnavail["issues"] as? [[String: Any]] ?? []).compactMap { $0["title"] as? String }
+    let okUnavail = resUnavail["ok"] as? [String] ?? []
+    expect(issuesUnavail.contains { $0.contains("pep/gcc") }, "JS analyzer flags Apple pep/gcc: unavailable as issue")
+    expect(!okUnavail.contains { $0.contains("UN") }, "JS analyzer never mistakes 'unavailable' prefix 'UN' for country code")
+
+    // Verify sanitizeGroup strips YAML-breaking chars (#, ', ") identically in Swift & JS
+    let dirtyGroup = "US #inject 'quote\" ,name"
+    let swiftDirty = ProxyRuleGenerator.generate(client: .clashYAML, scenarios: [.appleNews], proxyGroup: dirtyGroup)
+    let fnClash = ctx.objectForKeyedSubscript("MacOverseasEngine")!.objectForKeyedSubscript("generateProxyRules")!
+    let jsDirty = fnClash.call(withArguments: [ProxyClientKind.clashYAML.rawValue, ["apple_news"], dirtyGroup])!.toString()!
+    expect(swiftDirty == jsDirty, "Swift <-> JS sanitizeGroup matches on special YAML characters")
+    expect(swiftDirty.contains("'DOMAIN-SUFFIX,news-edge.apple.com,US inject quote name'"), "Clash YAML rules are single-quoted and sanitized")
+
     // Verify DIRECT cdn-apple.com rule & +.cdn-apple.com fake-ip-filter are present in AI rules (NOT routed to US-Proxy!)
     let aiClash = ProxyRuleGenerator.generate(client: .clashYAML, scenarios: [.appleIntelligence], proxyGroup: "US-Proxy")
     expect(aiClash.contains("DOMAIN-SUFFIX,cdn-apple.com,DIRECT") && !aiClash.contains("DOMAIN-SUFFIX,cdn-apple.com,US-Proxy"), "cdn-apple.com stays DIRECT in Clash YAML")
@@ -590,6 +606,76 @@ test("Proxy cleanliness parsers mask IPs, parse IPPure/ipinfo/trace, and score r
     // 6. Sanitized report never exposes raw IP
     let reportText = CompanionPromptGenerator.proxyCleanlinessReport(snapshot: makeSnapshot(), appVersion: "1.1.0")
     expect(reportText.contains("45.78.*.*") && !reportText.contains("45.78.76.111") && reportText.contains("72 分"), "sanitized cleanliness report masks IP and includes score")
+
+    // 7. Bare CN direct mode does NOT pass isDaemonTrafficRouted and redacts domestic city/ISP/ASN in copied reports
+    let cnDirectClean = ProxyCleanlinessSnapshot(
+        status: .ok(detail: "IPPure"), sourceName: "IPPure", maskedIP: "114.242.*.*",
+        countryCode: "CN", regionName: "Beijing", cityName: "Beijing", asn: 4808,
+        organization: "China Unicom", fraudScore: 10, isResidential: true, isBroadcast: false,
+        cloudflareLoc: "CN", cloudflareColo: "HKG", cloudflareWarp: "off", splitExitIPDetected: false
+    )
+    let cnDirectProbes = makeProbes(pepGcc: "CN", proxyMode: .directOrRouter, cleanliness: cnDirectClean)
+    expect(!cnDirectProbes.isDaemonTrafficRouted, "bare China direct mode must NOT be treated as daemon-routed")
+    let offlineDirectProbes = makeProbes(pepGcc: nil, proxyMode: .directOrRouter, cleanliness: .empty)
+    expect(!offlineDirectProbes.isDaemonTrafficRouted, "offline direct mode must NOT be treated as daemon-routed")
+    let routerUSProbes = makeProbes(pepGcc: "US", proxyMode: .directOrRouter)
+    expect(routerUSProbes.isDaemonTrafficRouted, "transparent router exiting US IS daemon-routed")
+
+    let cnSnap = makeSnapshot(probes: cnDirectProbes)
+    let cnCleanReport = CompanionPromptGenerator.proxyCleanlinessReport(snapshot: cnSnap, appVersion: "1.1.0")
+    expect(!cnCleanReport.contains("Beijing") && !cnCleanReport.contains("China Unicom") && !cnCleanReport.contains("AS4808") && !cnCleanReport.contains("114.242"), "CN direct cleanliness report redacts domestic city/ISP/ASN/IP")
+    let cnDiagReport = CompanionPromptGenerator.diagnosticReport(snapshot: cnSnap, appVersion: "1.1.0")
+    expect(!cnDiagReport.contains("AS4808"), "CN direct diagnostic report omits domestic ASN")
+}
+
+test("Pre-release P0/P1 regressions: OS version/Beta parsers, AMFI=0/0x80, duplicate headers, slow direct CDN, GREYMATTER==2 gate") {
+    // 1. OS version & Beta detection
+    let v14 = CompanionParsers.parseOSVersion(from: "Version 14.7.2 (Build 23H311)")
+    expect(v14.major == 14 && v14.minor == 7 && v14.build == "23H311", "parses macOS 14.7.2")
+    expect(!CompanionParsers.isBetaOS(buildVersion: "23H311", versionString: "Version 14.7.2 (Build 23H311)", seedEnrolled: false), "stable macOS 14 is not Beta")
+    expect(CompanionParsers.isBetaOS(buildVersion: "27A5260k", versionString: "Version 27.0 (Build 27A5260k)", seedEnrolled: false), "Apple seed build pattern 27A5260k detected as Beta")
+    expect(!CompanionParsers.isBetaOS(buildVersion: "26B131", versionString: "Version 26.2 (Build 26B131)", seedEnrolled: false), "stable build 26B131 is not Beta")
+
+    // 2. AMFI bypass parser ignores =0 and catches =1 / 0x1 / bare / amfi=0x80
+    expect(!CompanionParsers.hasAMFIBypassBootArg("boot-args\tamfi_get_out_of_my_way=0"), "=0 is not an active AMFI bypass")
+    expect(CompanionParsers.hasAMFIBypassBootArg("boot-args\tamfi_get_out_of_my_way=1"), "=1 is caught")
+    expect(CompanionParsers.hasAMFIBypassBootArg("boot-args\tamfi_get_out_of_my_way=0x1"), "=0x1 is caught")
+    expect(CompanionParsers.hasAMFIBypassBootArg("boot-args\tkeepsys=1 amfi=0x80"), "amfi=0x80 is caught")
+    expect(CompanionParsers.hasAMFIBypassBootArg("boot-args\tamfi_get_out_of_my_way"), "bare flag is caught")
+
+    // 3. Duplicate case-insensitive headers never crash, and slow direct CDN without overseas/Fake-IP does NOT false-positive
+    let dupMaps = CompanionParsers.classifyMapsTileResponse(statusCode: 403, headers: ["Server": "Varnish", "server": "Varnish", "X-CDN": "fsly", "x-cdn": "fsly"])
+    expect(dupMaps == .ok(detail: "连通"), "duplicate case-insensitive headers in Maps probe do not crash")
+    let dupCDN = CompanionParsers.classifyAppleCDNProbe(statusCode: 403, headers: ["Via": "1.1 cache", "via": "1.1 cache"], handshakeMs: 520, totalMs: 700, fakeIP: false)
+    expect(!dupCDN.status.isSlowProxied, "slow direct line without overseas edge or Fake-IP is NOT falsely flagged as slowProxied")
+
+    // 4. GREYMATTER == 2 prevents false full-green even when hardware/locale/countryd/network look fine
+    let gmBlockedElig = EligibilitySnapshot(
+        greymatter: EligibilityDomainInfo(domain: "OS_ELIGIBILITY_DOMAIN_GREYMATTER", answer: 2, status: [:], eligibleSiriLanguage: nil, linwoodAvailability: nil),
+        americium: nil, foundationModels: nil, siriWithAppIntents: nil, personalQA: nil,
+        countryLocationCodes: ["US"], countryLocationSetter: "countryd(100)",
+        iCloudCountryCode: "US", appStoreCountryCode: "US", billingCountryCode: "US",
+        deviceLocaleInput: "US", linwoodAvailabilityInput: nil
+    )
+    let gmBlockedSnap = makeSnapshot(region: .nativeOverseas(code: "LL/A"), eligibility: gmBlockedElig)
+    let gmBlockedEval = ScenarioEvaluator.evaluate(.appleIntelligence, snapshot: gmBlockedSnap, probesLoading: false)
+    expect(gmBlockedEval.readiness != .ready && gmBlockedEval.steps[0].completed == false, "GREYMATTER=2 must not report false ready")
+
+    // 5. macOS 15.1 requires English for Apple Intelligence (Chinese supported from 15.4+)
+    let os151Snap = SystemEnvironmentSnapshot(
+        hardwareModel: "Mac15,9", architecture: "Apple Silicon (arm64)", isAppleSilicon: true,
+        osVersionString: "Version 15.1 (Build 24B83)",
+        regionClass: .nativeOverseas(code: "LL/A"),
+        sip: SIPStatusInfo(rawSummary: "Enabled", isEnabled: true, isCustom: false, kextSigningDisabled: false),
+        hasRegionSpoofKext: false, amfiBypassDetected: false, macGPS: nil,
+        detectedProxyClient: .clashYAML, detectedProxyAppName: "Clash Verge", detectedProxyAppPath: nil,
+        primaryLanguage: "zh-Hans-CN", localeIdentifier: "zh-Hans_US", systemRegionCode: "US",
+        countrydPresent: true, countrydLocked: true, countrydCombined: ["US"], countrydWiFi: ["US"], countrydGeoIP: ["US"],
+        geoServicesCountryCode: "US", tileGroupStatus: .international,
+        eligibility: .empty, probes: makeProbes()
+    )
+    let os151Eval = ScenarioEvaluator.evaluate(.appleIntelligence, snapshot: os151Snap, probesLoading: false)
+    expect(os151Eval.steps[1].completed == false && (os151Eval.steps[1].blockerReason?.contains("15.4") == true), "macOS 15.1 flags Chinese as needing English or 15.4+")
 }
 
 test("Sanitized diagnostic report & AI prompt include eligibilityd, account regions, and safety boundaries") {

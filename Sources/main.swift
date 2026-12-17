@@ -598,8 +598,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
         case .unsupported:
             showNotice(
-                title: scenario.tileCaption,
-                details: "当前为 Intel 芯片 Mac，硬件不支持端侧 Apple 智能（其他如 Apple News、国际版地图仍可在本软件内免 SIP 一键解锁）。",
+                title: "\(scenario.tileCaption) · 暂不支持",
+                details: state.unsupportedReason(for: scenario),
                 glyph: "desktopcomputer",
                 tint: .secondaryLabelColor
             )
@@ -996,41 +996,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let hasKext = snap.hasRegionSpoofKext
         let hasCDNSpeedup = snap.appleCDNSpeedup.hostsSpeedupActive
         let extraCount = (hasKext ? 1 : 0) + (hasCDNSpeedup ? 1 : 0)
-        let modalH: CGFloat = 228 + CGFloat(extraCount) * 42
-        let body = presentPopover(width: 422, height: modalH)
-        body.addText("安全回退与系统升级准备", 34, 18, 354, 26, size: 17, weight: .semibold)
         var notes: [String] = []
         if snap.countrydLocked {
             notes.append("国家码已锁定（升级 macOS 前建议先一键恢复）")
-        } else {
-            notes.append("国家码未锁定，可放心升级 macOS")
+        }
+        if hasKext {
+            notes.append("已安装国行区码扩展（每次系统大版本/Beta 升级后可能需重刷资格；完全还原请先卸载并在恢复模式切回完整安全性）")
         }
         if hasCDNSpeedup {
-            notes.append("检测到 /etc/hosts 存在 Apple CDN 临时加速（下载完或带出门前建议一键还原）")
+            notes.append("检测到 /etc/hosts 存在旧版 Apple CDN 临时加速（升级系统或带出门前务必先一键还原）")
         }
-        body.addText(notes.joined(separator: "；") + "。", 22, 50, 378, 48, size: 12.5, secondary: true)
+        if snap.isBetaOS {
+            notes.append("当前为测试版系统（Beta 更新频繁，升级前建议先一键恢复定位）")
+        }
+        if notes.isEmpty {
+            notes.append("当前未检测到国家码锁定、区码扩展或 hosts 临时加速，可安心升级 macOS")
+        }
+        let noteText = notes.joined(separator: "；") + "。"
+        let noteH: CGFloat = noteText.count > 68 ? 64 : 46
+        let modalH: CGFloat = 182 + noteH + CGFloat(extraCount) * 42
+        let body = presentPopover(width: 432, height: modalH)
+        body.addText("安全回退与系统升级准备", 34, 18, 364, 26, size: 17, weight: .semibold)
+        body.addText(noteText, 22, 50, 388, noteH, size: 12, secondary: true)
 
-        var y: CGFloat = 108
+        var y: CGFloat = 58 + noteH
         body.place(
             LaunchActionButton("一键恢复定位与国家码", symbol: "arrow.counterclockwise", primary: true) { [weak self] _ in
                 self?.executeBuiltInLocationRestore()
             },
-            76, y, 270, 36
+            81, y, 270, 36
         )
         y += 44
         body.place(
-            LaunchActionButton("仅重置地图缓存（免密码）", symbol: "trash") { [weak self] _ in
-                BuiltInLocaleHelper.resetGeoServicesCaches()
-                self?.showNotice(
-                    title: "地图缓存已清理",
-                    details: "已重启地图服务并清理 GeoServices 缓存，重新打开苹果「地图」即可生效。",
-                    glyph: "checkmark.circle.fill",
-                    tint: .systemGreen,
-                    primaryTitle: "刷新状态",
-                    primaryAction: { [weak self] in self?.refreshAll() }
-                )
+            LaunchActionButton("仅重置地图缓存（会重启地图）", symbol: "trash") { [weak self] _ in
+                self?.runMapsCacheResetAsync()
             },
-            76, y, 270, 34
+            81, y, 270, 34
         )
         if hasCDNSpeedup {
             y += 42
@@ -1038,7 +1039,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 LaunchActionButton("一键还原 Apple CDN 临时加速", symbol: "bolt.horizontal.circle") { [weak self] _ in
                     self?.executeAppleCDNSpeedupRestore()
                 },
-                76, y, 270, 34
+                81, y, 270, 34
             )
         }
         if hasKext {
@@ -1047,8 +1048,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 LaunchActionButton("一键卸载国行区码解锁（RegionSpoof）", symbol: "bolt.slash") { [weak self] _ in
                     self?.confirmAndRunRegionSpoof(.uninstall, for: nil)
                 },
-                76, y, 270, 34
+                81, y, 270, 34
             )
+        }
+    }
+
+    private func runMapsCacheResetAsync() {
+        busyOperation = true
+        showBusyModal(title: "正在重置地图缓存…", detail: "将关闭苹果「地图」并清理 GeoServices 缓存，无需管理员密码。")
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            BuiltInLocaleHelper.resetGeoServicesCaches()
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.busyOperation = false
+                self.showNotice(
+                    title: "地图缓存已清理",
+                    details: "已重启地图后台并清理 GeoServices 缓存，重新打开苹果「地图」即可生效。",
+                    glyph: "checkmark.circle.fill",
+                    tint: .systemGreen,
+                    primaryTitle: "刷新状态",
+                    primaryAction: { [weak self] in self?.refreshAll() }
+                )
+            }
         }
     }
 
@@ -1061,8 +1082,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let body = presentPopover(width: modalW, height: modalH)
 
         let title = spd.hostsSpeedupActive
-            ? "Apple 模型下载加速（临时提速生效中）"
-            : (cdn.status.isSlowProxied ? "Apple 模型下载卡 13%？一键提速" : "Apple 模型下载 CDN 状态")
+            ? "Apple 模型下载加速（检测到旧版临时 hosts）"
+            : (cdn.status.isSlowProxied ? "Apple 模型下载卡 13%？配置直连提速" : "Apple 模型下载 CDN 状态")
         body.addText(title, 34, 16, modalW - 68, 24, size: 16, weight: .semibold)
 
         let dlNote = spd.activeUAFDownloadCount > 0 ? " · 正在下载 \(spd.activeUAFDownloadCount) 项模型" : ""
@@ -1074,8 +1095,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let explain = """
         基础 Siri 本身可用；Apple 智能卡在 13% 通常是数 GB 大模型静态域名 updates.cdn-apple.com 被旁路由或全局代理误送往海外慢节点所致。
-        • 长期治本（推荐）：在代理规则置顶 DOMAIN-SUFFIX,cdn-apple.com,DIRECT，并在 Mihomo fake-ip-filter 追加 +.cdn-apple.com（资格/Siri/PCC 仍走外区）。
-        • 临时应急：旁路由不方便改时可点下方临时直连国内 CDN；不改默认网关、不杀 mobileassetd，下载完或出门前务必一键还原。
+        • 推荐方案（永久治本、换网无忧）：在代理规则置顶 DOMAIN-SUFFIX,cdn-apple.com,DIRECT，并在 Mihomo fake-ip-filter 追加 +.cdn-apple.com（资格/Siri/PCC 仍走外区）。
+        • 安全说明：为避免带电脑出门换网或卸载软件后影响 macOS 系统更新，本版本不再硬写 /etc/hosts；若曾启用过旧版临时 hosts 加速，可直接点下方一键还原。
         """
         body.addText(explain, 22, 80, modalW - 44, 114, size: 11.5, secondary: true, alignment: .left)
 
@@ -1109,72 +1130,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 22, 204, btnW, 34
             )
             body.place(
-                LaunchActionButton("临时一键提速（旁路由应急）", symbol: "bolt.horizontal.circle") { [weak self] _ in
-                    self?.confirmAndApplyAppleCDNSpeedup()
+                LaunchActionButton("让 AI 帮我配好直连规则", symbol: "sparkles") { [weak self] _ in
+                    self?.handoffProxyToAI(for: .appleIntelligence)
                 },
                 240, 204, btnW, 34
             )
         }
         body.place(
-            LaunchActionButton("不会改代理？让 AI 帮我配好直连规则", symbol: "sparkles") { [weak self] _ in
-                self?.handoffProxyToAI(for: .appleIntelligence)
+            LaunchActionButton("改完规则后，重新测速检测", symbol: "arrow.clockwise") { [weak self] _ in
+                self?.refreshAll()
             },
             22, 246, modalW - 44, 32
         )
-    }
-
-    private func confirmAndApplyAppleCDNSpeedup() {
-        showNotice(
-            title: "临时加速 Apple 模型下载",
-            details: "将仅通过同网段主路由（.1）解析 updates.cdn-apple.com 并添加单 IP 静态路由，先实测确认命中高速国内 CDN 才写入 /etc/hosts（不改默认网关、不杀 mobileassetd、验证失败自动撤销零残留）。仅作临时应急，下载完或出门前请点「安全回退」一键还原。",
-            glyph: "bolt.horizontal.circle.fill",
-            tint: .controlAccentColor,
-            primaryTitle: "确认并输入密码",
-            primaryAction: { [weak self] in self?.executeAppleCDNSpeedupApply() },
-            secondaryTitle: "取消",
-            secondaryAction: { [weak self] in self?.dismissOverlay() }
-        )
-    }
-
-    private func executeAppleCDNSpeedupApply() {
-        busyOperation = true
-        showBusyModal(title: "正在实测并接通国内 Apple CDN…", detail: "请授权管理员密码；将先用 curl 验证国内边缘后再生效。")
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let outcome = BuiltInAppleCDNSpeedupRunner.apply()
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.busyOperation = false
-                switch outcome {
-                case .cancelled:
-                    self.dismissOverlay()
-                case .applied(let detail), .restored(let detail):
-                    self.showNotice(
-                        title: "临时 CDN 加速已生效",
-                        details: detail,
-                        glyph: "checkmark.circle.fill",
-                        tint: .systemGreen,
-                        primaryTitle: "刷新检测",
-                        primaryAction: { [weak self] in self?.refreshAll() }
-                    )
-                case .failed(let err):
-                    self.showNotice(
-                        title: "未能启用临时加速（未改动系统）",
-                        details: err,
-                        glyph: "exclamationmark.triangle.fill",
-                        tint: .systemOrange,
-                        primaryTitle: "复制直连规则",
-                        primaryAction: { [weak self] in
-                            if let snippet = self?.state?.appleCDNDirectRuleSnippet {
-                                _ = self?.copyToPasteboard(snippet)
-                            }
-                            self?.dismissOverlay()
-                        },
-                        secondaryTitle: "关闭",
-                        secondaryAction: { [weak self] in self?.dismissOverlay() }
-                    )
-                }
-            }
-        }
     }
 
     private func executeAppleCDNSpeedupRestore() {
@@ -2004,15 +1971,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 primaryAction: { [weak self] in self?.refreshAll() }
             )
         case .builtInResetMapsCache:
-            BuiltInLocaleHelper.resetGeoServicesCaches()
-            showNotice(
-                title: "地图缓存已重置",
-                details: "已重启地图后台并清空 GeoServices 缓存，重新打开苹果「地图」即可生效。",
-                glyph: "checkmark.circle.fill",
-                tint: .systemGreen,
-                primaryTitle: "刷新检测",
-                primaryAction: { [weak self] in self?.refreshAll() }
-            )
+            runMapsCacheResetAsync()
         case .builtInRegionSpoofInstall:
             confirmAndRunRegionSpoof(.install, for: scenario)
         case .builtInRegionSpoofRefresh:
@@ -2020,11 +1979,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .builtInRecoveryGuide:
             showRecoveryModeGuideModal(for: scenario)
         case .copyBootArgsCleanup:
-            let cmd = "sudo nvram -d boot-args"
+            let cmd = #"ba=$(nvram boot-args 2>/dev/null | sed 's/^boot-args[[:space:]]*//'); new=$(printf '%s' "$ba" | sed -E 's/(^|[[:space:]])(amfi_get_out_of_my_way(=[^[:space:]]*)?|amfi=0x80)([[:space:]]|$)/ /g' | xargs || true); if [ -z "$new" ]; then sudo nvram -d boot-args; else sudo nvram boot-args="$new"; fi"#
             _ = copyToPasteboard(cmd)
             showNotice(
-                title: "已复制清理命令",
-                details: "已复制 `\(cmd)`（如保留了其他启动参数，请先运行 `nvram boot-args` 核对后仅移除 `amfi_get_out_of_my_way`）。在终端执行并重启 Mac 后再点刷新即可。",
+                title: "已复制精准清理命令",
+                details: "已复制仅移除 AMFI 绕过参数（自动保留其他 boot-args）的终端命令。在终端粘贴执行并重启 Mac 后点刷新即可。",
                 glyph: "terminal.fill",
                 tint: .controlAccentColor,
                 primaryTitle: "知道了"

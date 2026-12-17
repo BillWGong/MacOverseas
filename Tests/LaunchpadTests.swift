@@ -179,6 +179,57 @@ import AppKit
         // 3. Intel Mac -> unsupported only for AI, still supports Apple News / Maps
         let intelState = LaunchpadState(snapshot: makeSnapshot(isArm64: false), manualConfirmed: [])
         precondition(intelState.status(for: .appleIntelligence) == .unsupported && intelState.status(for: .appleNews) == .available)
+        precondition(intelState.unsupportedReason(for: .appleIntelligence).contains("Intel"))
+
+        // 3b. macOS version gates (< 15.1 blocks AI & ChatGPT; 15.1 allows AI but blocks ChatGPT < 15.2) + Beta badge
+        let os14Snap = SystemEnvironmentSnapshot(
+            hardwareModel: "Mac15,9", architecture: "Apple Silicon (arm64)", isAppleSilicon: true,
+            osVersionString: "Version 14.7.2 (Build 23H311)",
+            regionClass: .chinaMainland(code: "CH/A"),
+            sip: SIPStatusInfo(rawSummary: "Enabled", isEnabled: true, isCustom: false, kextSigningDisabled: false),
+            hasRegionSpoofKext: false, amfiBypassDetected: false, macGPS: nil,
+            detectedProxyClient: .clashYAML, detectedProxyAppName: "Clash Verge", detectedProxyAppPath: nil,
+            primaryLanguage: "en-US", localeIdentifier: "zh-Hans_US", systemRegionCode: "US",
+            countrydPresent: true, countrydLocked: true, countrydCombined: ["US"], countrydWiFi: ["US"], countrydGeoIP: ["US"],
+            geoServicesCountryCode: "US", tileGroupStatus: .international,
+            eligibility: .empty, probes: makeProbes()
+        )
+        let os14State = LaunchpadState(snapshot: os14Snap, manualConfirmed: [])
+        precondition(os14State.status(for: .appleIntelligence) == .unsupported && os14State.status(for: .chatgptExtension) == .unsupported)
+        precondition(os14State.unsupportedReason(for: .appleIntelligence).contains("15.1"))
+        precondition(os14State.status(for: .appleNews) == .available)
+
+        let os151Snap = SystemEnvironmentSnapshot(
+            hardwareModel: "Mac15,9", architecture: "Apple Silicon (arm64)", isAppleSilicon: true,
+            osVersionString: "Version 15.1 (Build 24B83)",
+            regionClass: .nativeOverseas(code: "LL/A"),
+            sip: SIPStatusInfo(rawSummary: "Enabled", isEnabled: true, isCustom: false, kextSigningDisabled: false),
+            hasRegionSpoofKext: false, amfiBypassDetected: false, macGPS: nil,
+            detectedProxyClient: .clashYAML, detectedProxyAppName: "Clash Verge", detectedProxyAppPath: nil,
+            primaryLanguage: "en-US", localeIdentifier: "zh-Hans_US", systemRegionCode: "US",
+            countrydPresent: true, countrydLocked: true, countrydCombined: ["US"], countrydWiFi: ["US"], countrydGeoIP: ["US"],
+            geoServicesCountryCode: "US", tileGroupStatus: .international,
+            eligibility: snap.eligibility, probes: makeProbes()
+        )
+        let os151State = LaunchpadState(snapshot: os151Snap, manualConfirmed: [])
+        precondition(os151State.status(for: .appleIntelligence) == .available && os151State.status(for: .chatgptExtension) == .unsupported)
+        precondition(os151State.unsupportedReason(for: .chatgptExtension).contains("15.2"))
+
+        let betaSnap = SystemEnvironmentSnapshot(
+            hardwareModel: "Mac15,9", architecture: "Apple Silicon (arm64)", isAppleSilicon: true,
+            osVersionString: "Version 27.0 (Build 27A5260k)",
+            regionClass: .nativeOverseas(code: "LL/A"),
+            sip: SIPStatusInfo(rawSummary: "Enabled", isEnabled: true, isCustom: false, kextSigningDisabled: false),
+            hasRegionSpoofKext: false, amfiBypassDetected: false, macGPS: nil,
+            detectedProxyClient: .clashYAML, detectedProxyAppName: "Clash Verge", detectedProxyAppPath: nil,
+            primaryLanguage: "en-US", localeIdentifier: "zh-Hans_US", systemRegionCode: "US",
+            countrydPresent: true, countrydLocked: true, countrydCombined: ["US"], countrydWiFi: ["US"], countrydGeoIP: ["US"],
+            geoServicesCountryCode: "US", tileGroupStatus: .international,
+            eligibility: snap.eligibility, probes: makeProbes()
+        )
+        let betaState = LaunchpadState(snapshot: betaSnap, manualConfirmed: [])
+        precondition(betaState.compactStatusChipText.contains("Beta"))
+        precondition(betaState.availableNote(for: .appleIntelligence).contains("测试版"))
 
         // 4. Native UI tile grid, hit-testing, modal choice, recovery guide, AI copy & manual confirm flow
         let rootView = app.window.contentView!
@@ -292,8 +343,30 @@ import AppKit
         tiles[0].performClick(nil) // Apple Intelligence available modal offers CDN speedup management
         click("模型卡 13%？去提速")
         precondition(findButton("一键还原临时 CDN 加速", inside: app.overlay!.body) != nil)
+        precondition(findButton("一键临时提速（无需重启）", inside: app.overlay!.body) == nil, "v1.1.0 must never offer 1-click /etc/hosts CDN writer")
         click("复制直连规则（长期治本）")
         precondition((board.string(forType: .string) ?? "").contains("DOMAIN-SUFFIX,cdn-apple.com,DIRECT"))
+        click("关闭")
+
+        // Without legacy hosts speedup active: offers Copy Direct Rule + AI Auto-Config, NO /etc/hosts writer
+        let slowCDNNoHostsSnap = SystemEnvironmentSnapshot(
+            hardwareModel: "Mac15,9", architecture: "Apple Silicon (arm64)", isAppleSilicon: true,
+            osVersionString: "Version 27.2.1", regionClass: overseas,
+            sip: SIPStatusInfo(rawSummary: "Enabled", isEnabled: true, isCustom: false, kextSigningDisabled: false),
+            hasRegionSpoofKext: false, amfiBypassDetected: false, macGPS: nil,
+            detectedProxyClient: .clashYAML, detectedProxyAppName: "Clash Verge", detectedProxyAppPath: "/Applications/Clash Verge.app",
+            primaryLanguage: "en-US", localeIdentifier: "zh-Hans_US", systemRegionCode: "US",
+            countrydPresent: true, countrydLocked: true, countrydCombined: ["US"], countrydWiFi: ["US"], countrydGeoIP: ["US"],
+            geoServicesCountryCode: "US", tileGroupStatus: .international, eligibility: readySnap.eligibility,
+            probes: slowCDNSnap.probes,
+            appleCDNSpeedup: AppleCDNSpeedupState(activeUAFDownloadCount: 1, hostsSpeedupActive: false, hostsSpeedupMarkers: [])
+        )
+        app.apply(snapshot: slowCDNNoHostsSnap, confirmed: ["gpt.step2"])
+        tiles[0].performClick(nil)
+        click("模型卡 13%？去提速")
+        precondition(findButton("复制直连规则（长期治本）", inside: app.overlay!.body) != nil)
+        precondition(findButton("让 AI 帮我配好直连规则", inside: app.overlay!.body) != nil)
+        precondition(findButton("一键临时提速（无需重启）", inside: app.overlay!.body) == nil)
         click("关闭")
         app.apply(snapshot: readySnap, confirmed: ["gpt.step2"])
         precondition(!app.state!.shouldShowAppleCDNNotice, "no CDN clutter when fast and idle")

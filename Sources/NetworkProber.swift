@@ -141,10 +141,14 @@ enum LiveNetworkProber {
             return .failed(detail: "连接失败")
         }
         if let http = resp as? HTTPURLResponse {
-            if http.statusCode == 403 {
-                return .blocked(detail: "HTTP 403")
+            switch http.statusCode {
+            case 200...402, 404:
+                return .ok(detail: "连通")
+            case 403, 407, 429, 451:
+                return .blocked(detail: "HTTP \(http.statusCode)")
+            default:
+                return .failed(detail: "HTTP \(http.statusCode)")
             }
-            return .ok(detail: "连通")
         }
         return .failed(detail: "无响应")
     }
@@ -271,6 +275,13 @@ enum LiveNetworkProber {
                 allTasks.append(td)
             }
 
+            // Also probe gs-loc.apple.com specifically so legacy wloc HTTPS MITM is caught by AppleTLSMITMInspector.
+            group.enter()
+            let tLoc = session.dataTask(with: req("https://gs-loc.apple.com/", method: "HEAD")) { _, _, _ in
+                group.leave()
+            }
+            allTasks.append(tLoc)
+
             group.enter()
             let t2 = session.dataTask(with: req("https://gspe19-ssl.ls.apple.com/", method: "HEAD")) { _, resp, err in
                 let outcome = classifyMapsProbe(resp: resp, err: err)
@@ -362,17 +373,16 @@ enum LiveNetworkProber {
                     group.leave()
                     return
                 }
-                // Fallback to ipinfo.io when IPPure is unreachable or rate-limited
-                lock.lock()
-                let alreadyFinished = finished
-                lock.unlock()
-                if alreadyFinished {
-                    group.leave()
-                    return
-                }
+                // Fallback to ipinfo.io when IPPure is unreachable or rate-limited (guarded against watchdog race)
                 var fbReq = req("https://ipinfo.io/json", method: "GET")
                 fbReq.timeoutInterval = min(2.5, timeout)
                 fbReq.setValue("application/json", forHTTPHeaderField: "Accept")
+                lock.lock()
+                if finished {
+                    lock.unlock()
+                    group.leave()
+                    return
+                }
                 let tfb = session.dataTask(with: fbReq) { fbData, fbResp, fbErr in
                     if fbErr == nil,
                        let http = fbResp as? HTTPURLResponse,
@@ -390,12 +400,22 @@ enum LiveNetworkProber {
                         cleanOrg = parsed.org
                         lock.unlock()
                     } else {
-                        let out = classifySimpleProbe(resp: fbResp ?? resp, err: fbErr ?? err)
+                        let out: ProbeOutcome
+                        if let nsErr = (fbErr ?? err) as NSError?,
+                           nsErr.domain == NSURLErrorDomain,
+                           (nsErr.code == NSURLErrorTimedOut || nsErr.code == NSURLErrorCancelled) {
+                            out = .timeout
+                        } else if let http = (fbResp ?? resp) as? HTTPURLResponse {
+                            out = .failed(detail: "HTTP \(http.statusCode)")
+                        } else {
+                            out = .failed(detail: "连接失败")
+                        }
                         lock.lock(); cleanOutcome = out; lock.unlock()
                     }
                     group.leave()
                 }
-                lock.lock(); tasks.append(tfb); lock.unlock()
+                tasks.append(tfb)
+                lock.unlock()
                 tfb.resume()
             }
             allTasks.append(t8)

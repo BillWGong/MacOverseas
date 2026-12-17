@@ -2,16 +2,16 @@ const SCENARIOS = [
   {
     id: "apple_intelligence",
     title: "Siri AI / Apple 智能",
-    short: "写作工具、图乐园、照片消除扩图与新版 Siri",
-    gates: "硬件区码（国行 CH/A 需伪装 LL/A）+ 定位与 countryd + 外区 ID + TUN / PCC 中继",
-    macgps: "推荐替代 wloc",
+    short: "写作工具、图乐园、照片消除扩图与新版 Siri（需 macOS 15.1+）",
+    gates: "Apple Silicon + macOS 15.1+（中文 15.4+）+ 硬件区码 + 定位与 countryd + 外区 ID + TUN / PCC",
+    macgps: "已内置（可选 MacGPS）",
     sip: "仅国行需调 SIP（外版免）",
     sipRequiredForCH: true,
   },
   {
     id: "chatgpt_extension",
     title: "Siri ChatGPT 扩展",
-    short: "Siri 转交 OpenAI 处理联网查询与深度写作",
+    short: "Siri 转交 OpenAI 处理联网查询与深度写作（需 macOS 15.2+）",
     gates: "依赖 Apple 智能前置 + OpenAI 支持节点（避开香港/大陆）+ SiriPreferenceExtension 走 TUN",
     macgps: "联动 Apple 智能",
     sip: "仅国行需调 SIP（外版免）",
@@ -21,8 +21,8 @@ const SCENARIOS = [
     id: "apple_news",
     title: "Apple News & News+",
     short: "美/英/加/澳区新闻聚合，可保留中文系统界面",
-    gates: "MacGPS 海外定位 + 锁定 countryd + 系统地区 US/GB/CA/AU + 代理放行",
-    macgps: "核心必需",
+    gates: "内置一键美区定位（或 MacGPS）+ 锁定 countryd + 系统地区 US/GB/CA/AU + 代理放行",
+    macgps: "已内置（可选 MacGPS）",
     sip: "无需关闭 SIP",
     sipRequiredForCH: false,
   },
@@ -30,8 +30,8 @@ const SCENARIOS = [
     id: "intl_maps",
     title: "国际版苹果地图 & 3D",
     short: "去高德标，解锁 3D 精美城市、街景与海外公交",
-    gates: "MacGPS 定位海外 + 锁定 countryd 抵御国内 Wi-Fi + 代理 TUN 接管 ls.apple.com",
-    macgps: "核心必需",
+    gates: "内置一键旧金山定位（或 MacGPS）+ 锁定 countryd 抵御国内 Wi-Fi + 代理 TUN 接管 ls.apple.com",
+    macgps: "已内置（可选 MacGPS）",
     sip: "无需关闭 SIP",
     sipRequiredForCH: false,
   },
@@ -40,7 +40,7 @@ const SCENARIOS = [
     title: "聚焦搜索与国际天气",
     short: "海外 Spotlight 知识卡片、Wiki 建议与国际气象雷达",
     gates: "系统地区非 CN + countryd 非 CN + 代理放行 *.smoot.apple.com",
-    macgps: "推荐",
+    macgps: "已内置（可选 MacGPS）",
     sip: "无需关闭 SIP",
     sipRequiredForCH: false,
   },
@@ -65,9 +65,9 @@ const SCENARIOS = [
   {
     id: "dev_and_safety",
     title: "开发调试与安全回退",
-    short: "CoreLocation 调试、精准大陆多边形纠偏与升级前一键还原",
-    gates: "MacGPS 收藏与分享链接解析；升级 macOS 前一键恢复定位与解锁 countryd",
-    macgps: "核心工具",
+    short: "升级前一键还原定位/国家码、卸载区码扩展，或配合 MacGPS 自由选点",
+    gates: "软件内置一键安全回退；自由地图选点与大陆纠偏可搭配 MacGPS（备份互通）",
+    macgps: "已内置（自由选点用 MacGPS）",
     sip: "无需关闭 SIP",
     sipRequiredForCH: false,
   },
@@ -244,14 +244,14 @@ function buildSteps() {
 
   if (needsMacGPS) {
     const extra = s.has("apple_news")
-      ? "点「应用位置」时勾选「同时将系统地区改为 US（保留中文界面）」。"
-      : "点「应用位置」并重启 Mac 生效。";
+      ? "点「一键切美区定位（保中文）」同步地区为 US 并重启即可。"
+      : "点「一键切海外定位」授权并重启 Mac 生效。";
     steps.push({
       id: "web.macgps",
-      title: "用 MacGPS 定位海外并锁定 countryd（替代 wloc）",
-      doneSummary: "MacGPS 海外定位已应用",
-      desc: `打开 <strong>MacGPS</strong> 选海外城市（如 Apple Park / 旧金山），保持「海外地区同步」开启以锁定 <code>countryCodeCache.plist</code> 抵御国内 Wi-Fi 广播。${extra}`,
-      links: [{ label: "下载 MacGPS", href: "https://github.com/chuupiAye/macgps/releases" }],
+      title: "一键海外定位并锁定 countryd（软件已内置，亦可用 MacGPS 自由选点）",
+      doneSummary: "海外定位与 countryd 已就绪",
+      desc: `直接在 <strong>Mac外区伴侣 App</strong> 内点击一键海外定位即可自动锁定 <code>countryCodeCache.plist</code> 抵御国内 Wi-Fi 干扰（与 <strong>MacGPS</strong> 备份互通）；${extra}`,
+      links: [{ label: "下载伴侣 App", href: "https://github.com/yushu-ing/MacOverseas/releases/latest" }, { label: "配套 MacGPS", href: "https://github.com/chuupiAye/macgps/releases" }],
     });
   }
 

@@ -118,13 +118,13 @@ enum ProxyClientKind: String, CaseIterable, Equatable {
     var whereToUseHint: String {
         switch self {
         case .clashYAML:
-            return "不会用可直接点「让 AI 帮我改好」，或先在软件顶部切「全局模式」+ 开「TUN 模式」。若要手动改：打开 Clash Verge → 左侧「订阅」→ 找到「全局扩展覆写配置」点编辑 → 把代码里的 PROXY 改成你的分组名（如「节点选择」）后粘贴保存。"
+            return "不会用可直接点「让 AI 帮我改好」，或先切「全局模式」+ 开「TUN 模式」。手动改：打开 Clash Verge Rev / Mihomo Party → 订阅 → 编辑「全局扩展覆写配置」→ 务必把代码里的 PROXY 改成你订阅里真实存在的分组名（如「节点选择」），否则配置会加载失败；FlClash / ClashX 请仅复制规则行，sing-box / Hiddify / v2rayN 请直接让 AI 帮你改。"
         case .clashScript:
-            return "进阶用法（熟悉 Clash Verge Rev 再用）：左侧「订阅」→ 编辑「全局扩展脚本」→ 粘贴进去保存即可自动置顶；看不懂代码请直接点「让 AI 帮我改好」。"
+            return "进阶用法（仅限 Clash Verge Rev）：左侧「订阅」→ 编辑「全局扩展脚本」→ 把 PROXY 替换为真实海外分组名后粘贴保存；看不懂代码请直接点「让 AI 帮我改好」。"
         case .surgeSGModule:
-            return "Surge 用户先点顶部菜单栏图标 → 只勾选「增强模式」、取消勾选「设为系统代理」；如需在规则模式生效，把下面规则粘贴到配置文件 [Rule] 最顶部（或点「让 AI 帮我改好」）。"
+            return "Surge 用户请先点顶部菜单栏图标 → 只勾选「增强模式」、取消勾选「设为系统代理」。下方规则可直接另存为独立 .sgmodule 模块启用；若手动粘贴到已有配置，请只复制 [Rule] 下面各行（不要出现两个 [Rule] 标题）。"
         case .routerTransparent:
-            return "把下面规则放到软路由（OpenClash / PassWall）规则最前面，并确认已放行 UDP 443；不会改可直接点「让 AI 帮我改好」。"
+            return "通用规则清单：请将下面规则放到 OpenClash / PassWall / sing-box / Hiddify 规则最前面，并把 PROXY 替换为你的真实海外节点分组名，确认放行 UDP 443；不会改可直接点「让 AI 帮我改好」。"
         }
     }
 }
@@ -759,7 +759,11 @@ enum ProxyCleanlinessEvaluator {
         }
         if !probes.isDaemonTrafficRouted {
             score -= 15
-            issues.append("仅开系统代理未开 TUN，系统后台流量可能直连国内")
+            if probes.proxyMode == .directOrRouter {
+                issues.append("当前未检测到海外代理或旁路由接管，系统后台直连国内（请开启代理 TUN / 增强模式）")
+            } else {
+                issues.append("仅开系统代理未开 TUN，系统后台流量可能直连国内")
+            }
         }
         if probes.ipv6BypassRisk {
             score -= 10
@@ -818,7 +822,7 @@ enum ProxyCleanlinessEvaluator {
         let tunnelValue: String
         let tunnelStatus: CheckItemStatus
         if !probes.isDaemonTrafficRouted {
-            tunnelValue = "仅系统代理（未开 TUN）"
+            tunnelValue = probes.proxyMode == .directOrRouter ? "直连国内（未开代理）" : "仅系统代理（未开 TUN）"
             tunnelStatus = .fail
         } else if probes.ipv6BypassRisk {
             tunnelValue = "IPv6 旁路泄漏风险"
@@ -856,11 +860,16 @@ enum ProxyCleanlinessEvaluator {
             ProxyCleanlinessMetric(title: "加密与 AI 连通", value: aiSecValue, status: aiSecStatus),
         ]
 
-        // 5. Subtitle & plain-Chinese actionable advice
-        var subParts: [String] = [c.locationSummary]
-        if !c.asnSummary.isEmpty { subParts.append(c.asnSummary) }
-        if let masked = c.maskedIP { subParts.append(masked) }
-        let subtitle = subParts.joined(separator: " · ")
+        // 5. Subtitle & plain-Chinese actionable advice (redact real home city/ISP/ASN on CN direct exit)
+        let subtitle: String
+        if c.countryCode == "CN" {
+            subtitle = "CN（国内直连，已自动隐藏城市、运营商与 IP）"
+        } else {
+            var subParts: [String] = [c.locationSummary]
+            if !c.asnSummary.isEmpty { subParts.append(c.asnSummary) }
+            if let masked = c.maskedIP { subParts.append(masked) }
+            subtitle = subParts.joined(separator: " · ")
+        }
 
         let advice: String
         if probes.appleMITMDetected {
@@ -868,7 +877,9 @@ enum ProxyCleanlinessEvaluator {
         } else if hasChinaExit {
             advice = "当前出口被识别为中国大陆（CN），请把节点切换到美国 / 日本 / 新加坡，并检查规则是否把 Apple 或测速域名误设为直连。"
         } else if !probes.isDaemonTrafficRouted {
-            advice = "当前仅开启 HTTP 系统代理，地图后台与 Siri/PCC 会绕过代理直连国内；请开启代理软件的 TUN / 增强模式。"
+            advice = probes.proxyMode == .directOrRouter
+                ? "当前未检测到海外代理或旁路由，请开启代理软件的 TUN / 增强模式并切换到美/日/新节点。"
+                : "当前仅开启 HTTP 系统代理，地图后台与 Siri/PCC 会绕过代理直连国内；请开启代理软件的 TUN / 增强模式。"
         } else if score < 40 {
             advice = "当前节点风险分偏高（共享/滥用 IP 或地区受限），易导致 ChatGPT 报不可用或频繁人机验证，建议换低风险美/日/新节点。"
         } else if score < 60 {
@@ -952,12 +963,21 @@ struct NetworkProbeSnapshot: Equatable {
     var privateRelayReachable: Bool? { outcomeBool(privateRelay) }
 
     /// True when system daemons (geod / Siri / PCC / News) are routed outside CN:
-    /// either not system-proxy-only, OR a direct (non-HTTP-proxy) pep/gcc probe already exits overseas
-    /// (e.g. transparent router gateway or custom TUN subnet with local HTTP proxy also enabled).
+    /// - TUN / Enhanced mode routes system daemons directly;
+    /// - System-proxy-only passes only when a direct (non-HTTP-proxy) pep/gcc probe exits overseas (e.g. transparent router);
+    /// - Direct / router mode passes ONLY when pep/gcc or Cloudflare trace confirms an overseas exit (never on bare CN direct).
     var isDaemonTrafficRouted: Bool {
-        if proxyMode != .systemProxyOnly { return true }
-        if let direct = pepGccDirect, !direct.isEmpty, direct != "CN" { return true }
-        return false
+        switch proxyMode {
+        case .tunActive, .tunAndSystemProxy:
+            return true
+        case .systemProxyOnly:
+            if let direct = pepGccDirect, !direct.isEmpty, direct != "CN" { return true }
+            return false
+        case .directOrRouter:
+            if let pep = pepGcc, !pep.isEmpty, pep != "CN" { return true }
+            if let cf = cleanliness.cloudflareLoc, !cf.isEmpty, cf != "CN" { return true }
+            return false
+        }
     }
 
     private func outcomeBool(_ o: ProbeOutcome) -> Bool? {
@@ -990,6 +1010,10 @@ struct SystemEnvironmentSnapshot: Equatable {
     let architecture: String
     let isAppleSilicon: Bool
     let osVersionString: String
+    let osMajorVersion: Int
+    let osMinorVersion: Int
+    let osBuildVersion: String
+    let isBetaOS: Bool
     let regionClass: DeviceRegionClass
     let sip: SIPStatusInfo
     let hasRegionSpoofKext: Bool
@@ -1012,11 +1036,27 @@ struct SystemEnvironmentSnapshot: Equatable {
     let probes: NetworkProbeSnapshot
     let appleCDNSpeedup: AppleCDNSpeedupState
 
+    var supportsAppleIntelligenceOS: Bool {
+        osMajorVersion > 15 || (osMajorVersion == 15 && osMinorVersion >= 1)
+    }
+
+    var supportsChatGPTExtensionOS: Bool {
+        osMajorVersion > 15 || (osMajorVersion == 15 && osMinorVersion >= 2)
+    }
+
+    var supportsChineseAppleIntelligenceOS: Bool {
+        osMajorVersion > 15 || (osMajorVersion == 15 && osMinorVersion >= 4)
+    }
+
     init(
         hardwareModel: String,
         architecture: String,
         isAppleSilicon: Bool,
         osVersionString: String,
+        osMajorVersion: Int? = nil,
+        osMinorVersion: Int? = nil,
+        osBuildVersion: String? = nil,
+        isBetaOS: Bool? = nil,
         regionClass: DeviceRegionClass,
         sip: SIPStatusInfo,
         hasRegionSpoofKext: Bool,
@@ -1039,10 +1079,16 @@ struct SystemEnvironmentSnapshot: Equatable {
         probes: NetworkProbeSnapshot,
         appleCDNSpeedup: AppleCDNSpeedupState = .empty
     ) {
+        let parsedVer = CompanionParsers.parseOSVersion(from: osVersionString)
+        let resolvedBuild = osBuildVersion ?? parsedVer.build
         self.hardwareModel = hardwareModel
         self.architecture = architecture
         self.isAppleSilicon = isAppleSilicon
         self.osVersionString = osVersionString
+        self.osMajorVersion = osMajorVersion ?? parsedVer.major
+        self.osMinorVersion = osMinorVersion ?? parsedVer.minor
+        self.osBuildVersion = resolvedBuild
+        self.isBetaOS = isBetaOS ?? CompanionParsers.isBetaOS(buildVersion: resolvedBuild, versionString: osVersionString, seedEnrolled: false)
         self.regionClass = regionClass
         self.sip = sip
         self.hasRegionSpoofKext = hasRegionSpoofKext
@@ -1072,6 +1118,46 @@ struct SystemEnvironmentSnapshot: Equatable {
 enum CompanionParsers {
     static let newsSupportedRegions: Set<String> = ["US", "GB", "CA", "AU"]
     static let openAIUnsupportedLocations: Set<String> = ["CN", "HK", "MO", "RU", "BY", "KP", "IR", "SY", "CU"]
+
+    static func parseOSVersion(from versionString: String) -> (major: Int, minor: Int, build: String) {
+        var major = 15
+        var minor = 4
+        if let m = versionString.range(of: #"\b(\d+)\.(\d+)"#, options: .regularExpression) {
+            let parts = versionString[m].split(separator: ".")
+            if parts.count >= 2, let maj = Int(parts[0]), let min = Int(parts[1]) {
+                major = maj
+                minor = min
+            }
+        }
+        var build = ""
+        if let bm = versionString.range(of: #"Build\s+([0-9A-Za-z]+)"#, options: .regularExpression) {
+            build = versionString[bm].replacingOccurrences(of: "Build", with: "").trimmingCharacters(in: .whitespaces)
+        }
+        return (major, minor, build)
+    }
+
+    /// Detects macOS Developer / Public Beta builds using Apple's seed build pattern (e.g. 27A5260k, 26A5316e),
+    /// explicit "beta" labels, or active SeedEnrollment.
+    static func isBetaOS(buildVersion: String, versionString: String, seedEnrolled: Bool) -> Bool {
+        if versionString.localizedCaseInsensitiveContains("beta") { return true }
+        let trimmed = buildVersion.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.range(of: #"^\d+[A-Z]5\d{2,}[a-z]$"#, options: .regularExpression) != nil {
+            return true
+        }
+        return seedEnrolled
+    }
+
+    /// Detects explicit AMFI bypass boot-args while ignoring explicit "=0" disable values,
+    /// and catches the equivalent "amfi=0x80" flag.
+    static func hasAMFIBypassBootArg(_ rawBootArgs: String) -> Bool {
+        if rawBootArgs.range(of: #"(^|\s)amfi_get_out_of_my_way(=0x[0-9a-fA-F]*[1-9a-fA-F][0-9a-fA-F]*|=[1-9][0-9]*)?(\s|$)"#, options: .regularExpression) != nil {
+            return true
+        }
+        if rawBootArgs.range(of: #"(^|\s)amfi=0x80(\s|$)"#, options: [.regularExpression, .caseInsensitive]) != nil {
+            return true
+        }
+        return false
+    }
 
     static func classifyRegionInfo(_ rawCode: String?, hasRegionSpoofKext: Bool = false) -> DeviceRegionClass {
         let cleaned = (rawCode ?? "")
@@ -1322,7 +1408,10 @@ enum CompanionParsers {
             )
         }
 
-        let lowered = Dictionary(uniqueKeysWithValues: headers.map { ($0.key.lowercased(), $0.value.lowercased()) })
+        let lowered = Dictionary(
+            headers.map { ($0.key.lowercased(), $0.value.lowercased()) },
+            uniquingKeysWith: { first, _ in first }
+        )
         let allHeaderBlob = lowered.map { "\($0.key):\($0.value)" }.joined(separator: " | ")
         let effectiveMs = handshakeMs ?? totalMs ?? 0
 
@@ -1378,9 +1467,10 @@ enum CompanionParsers {
         let overseasEdge = overseasPrefixes.first(where: { allHeaderBlob.contains($0.prefix) })?.label
         let isSlow = effectiveMs >= 350
 
-        // Never false-positive if user is physically overseas or on an ultra-fast <350ms line!
-        if (overseasEdge != nil && isSlow) || (fakeIP && isSlow) || effectiveMs >= 450 {
-            let edge = overseasEdge ?? (fakeIP ? "Fake-IP 代理节点" : "高延迟海外边缘")
+        // Never false-positive if user is physically overseas or on an ultra-fast <350ms line
+        // or a slow direct broadband line without overseas-edge / Fake-IP evidence!
+        if (overseasEdge != nil && isSlow) || (fakeIP && isSlow) {
+            let edge = overseasEdge ?? "Fake-IP 代理节点"
             return AppleCDNProbeSnapshot(
                 status: .slowProxied(edgeLabel: edge, handshakeMs: effectiveMs, fakeIP: fakeIP),
                 handshakeMs: handshakeMs,
@@ -1402,7 +1492,10 @@ enum CompanionParsers {
 
     static func classifyMapsTileResponse(statusCode: Int, headers: [String: String]) -> ProbeOutcome {
         if statusCode == 403 {
-            let lowered = Dictionary(uniqueKeysWithValues: headers.map { ($0.key.lowercased(), $0.value.lowercased()) })
+            let lowered = Dictionary(
+                headers.map { ($0.key.lowercased(), $0.value.lowercased()) },
+                uniquingKeysWith: { first, _ in first }
+            )
             let server = lowered["server"] ?? ""
             let via = lowered["via"] ?? ""
             let xcdn = lowered["x-cdn"] ?? ""
@@ -1635,19 +1728,20 @@ enum LocalSystemInspector {
         let hasSpoofKext = FileManager.default.fileExists(atPath: "/Library/Extensions/RegionSpoof.kext")
         let regionClass = CompanionParsers.classifyRegionInfo(regionInfo, hasRegionSpoofKext: hasSpoofKext)
 
-        #if arch(arm64)
-        let arch = "Apple Silicon (arm64)"
-        let isArm64 = true
-        #else
-        let arch = "Intel (x86_64)"
-        let isArm64 = false
-        #endif
+        let isArm64 = detectAppleSiliconHardware()
+        let arch = isArm64 ? "Apple Silicon (arm64)" : "Intel (x86_64)"
+
+        let osVer = ProcessInfo.processInfo.operatingSystemVersion
+        let osStr = ProcessInfo.processInfo.operatingSystemVersionString
+        let buildVer = readSystemBuildVersion() ?? CompanionParsers.parseOSVersion(from: osStr).build
+        let seedEnrolled = readSeedEnrolled()
+        let isBeta = CompanionParsers.isBetaOS(buildVersion: buildVer, versionString: osStr, seedEnrolled: seedEnrolled)
 
         let sipOutput = runReadOnlyCommand("/usr/bin/csrutil", args: ["status"]) ?? ""
         let sip = CompanionParsers.parseCSRUtilOutput(sipOutput)
 
         let bootArgs = runReadOnlyCommand("/usr/sbin/nvram", args: ["boot-args"]) ?? ""
-        let amfiBypass = bootArgs.range(of: #"(^|\s)amfi_get_out_of_my_way(=[^\s]*)?(\s|$)"#, options: .regularExpression) != nil
+        let amfiBypass = CompanionParsers.hasAMFIBypassBootArg(bootArgs)
 
         let macGPSInfo = findMacGPSInstallInfo()
         let detectedProxy = detectInstalledProxyClient()
@@ -1693,7 +1787,11 @@ enum LocalSystemInspector {
             hardwareModel: model,
             architecture: arch,
             isAppleSilicon: isArm64,
-            osVersionString: ProcessInfo.processInfo.operatingSystemVersionString,
+            osVersionString: osStr,
+            osMajorVersion: osVer.majorVersion,
+            osMinorVersion: osVer.minorVersion,
+            osBuildVersion: buildVer,
+            isBetaOS: isBeta,
             regionClass: regionClass,
             sip: sip,
             hasRegionSpoofKext: hasSpoofKext,
@@ -1809,9 +1907,9 @@ enum LocalSystemInspector {
             ("Surge.app", ["Surge"], .surgeSGModule, "Surge"),
             ("Stash.app", ["Stash"], .surgeSGModule, "Stash"),
             ("Shadowrocket.app", ["Shadowrocket"], .surgeSGModule, "Shadowrocket"),
-            ("SFM.app", ["SFM", "sing-box"], .clashYAML, "sing-box (SFM)"),
-            ("Hiddify.app", ["Hiddify"], .clashYAML, "Hiddify"),
-            ("v2rayN.app", ["v2rayN"], .clashYAML, "v2rayN"),
+            ("SFM.app", ["SFM", "sing-box"], .routerTransparent, "sing-box (SFM)"),
+            ("Hiddify.app", ["Hiddify"], .routerTransparent, "Hiddify"),
+            ("v2rayN.app", ["v2rayN"], .routerTransparent, "v2rayN"),
         ]
 
         var installed: [(kind: ProxyClientKind, appName: String, appPath: String, procHints: [String])] = []
@@ -1869,11 +1967,12 @@ enum LocalSystemInspector {
                     var buf = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
                     if inet_ntop(AF_INET6, &addr, &buf, socklen_t(INET6_ADDRSTRLEN)) != nil {
                         let ip = String(cString: buf).lowercased()
-                        let isGlobal = !ip.hasPrefix("fe80:") && !ip.hasPrefix("::1") && !ip.hasPrefix("fc") && !ip.hasPrefix("fd")
-                        if isGlobal {
+                        if !ip.hasPrefix("fe80:") && ip != "::1" {
                             if name.hasPrefix("utun") {
+                                // Mihomo / sing-box TUN commonly uses ULA addresses (e.g. fdfe:dcba:9876::1).
+                                // Any non-link-local IPv6 on utun indicates active IPv6 TUN routing.
                                 hasIPv6Utun = true
-                            } else if name.hasPrefix("en") {
+                            } else if name.hasPrefix("en") && !ip.hasPrefix("fc") && !ip.hasPrefix("fd") {
                                 hasGlobalIPv6 = true
                             }
                         }
@@ -1939,6 +2038,45 @@ enum LocalSystemInspector {
         )
     }
 
+    private static func detectAppleSiliconHardware() -> Bool {
+        var arm64Capable: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        if sysctlbyname("hw.optional.arm64", &arm64Capable, &size, nil, 0) == 0 && arm64Capable == 1 {
+            return true
+        }
+        var translated: Int32 = 0
+        size = MemoryLayout<Int32>.size
+        if sysctlbyname("sysctl.proc_translated", &translated, &size, nil, 0) == 0 && translated == 1 {
+            return true
+        }
+        #if arch(arm64)
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    private static func readSystemBuildVersion() -> String? {
+        let path = "/System/Library/CoreServices/SystemVersion.plist"
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+              let dict = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
+              let build = dict["ProductBuildVersion"] as? String,
+              !build.isEmpty else {
+            return nil
+        }
+        return build
+    }
+
+    private static func readSeedEnrolled() -> Bool {
+        let path = "/Users/Shared/.SeedEnrollment.plist"
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
+              let dict = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
+              let prog = dict["SeedProgram"] as? String else {
+            return false
+        }
+        return !prog.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     private static func readIOPlatformString(key: String) -> String? {
         let matching = IOServiceMatching("IOPlatformExpertDevice")
         let service = IOServiceGetMatchingService(kIOMainPortDefault, matching)
@@ -1990,6 +2128,9 @@ enum ProxyRuleGenerator {
             .replacingOccurrences(of: "\r", with: "")
             .replacingOccurrences(of: "\n", with: "")
             .replacingOccurrences(of: ",", with: "")
+            .replacingOccurrences(of: "#", with: "")
+            .replacingOccurrences(of: "'", with: "")
+            .replacingOccurrences(of: "\"", with: "")
         return cleaned.isEmpty ? "PROXY" : cleaned
     }
 
@@ -2007,19 +2148,19 @@ enum ProxyRuleGenerator {
         switch client {
         case .clashYAML:
             out.append("# Mac外区伴侣 · Clash Verge Rev / Mihomo 覆写规则（可直接粘贴到「全局扩展覆写配置 / Merge」）")
-            out.append("# 1. prepend-rules 会自动插在所有 DIRECT / Apple-CN / 17.0.0.0/8 / GEOIP,CN 之前")
-            out.append("# 2. 开启 TUN 模式 + 节点 udp: true，且关闭旧版 wloc 残留的 Apple MITM 解密")
+            out.append("# 1. 重要：请务必把下面所有 \(group) 替换为你订阅中真实存在的海外策略组名（不存在会导致配置加载失败）")
+            out.append("# 2. prepend-rules 会自动插在所有 DIRECT / Apple-CN / 17.0.0.0/8 / GEOIP,CN 之前；开启 TUN + udp: true，关闭 Apple MITM")
             out.append("prepend-rules:")
             for sec in matched {
                 out.append("  # \(sec.title)")
                 for r in sec.rules {
-                    out.append("  - \(r.type),\(r.value),\(r.policy ?? group)")
+                    out.append("  - '\(r.type),\(r.value),\(r.policy ?? group)'")
                 }
             }
             if needsAIProcs {
                 out.append("  # 系统 AI 守护进程（防直连 17.0.0.0/8）")
                 for p in SharedRuleCatalog.aiProcesses {
-                    out.append("  - PROCESS-NAME,\(p),\(group)")
+                    out.append("  - 'PROCESS-NAME,\(p),\(group)'")
                 }
                 out.append("")
                 out.append("# 如开启 fake-ip 且 Siri/PCC 超时，可取消下方 dns.fake-ip-filter 注释（Mihomo 使用 '+.' 前缀）：")
@@ -2127,30 +2268,37 @@ enum ScenarioEvaluator {
     // 1. Siri AI / Apple Intelligence
     private static func evaluateAppleIntelligence(_ s: SystemEnvironmentSnapshot, probesLoading: Bool) -> ScenarioEvaluation {
         let hardwareOK = s.isAppleSilicon
+        let osOK = s.supportsAppleIntelligenceOS
         let regionOK = s.regionClass.isHardwareRegionReady && !s.eligibility.isDeviceRegionBlockedByEligibility
-        let step1OK = hardwareOK && regionOK && !s.amfiBypassDetected
+        let gmReadyOrAbsent = s.eligibility.greymatter?.isEligible ?? true
+        let step1OK = hardwareOK && osOK && regionOK && !s.amfiBypassDetected
 
         // Step 2: Outer App Store/Billing account + language
-        // Live eligibility.plist truth: GREYMATTER (Apple Intelligence core) already accepts Chinese when status==3,
-        // but still requires Device language and Siri language to match (DEVICE_AND_SIRI_LANGUAGE_MATCH != 2)!
-        // Only AMERICIUM (new LLM Siri) strictly requires English (and also requires Apple's HAS_LINWOOD rollout gate).
+        // Live eligibility.plist truth: GREYMATTER (Apple Intelligence core) accepts Chinese on macOS 15.4+ (status==3),
+        // while macOS 15.1-15.3 requires English (US); both require Device language and Siri language to match!
+        // Only AMERICIUM (new LLM Siri) strictly requires English + Apple's HAS_LINWOOD rollout gate.
         let isEnglish = s.primaryLanguage.lowercased().hasPrefix("en")
         let billingRegion = s.eligibility.effectiveAppStoreRegion
         let billingOK = billingRegion.map { $0 != "CN" } ?? true
         let langMismatch = s.eligibility.isGreymatterLanguageMismatch
         let siriLangBlocked = s.eligibility.isGreymatterSiriLanguageBlocked
-        let gmLangOK = !langMismatch && !siriLangBlocked && (s.eligibility.greymatterAcceptsCurrentLanguage || isEnglish)
+        let langSupportedByOS = isEnglish || (s.supportsChineseAppleIntelligenceOS && s.eligibility.greymatterAcceptsCurrentLanguage)
+        let gmLangOK = !langMismatch && !siriLangBlocked && langSupportedByOS
         let step2OK = billingOK && gmLangOK
 
         // Step 3: Location & countryd (NEVER false-positive on ActiveTileGroup.pbd or Wi-Fi 802.11d memory noise!)
-        // Once countryCodeCache.plist is overseas and locked (uchg), countryd still scans surrounding China Wi-Fi
-        // beacons in RAM after each reboot and pushes CN to eligibility_inputs (COUNTRY_LOCATION=2). Apple's
-        // GREYMATTER ignores that (answer=4) and re-running location lock + reboot cannot suppress physical Wi-Fi
-        // beacons, so a locked overseas cache or already-eligible GREYMATTER must satisfy Step 3 without looping.
+        // Once countryCodeCache.plist is overseas and locked (uchg), OR Apple's own GREYMATTER already reports
+        // eligible (answer=4), Step 3 must pass without looping. If countryd plist exists but could not be parsed,
+        // fall back to nil (manual confirmation) instead of permanent red failure.
         let countrydCacheOverseas = !s.countrydCombined.contains("CN") && !s.countrydCombined.isEmpty
-        let countrydOK: Bool
+        let countrydOK: Bool?
         if s.countrydPresent {
-            countrydOK = countrydCacheOverseas && (s.countrydLocked || !s.eligibility.isGreymatterCountryLocationBlocking)
+            if s.countrydCombined.isEmpty {
+                // Plist exists but unreadable/empty: trust GREYMATTER == 4 if eligible, else ask manual confirmation.
+                countrydOK = (s.eligibility.greymatter?.isEligible == true) ? true : nil
+            } else {
+                countrydOK = countrydCacheOverseas && (s.countrydLocked || !s.eligibility.isGreymatterCountryLocationBlocking)
+            }
         } else {
             countrydOK = !s.eligibility.isGreymatterCountryLocationBlocking
         }
@@ -2161,19 +2309,22 @@ enum ScenarioEvaluator {
         let mitmClean = !s.probes.appleMITMDetected
         let step4OK = !probesLoading && tunOK && pccOK && mitmClean
 
+        // Enforce final GREYMATTER == 4 check when eligibility.plist is present and all other steps look clear.
+        let step1EffectiveOK = step1OK && (gmReadyOrAbsent || !(step2OK && countrydOK == true && step4OK))
+
         // Step 1 checks
         var step1Checks: [ScenarioCheckItem] = [
             ScenarioCheckItem(
-                title: "芯片架构",
-                value: s.architecture,
-                status: hardwareOK ? .pass : .fail,
-                hint: hardwareOK ? nil : "Apple 智能需要 Apple Silicon（M1 及以上）。"
+                title: "芯片与系统版本",
+                value: "\(s.architecture) · macOS \(s.osMajorVersion).\(s.osMinorVersion)\(s.isBetaOS ? "（测试版）" : "")",
+                status: (hardwareOK && osOK) ? .pass : .fail,
+                hint: !hardwareOK ? "Apple 智能需要 Apple Silicon（M1 及以上）。" : (osOK ? nil : "Apple 智能最低要求 macOS 15.1+，旧系统请先升级，切勿盲目降低安全性。")
             ),
             ScenarioCheckItem(
                 title: "硬件销售区码",
                 value: s.regionClass.displayLabel,
                 status: regionOK ? .pass : .fail,
-                hint: regionOK ? nil : "国行 CH/A 被系统资格门拦截（DEVICE_REGION_CODE），需用 enableMacosAI 伪装为 LL/A。"
+                hint: regionOK ? nil : "国行 CH/A 被系统资格门拦截（DEVICE_REGION_CODE），需通过内置区码解锁伪装为 LL/A。"
             ),
         ]
         if s.amfiBypassDetected {
@@ -2246,15 +2397,19 @@ enum ScenarioEvaluator {
             countrydDesc = "\(s.countrydCombined.joined(separator: ","))（\(s.countrydLocked ? "已锁定" : "未锁定")）"
         }
         let setterNote = s.eligibility.countryLocationSetter.map { "写入进程：\($0)" }
-        let wifiNoiseHint: String? = (countrydOK && s.eligibility.isCountryLocationBlockedByEligibility)
+        let wifiNoiseHint: String? = (countrydOK == true && s.eligibility.isCountryLocationBlockedByEligibility)
             ? "磁盘国家码已锁定海外（Apple 智能核心已放行）；重启后 countryd 在内存扫到周边国内 Wi-Fi 广播仍会向 eligibility_inputs 上报 CN，属正常现象、不影响使用，无需反复重设定位。"
             : nil
         let step3Checks: [ScenarioCheckItem] = [
             ScenarioCheckItem(
                 title: "countryd 综合国家码",
                 value: countrydDesc,
-                status: countrydOK ? .pass : .fail,
-                hint: countrydOK ? wifiNoiseHint : (setterNote.map { "当前仍被识别为 CN（\($0)），周边国内 Wi-Fi 广播易触发地区限制。" } ?? "当前国家码含 CN，易触发地区限制。")
+                status: countrydOK == true ? .pass : (countrydOK == nil ? .warning : .fail),
+                hint: countrydOK == true
+                    ? wifiNoiseHint
+                    : (countrydOK == nil
+                        ? "未能读取 countryCodeCache.plist，请手动确认或点软件内一键切美区定位。"
+                        : (setterNote.map { "当前仍被识别为 CN（\($0)），周边国内 Wi-Fi 广播易触发地区限制。" } ?? "当前国家码含 CN，易触发地区限制。"))
             ),
             ScenarioCheckItem(
                 title: "配套工具 MacGPS",
@@ -2306,8 +2461,12 @@ enum ScenarioEvaluator {
 
         let step1Blocker: String? = {
             if !hardwareOK { return "当前为 Intel 机型，Apple 智能仅支持 Apple Silicon（M1+）" }
-            if s.amfiBypassDetected { return "启动参数含 amfi_get_out_of_my_way=1，会直接破坏云端 PCC" }
-            if !regionOK { return "国行 CH/A 设备被系统资格门拦截，需通过 enableMacosAI 伪装区码" }
+            if !osOK { return "当前系统为 macOS \(s.osMajorVersion).\(s.osMinorVersion)，低于 Apple 智能最低要求（macOS 15.1+）" }
+            if s.amfiBypassDetected { return "启动参数含 AMFI 绕过项，会直接破坏云端 PCC" }
+            if !regionOK { return "国行 CH/A 设备被系统资格门拦截，需通过内置组件伪装区码" }
+            if !gmReadyOrAbsent, let gm = s.eligibility.greymatter {
+                return "eligibilityd 资格尚未就绪（GREYMATTER answer=\(gm.answer)），请刷新 AI 资格或重启 Mac"
+            }
             return nil
         }()
         let step1DoneText: String = {
@@ -2322,21 +2481,30 @@ enum ScenarioEvaluator {
             if !billingOK { return "当前 App Store 账号为国区（CN），需切换外区 Apple ID" }
             if langMismatch { return "系统语言与 Siri 语言不一致，请在 Siri 设置中改为相同语言" }
             if siriLangBlocked { return "当前 Siri 语言不受支持，请在 Siri 设置中切换支持语言" }
+            if !s.supportsChineseAppleIntelligenceOS && !isEnglish {
+                return "macOS \(s.osMajorVersion).\(s.osMinorVersion) 暂不支持中文 Apple 智能，请将语言设为 English (US) 或升级至 macOS 15.4+"
+            }
             if !gmLangOK { return "系统与 Siri 语言未设为支持语言" }
             return nil
         }()
         let step2DoneText = (billingRegion.map { "账号 \($0) · " } ?? "") + (isEnglish ? "English" : "中文已获核心支持")
 
-        let step3Blocker: String? = countrydOK ? nil : (
-            s.eligibility.countryLocationSetter.map { "系统定位国家码为 CN（\($0) 写入），需用 MacGPS 锁定海外" }
+        let step3Blocker: String? = {
+            if countrydOK == true { return nil }
+            if countrydOK == nil { return "未能读取 countryCodeCache.plist，请手动确认或点软件内一键切美区定位" }
+            return s.eligibility.countryLocationSetter.map { "系统定位国家码为 CN（\($0) 写入），请在软件内一键锁定海外定位" }
                 ?? "countryd 含 CN，周边 Wi-Fi 广播触发地区限制"
-        )
+        }()
         let step3DoneText = "countryd \(s.countrydCombined.isEmpty ? "正常" : s.countrydCombined.joined(separator: ","))" + (s.countrydLocked ? "（已锁）" : "")
 
         let step4Blocker: String? = {
             if probesLoading { return "正在探测 Siri 与 PCC 网络连通性…" }
             if !mitmClean { return "检测到 Apple 域名 HTTPS MITM 解密，会直接阻断 PCC" }
-            if !tunOK { return "当前仅开系统代理，未启用代理软件 TUN / 增强模式" }
+            if !tunOK {
+                return s.probes.proxyMode == .systemProxyOnly
+                    ? "当前仅开系统代理，未启用代理软件 TUN / 增强模式"
+                    : "当前未检测到海外代理出口，请开启代理软件 TUN / 增强模式并切海外节点"
+            }
             if !pccOK { return "Siri 或 Apple 私有云中继（apple-relay）不可达" }
             return nil
         }()
@@ -2346,26 +2514,25 @@ enum ScenarioEvaluator {
             ScenarioStep(
                 id: "ai.step1",
                 number: 1,
-                title: s.regionClass.isChinaMainland ? "解除国行 CH/A 硬件区码限制（enableMacosAI）" : "设备硬件区码与 AMFI 资格检查",
+                title: s.regionClass.isChinaMainland ? "解除国行 CH/A 硬件区码限制（内置 RegionSpoof）" : "设备硬件区码与 AMFI 资格检查",
                 doneSummary: step1DoneText,
                 blockerReason: step1Blocker,
                 instructions: s.amfiBypassDetected
                     ? [
-                        "先移除 nvram boot-args 中的 amfi_get_out_of_my_way=1（否则云端 Siri 必报错）",
+                        "先移除 nvram boot-args 中的 AMFI 绕过参数（保留其他启动参数，否则云端 Siri 必报错）",
                         "重启 Mac 后再点「重新检测」"
                     ]
                     : [
                         "先用时间机器备份重要数据；关机长按电源键进入恢复模式",
                         "启动安全性实用工具选「降低安全性 → 允许第三方内核扩展」，再在同一次恢复模式终端执行 csrutil enable --without kext",
-                        "重启后运行开源项目 SkyBlue997/enableMacosAI 的 sudo ./install.sh，系统设置允许后重启"
+                        "重启回桌面后直接在本软件点「一键安装国行区码解锁」，系统设置允许后重启"
                     ],
                 statusChecks: step1Checks,
-                completed: step1OK,
+                completed: step1EffectiveOK,
                 primaryAction: s.amfiBypassDetected
                     ? .copyCommand(label: "复制查看 boot-args 命令", command: "nvram boot-args", toast: "已复制查看 boot-args 命令")
                     : .openURL(label: "打开 enableMacosAI 项目页", urlString: LocalSystemInspector.enableMacosAIURL),
                 secondaryActions: [
-                    .copyCommand(label: "复制体检命令", command: "sudo ./install.sh status && sudo ./install.sh pcc", toast: "已复制 enableMacosAI 体检命令"),
                     .recheckNow(label: "我改好了，重新检测"),
                 ],
                 relatedProxySection: false
@@ -2378,7 +2545,7 @@ enum ScenarioEvaluator {
                 blockerReason: step2Blocker,
                 instructions: [
                     "「系统设置 → 你的名字 → 媒体与购买项目」登出并改登美区等外区 Apple ID（不影响主 iCloud 照片）",
-                    "核对系统语言与 Siri 语言一致；基础 Apple 智能已支持中文，如需体验新版 LLM Siri 可将语言设为 English (US)"
+                    "核对系统语言与 Siri 语言一致；macOS 15.4+ 基础 Apple 智能已支持中文，如需新版 LLM Siri 或 15.1–15.3 系统请设为 English (US)"
                 ],
                 statusChecks: step2Checks,
                 completed: step2OK,
@@ -2392,16 +2559,16 @@ enum ScenarioEvaluator {
             ScenarioStep(
                 id: "ai.step3",
                 number: 3,
-                title: "用 MacGPS 定位海外并锁定 countryd（替代旧版 wloc）",
+                title: "一键切海外定位并锁定 countryd（替代旧版 wloc）",
                 doneSummary: step3DoneText,
                 blockerReason: step3Blocker,
                 instructions: [
-                    "点击下方按钮打开 MacGPS（自动预选 Apple Park 美区坐标，无需手动折腾证书或 MITM）",
-                    "保持「海外地区同步」开启，点「应用位置」授权并重启 Mac，抵御周边 Wi-Fi 广播 CN 干扰"
+                    "直接在 Mac外区伴侣点「一键切美区海外定位」（内置定位引擎，无需额外下载或配置 MITM）",
+                    "授权写入并自动锁定 countryd 后重启 Mac，即可抵御周边国内 Wi-Fi 广播干扰"
                 ],
                 statusChecks: step3Checks,
                 completed: countrydOK,
-                primaryAction: .openMacGPS(preset: "apple-park", label: s.macGPS != nil ? "打开 MacGPS（预选美区）" : "下载安装 MacGPS"),
+                primaryAction: .openMacGPS(preset: "apple-park", label: "一键切美区海外定位"),
                 secondaryActions: [
                     .recheckNow(label: "我已重启，重新检测"),
                 ],
@@ -2433,7 +2600,7 @@ enum ScenarioEvaluator {
 
         let allChecks = step1Checks + step2Checks + step3Checks + step4Checks
         let summary: String = {
-            if step1OK && step2OK && countrydOK && step4OK {
+            if step1EffectiveOK && step2OK && countrydOK == true && step4OK {
                 return s.eligibility.americiumLinwoodBlocked
                     ? "本机基础 Apple 智能环境已全部就绪！（注：新版 LLM Siri 灰度门由 Apple 服务端控制，当前暂未开放。）"
                     : "全部 4 步核心条件均已就绪，可直接在系统设置中启用 Apple 智能与 Siri。"
@@ -3068,20 +3235,22 @@ enum CompanionPromptGenerator {
         let storeCC = s.eligibility.effectiveAppStoreRegion ?? "unknown"
         let iCloudCC = s.eligibility.effectiveICloudRegion ?? "unknown"
         let cleanReport = ProxyCleanlinessEvaluator.evaluate(probes: p)
+        let isCNExit = (p.pepGcc == "CN") || (p.cleanliness.countryCode == "CN")
         let cleanSummary: String = {
             if let sc = cleanReport.purityScore {
                 let fraudPart = p.cleanliness.fraudScore.map { " | FraudScore=\($0)" } ?? ""
-                let asnPart = p.cleanliness.asn.map { " | ASN=AS\($0)" } ?? ""
+                let asnPart = (!isCNExit ? p.cleanliness.asn.map { " | ASN=AS\($0)" } : nil) ?? ""
                 let srcPart = p.cleanliness.sourceName.map { " | Source=\($0)" } ?? ""
                 return "\(sc)/100 (\(cleanReport.grade.label))\(fraudPart) | Type=\(p.cleanliness.ipTypeLabel) | Origin=\(p.cleanliness.ipOriginLabel) | Exit=\(p.cleanliness.countryCode ?? "?")(Apple=\(p.pepGcc ?? "?"), CF=\(p.cleanliness.cloudflareLoc ?? "?"))\(asnPart)\(srcPart)"
             }
             return cleanReport.grade.label
         }()
         let cdnSummary = "\(p.appleCDN.status.reportCode) | ActiveUAFDownloads=\(s.appleCDNSpeedup.activeUAFDownloadCount) | TempSpeedup=\(s.appleCDNSpeedup.hostsSpeedupActive)"
+        let betaTag = s.isBetaOS ? " | Beta=yes" : ""
         return """
         Mac外区伴侣（MacOverseas \(appVersion)）脱敏体检报告（不含个人坐标、IP、密码或订阅链接）
         - Hardware: \(s.hardwareModel) | \(s.architecture) | \(s.regionClass.displayLabel)
-        - macOS: \(s.osVersionString)
+        - macOS: \(s.osVersionString)\(betaTag)
         - SIP: \(s.sip.rawSummary) | kextSigningDisabled=\(s.sip.kextSigningDisabled) | RegionSpoof.kext=\(s.hasRegionSpoofKext) | AMFI_Bypass=\(s.amfiBypassDetected)
         - MacGPS: \(s.macGPS?.displayLabel ?? "not_detected") | DeepLink=\(s.macGPS?.supportsDeepLink == true ? "yes" : "no")
         - Language & Locale: PrimaryLanguage=\(s.primaryLanguage) | AppleLocale=\(s.localeIdentifier) (region=\(s.systemRegionCode))

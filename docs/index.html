@@ -39,18 +39,22 @@
       <div class="hero-badges">
         <span class="badge accent">macOS 13+ · Liquid Glass</span>
         <span class="badge green">免关 SIP 场景一目了然</span>
-        <span class="badge subtle">配套 MacGPS · 彻底替代 wloc</span>
+        <span class="badge subtle">内置定位 &amp; 国行区码解锁 · 配套 MacGPS</span>
       </div>
-      <h1>大陆 Mac 解锁外区生态，<br/>聚焦下一步的清爽体检与向导</h1>
+      <h1>大陆 Mac 解锁外区生态，<br/>聚焦下一步的清爽体检与启动台</h1>
       <p class="hero-lead">
         不再为开 Apple News 或国际地图误关 SIP，也不再折腾容易破坏 Siri 的 <code>wloc</code> MITM 证书。
-        下载原生 <strong>Mac外区伴侣 App</strong>，只读检测硬件区码、<code>eligibilityd</code>、语言、<code>countryd</code> 与代理探针——已完成步骤自动收起，聚焦当前唯一待处理步骤。
+        下载原生 <strong>Mac外区伴侣 App</strong>：开机只读体检免密码，内置一键海外定位、国行 <code>enableMacosAI</code> 解锁（仅执行修改时请求管理员授权并自动备份）、网络纯净度评分与多 AI 接管。
       </p>
       <div class="hero-actions">
         <a class="btn primary" href="https://github.com/yushu-ing/MacOverseas/releases/latest" target="_blank" rel="noopener">下载原生伴侣 App（Universal 2）</a>
         <a class="btn secondary" href="https://github.com/chuupiAye/macgps/releases" target="_blank" rel="noopener">下载配套工具 MacGPS</a>
         <a class="btn ghost" href="#wizard">在线定制路线 ↓</a>
       </div>
+      <p class="hero-note" style="margin-top:12px;font-size:12.5px;color:var(--subtle)">
+        首次打开提示「已损坏 / 无法验证开发者」（免费开源未公证）？拖入「应用程序」后在终端执行
+        <code>xattr -dr com.apple.quarantine /Applications/Mac外区伴侣.app</code>，或在「系统设置 → 隐私与安全性」点「仍要打开」即可。Apple 智能需 Apple Silicon + macOS 15.1+（中文需 15.4+）。
+      </p>
     </section>
 
     <section id="wizard" class="section">
@@ -198,12 +202,12 @@
           <p>最新 macOS 的 <code>GREYMATTER</code>（写作工具/图乐园/照片消除）已放行中文；仅新版 LLM Siri（<code>AMERICIUM</code>）仍要求英文且受 Apple <code>HAS_LINWOOD</code> 灰度门控。</p>
         </article>
         <article class="glass-card pitfall-card">
-          <h4>5. 90 天媒体关联与副作用提醒</h4>
-          <p>同一台 Mac 频繁切换不同 Apple ID 的 Apple Music 可能触发 90 天设备关联限制；国行开 kext 后本机无法打开 iPhone/iPad App，仅用 News/地图则免 SIP 零副作用。</p>
+          <h4>5. 风险与副作用提醒（操作前先备份）</h4>
+          <p>国行启用 kext 降低安全性后无法在本机运行 iPhone/iPad App（卸载并在恢复模式切回完整安全性可还原）；频繁切 Apple Music 账号可能触发 90 天关联冷却；仅用 News/地图免 SIP 零副作用。建议操作前先做时间机器备份。</p>
         </article>
         <article class="glass-card pitfall-card">
-          <h4>6. macOS 大版本升级前先一键恢复</h4>
-          <p>严禁手动删 <code>/var/db/mac-location-preferences-probe/</code>。升级系统前先在 MacGPS 点一次「恢复定位」自动解锁 <code>countryd</code> 并还原备份。</p>
+          <h4>6. macOS / Beta 升级前先一键恢复</h4>
+          <p>严禁手动删 <code>/var/db/mac-location-preferences-probe/</code>。升级系统或 Beta 前先在「安全回退」点一次「一键恢复定位与国家码」自动解锁 <code>countryd</code> 并还原备份。</p>
         </article>
       </div>
     </section>

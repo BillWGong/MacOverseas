@@ -2,3 +2,10 @@ enableMacosAI (RegionSpoof.kext, install.sh, region-kext-load.sh, com.local.regi
 Source: https://github.com/SkyBlue997/enableMacosAI (commit b4c0807803e3)
 Author: SkyBlue997
 License: Apache License 2.0 (see LICENSE in this directory)
+
+Modifications by MacOverseas (2026-12-16):
+- Hardened com.local.regionkext.plist and install.sh to install region-kext-load.sh under
+  root-owned "/Library/Application Support/MacOverseas/" instead of "/usr/local/bin/" with
+  directory ownership and symlink checks (and cleanup of legacy /usr/local/bin/ path).
+- Added macOS >= 15.1 version preflight check and expanded AMFI bypass detection (ignoring =0,
+  detecting amfi=0x80) in install.sh.

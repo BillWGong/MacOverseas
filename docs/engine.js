@@ -5,7 +5,7 @@
   }
 
   function sanitizeProxyGroup(raw) {
-    const cleaned = String(raw || "").trim().replace(/[\r\n,]/g, "");
+    const cleaned = String(raw || "").trim().replace(/[\r\n,#'"]/g, "");
     return cleaned || "PROXY";
   }
 
@@ -39,19 +39,19 @@
 
     if (client === "clash_yaml") {
       out.push("# Mac外区伴侣 · Clash Verge Rev / Mihomo 覆写规则（可直接粘贴到「全局扩展覆写配置 / Merge」）");
-      out.push("# 1. prepend-rules 会自动插在所有 DIRECT / Apple-CN / 17.0.0.0/8 / GEOIP,CN 之前");
-      out.push("# 2. 开启 TUN 模式 + 节点 udp: true，且关闭旧版 wloc 残留的 Apple MITM 解密");
+      out.push(`# 1. 重要：请务必把下面所有 ${group} 替换为你订阅中真实存在的海外策略组名（不存在会导致配置加载失败）`);
+      out.push("# 2. prepend-rules 会自动插在所有 DIRECT / Apple-CN / 17.0.0.0/8 / GEOIP,CN 之前；开启 TUN + udp: true，关闭 Apple MITM");
       out.push("prepend-rules:");
       for (const sec of matched) {
         out.push(`  # ${sec.title}`);
         for (const line of formatRuleLines(sec, group)) {
-          out.push(`  - ${line}`);
+          out.push(`  - '${line}'`);
         }
       }
       if (needsAIProcs) {
         out.push("  # 系统 AI 守护进程（防直连 17.0.0.0/8）");
         for (const proc of cat.aiProcesses) {
-          out.push(`  - PROCESS-NAME,${proc},${group}`);
+          out.push(`  - 'PROCESS-NAME,${proc},${group}'`);
         }
         out.push("");
         out.push("# 如开启 fake-ip 且 Siri/PCC 超时，可取消下方 dns.fake-ip-filter 注释（Mihomo 使用 '+.' 前缀）：");
@@ -152,7 +152,7 @@
       issues.push({ level: "blocker", title: "检测到 Apple 域名 HTTPS MITM 解密拦截", fix: "彻底关闭代理里旧版 wloc 残留的 Apple MITM 解密，否则 PCC 证书固定必失败。" });
     }
 
-    const pepMatch = raw.match(/Apple pep\/gcc:\s*([A-Z]{2}|unavailable|CN)/i);
+    const pepMatch = raw.match(/Apple pep\/gcc:\s*(unavailable|CN|[A-Z]{2})\b/i);
     if (pepMatch) {
       const cc = pepMatch[1].toUpperCase();
       if (cc === "CN" || cc === "UNAVAILABLE") {

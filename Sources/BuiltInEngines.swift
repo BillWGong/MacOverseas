@@ -159,11 +159,12 @@ enum BuiltInLocationRunner {
 
     static let authorizationScript = #"""
     on run argv
+        set promptText to item 1 of argv
         set cmd to "/usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME=/var/root LC_ALL=C /bin/sh -c"
-        repeat with arg in argv
-            set cmd to cmd & " " & quoted form of (contents of arg)
+        repeat with i from 2 to count of argv
+            set cmd to cmd & " " & quoted form of (item i of argv)
         end repeat
-        return do shell script cmd with administrator privileges
+        return do shell script cmd with prompt promptText with administrator privileges
     end run
     """#
 
@@ -294,11 +295,14 @@ enum BuiltInLocationRunner {
         try bytes.write(to: tempCopy, options: .withoutOverwriting)
         defer { try? FileManager.default.removeItem(at: tempCopy) }
 
+        let promptText = (args.first == "restore")
+            ? "Mac外区伴侣需要管理员权限以安全还原系统定位与国家码锁定备份。"
+            : "Mac外区伴侣需要管理员权限以写入海外定位并锁定国家码缓存（已自动备份原配置）。"
         let proc = Process()
         let pipe = Pipe()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         proc.arguments = [
-            "-e", authorizationScript, "--", stageAndRun, "MacOverseasLoc",
+            "-e", authorizationScript, "--", promptText, stageAndRun, "MacOverseasLoc",
             tempCopy.path, expectedLocationHelperSHA256, String(expectedLocationHelperSize), "/private/var/db",
         ] + args
         proc.standardOutput = pipe
@@ -353,7 +357,7 @@ enum RegionSpoofParser {
         if command == .uninstall {
             if exitCode == 0 || log.contains("已移除 kext") {
                 return .needsReboot(
-                    summary: "已卸载国行区码伪装扩展（RegionSpoof）。重启 Mac 后即恢复原始出厂状态；如需重新开启完整 SIP，可在恢复模式运行 csrutil enable。",
+                    summary: "已卸载国行区码伪装扩展（RegionSpoof）。重启 Mac 后即恢复原厂出厂区码；如需恢复最高系统安全性，可在恢复模式「启动安全性实用工具」切回「完整安全性」并运行 csrutil enable。",
                     log: log
                 )
             }
@@ -414,23 +418,51 @@ enum BuiltInRegionSpoofRunner {
     private static let stageAndRunScript = #"""
     set -eu
     umask 077
-    src_dir=$1; h_install=$2; h_loader=$3; h_plist=$4; h_pcc=$5; h_kext_bin=$6; h_kext_plist=$7; shift 7
+    src_dir=$1; h_install=$2; h_loader=$3; h_plist=$4; h_pcc=$5; h_kext_bin=$6; h_kext_plist=$7; h_kext_res=$8; shift 8
     dir=$(/usr/bin/mktemp -d "/private/var/db/MacOverseasAI.XXXXXXXX")
     trap '/bin/rm -rf "$dir"' EXIT
-    /bin/cp -R "$src_dir/." "$dir/"
-    check_hash() {
-      actual=$(/usr/bin/shasum -a 256 < "$1")
-      if [ "${actual%% *}" != "$2" ]; then
-        echo "内置 enableMacosAI 文件完整性校验失败：$1" >&2
+    /bin/mkdir -p "$dir/RegionSpoof.kext/Contents/MacOS" "$dir/RegionSpoof.kext/Contents/_CodeSignature"
+
+    # Copy ONLY the 7 allowlisted regular files by raw bytes into root-owned 0700 staging
+    # (never cp -R from user-writable temp, eliminating symlink / TOCTOU / extra-file races).
+    copy_and_verify() {
+      rel=$1; expected=$2
+      src="$src_dir/$rel"
+      dst="$dir/$rel"
+      if [ -L "$src" ] || [ ! -f "$src" ]; then
+        echo "拒绝非普通文件或符号链接：$rel" >&2
+        exit 1
+      fi
+      /bin/cat "$src" > "$dst"
+      if [ -L "$dst" ] || [ ! -f "$dst" ]; then
+        echo "暂存目标异常：$rel" >&2
+        exit 1
+      fi
+      actual=$(/usr/bin/shasum -a 256 < "$dst")
+      if [ "${actual%% *}" != "$expected" ]; then
+        echo "内置 enableMacosAI 文件完整性校验失败：$rel" >&2
         exit 1
       fi
     }
-    check_hash "$dir/install.sh" "$h_install"
-    check_hash "$dir/region-kext-load.sh" "$h_loader"
-    check_hash "$dir/com.local.regionkext.plist" "$h_plist"
-    check_hash "$dir/pcc-diagnose.sh" "$h_pcc"
-    check_hash "$dir/RegionSpoof.kext/Contents/MacOS/RegionSpoof" "$h_kext_bin"
-    check_hash "$dir/RegionSpoof.kext/Contents/Info.plist" "$h_kext_plist"
+
+    copy_and_verify "install.sh" "$h_install"
+    copy_and_verify "region-kext-load.sh" "$h_loader"
+    copy_and_verify "com.local.regionkext.plist" "$h_plist"
+    copy_and_verify "pcc-diagnose.sh" "$h_pcc"
+    copy_and_verify "RegionSpoof.kext/Contents/MacOS/RegionSpoof" "$h_kext_bin"
+    copy_and_verify "RegionSpoof.kext/Contents/Info.plist" "$h_kext_plist"
+    copy_and_verify "RegionSpoof.kext/Contents/_CodeSignature/CodeResources" "$h_kext_res"
+
+    # Confirm zero symlinks or unexpected files exist anywhere in staging tree
+    if [ -n "$(/usr/bin/find "$dir" \( -type l -o \( ! -type f ! -type d \) \))" ]; then
+      echo "暂存目录检测到非法文件类型，已中止。" >&2
+      exit 1
+    fi
+    if [ "$(/usr/bin/find "$dir" -type f | /usr/bin/wc -l | /usr/bin/tr -d ' ')" != "7" ]; then
+      echo "暂存目录文件数量与清单不一致，已中止。" >&2
+      exit 1
+    fi
+
     /usr/bin/xattr -dr com.apple.quarantine "$dir" 2>/dev/null || true
     /bin/chmod 755 "$dir/install.sh" "$dir/region-kext-load.sh" "$dir/pcc-diagnose.sh"
     /bin/bash "$dir/install.sh" "$@"
@@ -444,9 +476,14 @@ enum BuiltInRegionSpoofRunner {
             ("pcc-diagnose.sh", expectedEnableAIPCCSHSHA256),
             ("RegionSpoof.kext/Contents/MacOS/RegionSpoof", expectedEnableAIKextBinSHA256),
             ("RegionSpoof.kext/Contents/Info.plist", expectedEnableAIKextPlistSHA256),
+            ("RegionSpoof.kext/Contents/_CodeSignature/CodeResources", expectedEnableAIKextCodeResSHA256),
         ]
         for item in checks {
             let fileURL = baseDir.appendingPathComponent(item.rel)
+            let attrs = try? FileManager.default.attributesOfItem(atPath: fileURL.path)
+            if (attrs?[.type] as? FileAttributeType) == .typeSymbolicLink {
+                throw BuiltInError("内置组件检测到非法符号链接（\(item.rel)），已中止操作。")
+            }
             guard let data = try? Data(contentsOf: fileURL) else {
                 throw BuiltInError("应用缺少内置国行解锁组件（\(item.rel)），请重新获取完整应用。")
             }
@@ -466,11 +503,21 @@ enum BuiltInRegionSpoofRunner {
             try FileManager.default.copyItem(at: bundleDir, to: tempStage)
             defer { try? FileManager.default.removeItem(at: tempStage) }
 
+            let promptText: String
+            switch command {
+            case .uninstall:
+                promptText = "Mac外区伴侣需要管理员权限以卸载国行区码伪装扩展（RegionSpoof）。"
+            case .refresh:
+                promptText = "Mac外区伴侣需要管理员权限以刷新本机 Apple 智能资格缓存。"
+            default:
+                promptText = "Mac外区伴侣需要管理员权限以安装并加载内置国行区码解锁组件（RegionSpoof）。"
+            }
+
             let proc = Process()
             let pipe = Pipe()
             proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
             proc.arguments = [
-                "-e", BuiltInLocationRunner.authorizationScript, "--", stageAndRunScript, "MacOverseasAI",
+                "-e", BuiltInLocationRunner.authorizationScript, "--", promptText, stageAndRunScript, "MacOverseasAI",
                 tempStage.path,
                 expectedEnableAIInstallSHSHA256,
                 expectedEnableAILoaderSHSHA256,
@@ -478,6 +525,7 @@ enum BuiltInRegionSpoofRunner {
                 expectedEnableAIPCCSHSHA256,
                 expectedEnableAIKextBinSHA256,
                 expectedEnableAIKextPlistSHA256,
+                expectedEnableAIKextCodeResSHA256,
             ] + command.scriptArguments
             proc.standardOutput = pipe
             proc.standardError = pipe
@@ -723,10 +771,13 @@ enum BuiltInAppleCDNSpeedupRunner {
 
     private static func runShell(script: String, tag: String, isRestore: Bool) -> AppleCDNSpeedupOutcome {
         do {
+            let promptText = isRestore
+                ? "Mac外区伴侣需要管理员权限以还原 /etc/hosts 中的 Apple CDN 临时加速条目与静态路由。"
+                : "Mac外区伴侣需要管理员权限以配置 Apple CDN 临时加速。"
             let proc = Process()
             let pipe = Pipe()
             proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-            proc.arguments = ["-e", BuiltInLocationRunner.authorizationScript, "--", script, tag]
+            proc.arguments = ["-e", BuiltInLocationRunner.authorizationScript, "--", promptText, script, tag]
             proc.standardOutput = pipe
             proc.standardError = pipe
             try proc.run()

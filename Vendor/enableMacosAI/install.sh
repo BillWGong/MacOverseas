@@ -45,7 +45,9 @@ DIR="$(dirname "$SELF")"
 
 # ───────── 路径 ─────────
 KEXT_SRC="$DIR/RegionSpoof.kext";              KEXT_DST="/Library/Extensions/RegionSpoof.kext"
-LOADER_SRC="$DIR/region-kext-load.sh";         LOADER_DST="/usr/local/bin/region-kext-load.sh"
+LOADER_DIR="/Library/Application Support/MacOverseas"
+LOADER_SRC="$DIR/region-kext-load.sh";         LOADER_DST="$LOADER_DIR/region-kext-load.sh"
+LEGACY_LOADER_DST="/usr/local/bin/region-kext-load.sh"
 PLIST_SRC="$DIR/com.local.regionkext.plist";   PLIST_DST="/Library/LaunchDaemons/com.local.regionkext.plist"
 KEXT_ID="com.local.RegionSpoof";  DAEMON="system/com.local.regionkext"
 ELIG="/private/var/db/eligibilityd/eligibility.plist"
@@ -64,8 +66,10 @@ sip_allows_kext(){
     || printf '%s\n' "$status" | grep -Eqi 'Kext Signing:[[:space:]]*disabled'
 }
 amfi_bypass_bootarg(){
-  nvram boot-args 2>/dev/null \
-    | grep -Eq '(^|[[:space:]])amfi_get_out_of_my_way(=[^[:space:]]*)?([[:space:]]|$)'
+  local ba
+  ba="$(nvram boot-args 2>/dev/null || true)"
+  printf '%s\n' "$ba" | grep -Eq '(^|[[:space:]])amfi_get_out_of_my_way(=0x[0-9a-fA-F]*[1-9a-fA-F][0-9a-fA-F]*|=[1-9][0-9]*)?([[:space:]]|$)' \
+    || printf '%s\n' "$ba" | grep -Eqi '(^|[[:space:]])amfi=0x80([[:space:]]|$)'
 }
 amfi_launch_constraints(){ sysctl -n security.mac.amfi.launch_constraints_enforced 2>/dev/null || echo '?'; }
 
@@ -163,17 +167,30 @@ strip_quarantine(){
 install_daemon(){
   [ -f "$LOADER_SRC" ] || die "缺少 $LOADER_SRC —— 请在完整的项目目录里运行本脚本。"
   [ -f "$PLIST_SRC" ]  || die "缺少 $PLIST_SRC —— 请在完整的项目目录里运行本脚本。"
-  # 干净系统上 /usr/local/bin 往往不存在;不建目录的话 cp 会失败,开机守护进程就会去执行一个不存在的脚本
-  mkdir -p "$(dirname "$LOADER_DST")" || die "无法创建 $(dirname "$LOADER_DST")"
+  # 安全加固：将 root LaunchDaemon 执行脚本安装在 root 专属目录（绝不放在可能被普通用户可写的 /usr/local/bin）
+  for check_dir in "/Library" "/Library/Application Support"; do
+    [ ! -L "$check_dir" ] || die "拒绝写入符号链接目录: $check_dir"
+    local uid
+    uid="$(stat -f %u "$check_dir" 2>/dev/null || echo 999)"
+    [ "$uid" = "0" ] || die "目录 $check_dir 属主不是 root（uid=$uid），中止安装以防提权风险。"
+  done
+  if [ -L "$LOADER_DIR" ]; then
+    die "拒绝写入符号链接目录: $LOADER_DIR"
+  fi
+  mkdir -p "$LOADER_DIR" || die "无法创建 $LOADER_DIR"
+  chown 0:0 "$LOADER_DIR" && chmod 755 "$LOADER_DIR" || die "无法加固 $LOADER_DIR 权限"
+  rm -f "$LOADER_DST"
   cp "$LOADER_SRC" "$LOADER_DST" && chown 0:0 "$LOADER_DST" && chmod 755 "$LOADER_DST" \
     || die "无法写入 $LOADER_DST"
+  # 清理旧版本遗留在 /usr/local/bin 的脚本
+  [ -f "$LEGACY_LOADER_DST" ] && rm -f "$LEGACY_LOADER_DST" 2>/dev/null || true
   cp "$PLIST_SRC" "$PLIST_DST" && chown 0:0 "$PLIST_DST" && chmod 644 "$PLIST_DST" \
     || die "无法写入 $PLIST_DST"
   launchctl bootout  "$DAEMON" >/dev/null 2>&1 || true
   if launchctl bootstrap system "$PLIST_DST" >/dev/null 2>&1 || launchctl print "$DAEMON" >/dev/null 2>&1; then
     ok "LaunchDaemon 已装(每次开机自动加载 kext;日志 $LOADER_LOG)"
   else
-    warn "LaunchDaemon 注册失败;重启后需手动运行 sudo $LOADER_DST"
+    warn "LaunchDaemon 注册失败;重启后需手动运行 sudo \"$LOADER_DST\""
   fi
 }
 
@@ -221,7 +238,14 @@ EOS
 preflight(){
   hr; info "环境预检"
   [ "$(uname -m)" = "arm64" ] || die "本方案仅支持 Apple Silicon(arm64)。"
-  ok "Apple Silicon · macOS $(sw_vers -productVersion 2>/dev/null)"
+  local pv pmaj pmin
+  pv="$(sw_vers -productVersion 2>/dev/null || echo 0.0)"
+  pmaj="$(printf '%s' "$pv" | awk -F. '{print $1+0}')"
+  pmin="$(printf '%s' "$pv" | awk -F. '{print $2+0}')"
+  if [ "$pmaj" -lt 15 ] || { [ "$pmaj" -eq 15 ] && [ "$pmin" -lt 1 ]; }; then
+    die "当前系统 macOS $pv 低于 Apple 智能最低要求（macOS 15.1+），已中止以免无效降低系统安全性。"
+  fi
+  ok "Apple Silicon · macOS $pv"
   [ -d "$KEXT_SRC" ] || die "找不到 $KEXT_SRC —— 请在项目目录里运行本脚本。"
   ok "项目文件就位"
 
@@ -345,12 +369,13 @@ do_install(){
 do_uninstall(){
   banner; hr; info "卸载 RegionSpoof"
   launchctl bootout "$DAEMON" >/dev/null 2>&1 || true
-  rm -f "$PLIST_DST" "$LOADER_DST"
+  rm -f "$PLIST_DST" "$LOADER_DST" "$LEGACY_LOADER_DST"
+  rmdir "$LOADER_DIR" >/dev/null 2>&1 || true
   kmutil unload -b "$KEXT_ID" >/dev/null 2>&1 || true
   rm -rf "$KEXT_DST"
   ok "已移除 kext / LaunchDaemon / 加载脚本"
   refresh_ai || warn "资格服务刷新失败；请重启以恢复原始区域并重新计算。"
-  hr; warn "重启后区域恢复为原始(CH),Apple 智能关闭。SIP 如需恢复:恢复模式里 csrutil enable。"
+  hr; warn "重启后区域恢复为原始(CH),Apple 智能关闭。如需恢复最高安全性，请在恢复模式「启动安全性实用工具」选回「完整安全性」并执行 csrutil enable。"
   hr
 }
 

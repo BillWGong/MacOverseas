@@ -36,6 +36,7 @@ AI_PLIST_SHA="$(sha_file "$VENDOR_AI/com.local.regionkext.plist")"
 AI_PCC_SHA="$(sha_file "$VENDOR_AI/pcc-diagnose.sh")"
 AI_KEXT_BIN_SHA="$(sha_file "$VENDOR_AI/RegionSpoof.kext/Contents/MacOS/RegionSpoof")"
 AI_KEXT_PLIST_SHA="$(sha_file "$VENDOR_AI/RegionSpoof.kext/Contents/Info.plist")"
+AI_KEXT_CODERES_SHA="$(sha_file "$VENDOR_AI/RegionSpoof.kext/Contents/_CodeSignature/CodeResources")"
 
 PINNED_SWIFT="$BUILD_TMP/PinnedAssets.swift"
 cat > "$PINNED_SWIFT" <<EOF
@@ -48,6 +49,7 @@ let expectedEnableAIPlistSHA256 = "$AI_PLIST_SHA"
 let expectedEnableAIPCCSHSHA256 = "$AI_PCC_SHA"
 let expectedEnableAIKextBinSHA256 = "$AI_KEXT_BIN_SHA"
 let expectedEnableAIKextPlistSHA256 = "$AI_KEXT_PLIST_SHA"
+let expectedEnableAIKextCodeResSHA256 = "$AI_KEXT_CODERES_SHA"
 EOF
 
 CORE_SOURCES=("$ROOT/Sources/GeneratedRules.swift" "$ROOT/Sources/CompanionCore.swift")

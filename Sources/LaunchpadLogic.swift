@@ -81,13 +81,24 @@ struct LaunchpadState {
 
     func status(for scenario: ScenarioID) -> LaunchTileStatus {
         if scenario == .devAndSafety { return .recovery }
-        if !snapshot.isAppleSilicon && (scenario == .appleIntelligence || scenario == .chatgptExtension) {
+        if scenario == .appleIntelligence && (!snapshot.isAppleSilicon || !snapshot.supportsAppleIntelligenceOS) {
+            return .unsupported
+        }
+        if scenario == .chatgptExtension && (!snapshot.isAppleSilicon || !snapshot.supportsChatGPTExtensionOS) {
             return .unsupported
         }
         let todo = remainingSteps(for: scenario)
         if todo.isEmpty { return .available }
         if todo.allSatisfy(\.isManualCheckable) { return .confirm }
         return .remaining(todo.count)
+    }
+
+    func unsupportedReason(for scenario: ScenarioID) -> String {
+        if !snapshot.isAppleSilicon {
+            return "当前为 Intel 芯片 Mac，硬件不支持端侧 Apple 智能（Apple News、国际版地图等仍可在本软件内免 SIP 一键解锁）。"
+        }
+        let minOS = (scenario == .chatgptExtension) ? "macOS 15.2" : "macOS 15.1"
+        return "当前系统为 macOS \(snapshot.osMajorVersion).\(snapshot.osMinorVersion)，低于 \(minOS) 最低门槛。系统本身暂不支持该功能，请勿为它降低系统安全性；建议升级系统后再解锁（Apple News 与国际版地图仍可免 SIP 正常解锁）。"
     }
 
     var pendingScenarios: [ScenarioID] {
@@ -102,14 +113,16 @@ struct LaunchpadState {
     var compactStatusChipText: String {
         let region = snapshot.regionClass.shortBadge
         let exitText = snapshot.probes.pepGcc.map { "出口 \($0)" } ?? "出口待检"
-        return "\(region) · \(exitText)"
+        let betaTag = snapshot.isBetaOS ? " · Beta" : ""
+        return "\(region) · \(exitText)\(betaTag)"
     }
 
     func availableNote(for scenario: ScenarioID) -> String {
+        let betaNote = snapshot.isBetaOS ? "（当前为测试版系统，每次 Beta 升级前建议先在「安全回退」还原定位，升级后如区码掉线再点一次刷新即可。）" : ""
         if scenario == .appleIntelligence && snapshot.eligibility.americiumLinwoodBlocked {
-            return "基础 Apple 智能已可用（写作工具 / 图乐园 / 照片消除）。新版 LLM Siri 灰度门由苹果服务端逐步开放。"
+            return "基础 Apple 智能已可用（写作工具 / 图乐园 / 照片消除）。新版 LLM Siri 灰度门由苹果服务端逐步开放。\(betaNote)"
         }
-        return "各项条件都已满足，直接打开就能用，无需重复配置。"
+        return "各项条件都已满足，直接打开就能用，无需重复配置。\(betaNote)"
     }
 
     func nextAction(for step: ScenarioStep) -> LaunchNextAction {

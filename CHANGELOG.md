@@ -2,9 +2,14 @@
 
 All notable changes to **Mac外区伴侣（MacOverseas）** are documented in this file.
 
-## [Unreleased] - 2026-12-16
+## [1.1.0] - 2026-12-16
 
 ### 更新内容
+- **v1.1.0 发版前安全与逻辑全面加固（联合审查 P0 / P1 全部清零）**：
+  1. **提权边界与 `enableMacosAI` 供应链加固**：root `LaunchDaemon` 指向路径由用户可写目录 `/usr/local/bin/region-kext-load.sh` 迁至 root-only `/Library/Application Support/MacOverseas/region-kext-load.sh`（启动安装前验证父目录非 symlink 且属 `root`，并清理旧版路径）；`BuiltInRegionSpoofRunner` 放弃从 `/tmp` 做 `cp -R`，改为逐文件按原始字节拷贝 7 项白名单文件（含第 7 项 `RegionSpoof.kext/Contents/_CodeSignature/CodeResources` SHA-256 校验、拒绝 symlink、核验文件数精确为 7）；`osascript` 提权弹窗新增 `with prompt` 中文说明；按 Apache-2.0 第 4(b) 条在 `Vendor/enableMacosAI/NOTICE.txt` 补充改动声明。
+  2. **macOS 系统版本 / Beta 门禁与诊断准确度修复**：修复 `isDaemonTrafficRouted` 在中国直连无代理环境下误报绿色通过的缺陷；新增 `osMajorVersion` / `osMinorVersion` / `osBuildVersion` / `isBetaOS` 识别，拦截 `< macOS 15.1`（Apple 智能）与 `< macOS 15.2`（ChatGPT 扩展），明确 macOS `15.1–15.3` 需 English (US)、`15.4+` 支持中文，强制核验 `GREYMATTER == 4` 防止假全绿，并在 Beta 系统显示徽章与升级前先回退提示；修复 Rosetta 下误判 Intel、IPv6 ULA TUN 假告警、`amfi_get_out_of_my_way=0` 误报与 `amfi=0x80` 漏检、大小写重复 HTTP 响应头崩溃、`docs/engine.js` 把 `Apple pep/gcc: unavailable` 误匹配为 `UN`、`NetworkProber` 容灾竞态及新增 `gs-loc.apple.com` 旧版 wloc MITM 探针。
+  3. **Apple 模型下载 CDN 安全与代理规则防踩坑**：v1.1.0 UI 移除写死 `updates.cdn-apple.com` 到 `/etc/hosts` 的入口，改为主推永久无副作用的 `DOMAIN-SUFFIX,cdn-apple.com,DIRECT` 直连规则与 AI 自动配置，同时保留旧版 hosts 标记检测与「一键还原临时 CDN 加速」；代理分组名清洗新增过滤 `# / ' / "` 并对 Clash YAML 规则行加单引号包裹，醒目提示把 `PROXY` 替换为订阅真实分组名；精准移除 `boot-args` 中 AMFI 参数（保留用户其他启动参数）；地图缓存重置移至后台线程防卡顿；中国大陆直连出口自动隐藏城市、运营商与 ASN 保护隐私。
+  4. **文档与网页指南诚实重构**：重写 `README.md`、`docs/index.html` 与 `docs/app.js`，移除不实的「全程免 sudo」表述，在最顶部补齐 macOS 15+ Gatekeeper 首次打开指南（`xattr -dr com.apple.quarantine`、SHA-256 核验与覆盖升级后辅助功能重勾提示）、管理员改动路径清单、Time Machine 备份与风险边界、网络外连与隐私披露。
 - **主界面顶栏新增「MacGPS 定位」液态玻璃小胶囊与联动弹窗（快捷键 `⌘L`）**：
   - 与「纯净度」「给作者鼓励」统一 29px 胶囊视觉语言排布在顶栏，点击弹出 MacGPS 配套卡片：自动识别本机是否已装 MacGPS 与版本号，已安装时支持一键「打开 MacGPS 自由选点」与「给 MacGPS 点 Star」，未安装时提供「前往 GitHub 下载 MacGPS」或「先用内置一键切美区定位」，并支持一键复制 `chuupiAye/macgps` 项目链接；同时将原「给作者加 Star」顶栏胶囊收短为「给作者鼓励」（点过后显示「感谢鼓励」），优化顶栏留白。
 - **新增三段式「GitHub 验网 + 解锁里程碑」有机点 Star 引导（全程免费用爱发电、零强制、防打扰）**：
@@ -14,17 +19,19 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 - 将应用内与文档中的项目仓库、点 Star 按钮、GitHub Star 数接口及网页指南地址全部更新为正式仓库 `https://github.com/yushu-ing/MacOverseas`（GitHub API：`https://api.github.com/repos/yushu-ing/MacOverseas`，GitHub Pages：`https://yushu-ing.github.io/MacOverseas/`）。
 
 ### 修改内容
-- `Sources/LaunchpadLogic.swift`：新增 `StarPromptContext`、`GitHubConnectivityStatus`、`StarPromptFlags` 与纯函数状态机 `StarPromptCoordinator`。
-- `Sources/main.swift`：新增实时 GitHub 连通性 + Star 数探测（含 `HEAD` 回退）、三段式 Star 引导与庆祝弹窗、跨重启未完成状态追踪，以及「给作者加个 Star」手动入口的实时验网状态与「用爱发电」文案。
-- `Sources/CompanionCore.swift`、`docs/index.html`、`README.md`：更新 `projectHomeURL`、`projectStarAPIURL` 与 `webGuideURL` 为 `yushu-ing/MacOverseas`。
-- `Tests/LaunchpadTests.swift`：补齐开机验网、Siri AI 解锁、全功能大满贯、跨重启触发、同帧防双弹、已点 Star 永久静默、GitHub 徽章文案与弹窗按钮全套单测。
+- `Vendor/enableMacosAI/com.local.regionkext.plist`、`Vendor/enableMacosAI/install.sh`、`Vendor/enableMacosAI/NOTICE.txt`、`build.sh`、`Sources/BuiltInEngines.swift`：LaunchDaemon 路径迁至 root-only `/Library/Application Support/MacOverseas/`、7 文件白名单逐字节拷贝与 SHA-256 校验（含 `CodeResources`）、symlink 防护、`with prompt` 提权中文提示及 Apache-2.0 改动声明。
+- `Sources/CompanionCore.swift`、`Sources/NetworkProber.swift`、`Sources/LaunchpadLogic.swift`、`Sources/main.swift`：修复 `isDaemonTrafficRouted` 直连误绿、macOS 15.1/15.2/15.4 版本与 Beta 识别、Rosetta/IPv6 ULA/AMFI `=0`/`0x80`/重复 HTTP Header、中国直连隐私脱敏、移除 `/etc/hosts` 写入入口并保留旧 hosts 一键还原、精准 `boot-args` 清理、异步重置地图缓存、顶栏「MacGPS 定位」与「给作者鼓励」胶囊及三段式 Star 引导。
+- `docs/engine.js`、`docs/index.html`、`docs/app.js`、`README.md`：修复 `pep/gcc: unavailable` 正则、同步 YAML 分组清洗与单引号规则、重写发版文档与 Gatekeeper 首次打开引导。
+- `Tests/main.swift`、`Tests/LaunchpadTests.swift`：补齐全部 P0/P1 安全与回归测试（16/16 核心与 Swift↔JS 一致性单测 + 7 文件校验 + macOS 14/15.1/Beta/CDN/Star 全流程 UI 测试）。
 
 ### 原因与踩坑
-- 仓库已正式托管至 `yushu-ing/MacOverseas`，原占位地址 `chuupiAye/mac-overseas` 会导致点击 Star 或拉取 Star 数量 404；保留 `CFBundleIdentifier`（`com.chuupiaye.macoverseas`）与配套 `MacGPS`（`chuupiAye/macgps`）地址不变，避免影响已存用户偏好与辅助功能授权。
-- 解锁 Apple 智能与定位后通常需要重启 Mac 才变绿，因此把 `seenAIPending` / `seenAnyPending` 持久化到 `UserDefaults`，且把里程碑消费与弹窗展示解耦（`consumeUnlockMilestone` 仅在真正弹窗时才置位），既能在重启回到软件时精准庆祝，又绝不会在首次已就绪的机器上误弹或静默吞掉提示。
+- LaunchDaemon 若以 `root` 运行 `/usr/local/bin` 下的脚本，在 Intel Mac / Homebrew 环境下存在本地提权面；迁至 `/Library/Application Support/MacOverseas/` 并由安装脚本验证父目录属主与非 symlink，彻底消除该攻击面。
+- 把临时解析的 `updates.cdn-apple.com` IP 写死进 `/etc/hosts` 在带电脑跨网/出国或卸载软件后会造成 macOS 系统更新异常，改为长期无副作用的代理直连规则并保留旧标记清理入口最稳妥。
+- 仓库已正式托管至 `yushu-ing/MacOverseas`；保留 `CFBundleIdentifier`（`com.chuupiaye.macoverseas`）与配套 `MacGPS`（`chuupiAye/macgps`）不变，确保已存偏好与辅助功能授权兼容。
 
 ### 验证方式
-- 全仓检查确认零残留旧链、0 源码 emoji；`bash build.sh` 0 警告编译通过，15/15 核心与 Swift↔JS 一致性单测及 Launchpad UI（含三段式 Star 状态机与弹窗交互）全部通过，并已更新至 `/Applications/Mac外区伴侣.app` 验签启动。
+- `bash -n` 校验全部内置脚本、`plutil -lint` 校验 plist、`node --check docs/engine.js docs/app.js`、全仓 0 源码 emoji 检查通过。
+- `bash build.sh` 0 警告编译通过，16/16 `CompanionCore` 与 Swift↔JS 逐字节一致性单测及 Launchpad UI / 7 文件 SHA-256 校验全部通过；已安装至 `/Applications/Mac外区伴侣.app` 并通过 `codesign --verify --deep --strict --all-architectures` 验签启动。
 
 ## [Unreleased] - 2026-12-15
 
