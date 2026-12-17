@@ -295,12 +295,15 @@ import AppKit
         precondition(!app.state!.shouldShowAppleCDNNotice, "no CDN clutter when fast and idle")
 
         // Verify "给作者加 Star" titlebar button, modal overlay, and copy-repo-link action
+        precondition(LocalSystemInspector.projectHomeURL == "https://github.com/yushu-ing/MacOverseas")
+        precondition(LocalSystemInspector.projectStarAPIURL == "https://api.github.com/repos/yushu-ing/MacOverseas")
+        precondition(LocalSystemInspector.webGuideURL == "https://yushu-ing.github.io/MacOverseas/")
         click("给作者加 Star")
         precondition(app.overlay != nil)
         precondition(findButton("前往 GitHub 给作者点 Star", inside: app.overlay!.body) != nil)
         precondition(findButton("顺手给 MacGPS 点 Star", inside: app.overlay!.body) != nil)
         click("复制仓库链接")
-        precondition(board.string(forType: .string) == LocalSystemInspector.projectHomeURL)
+        precondition(board.string(forType: .string) == "https://github.com/yushu-ing/MacOverseas")
         precondition(findButton("已复制链接", inside: app.overlay!.body) != nil)
         click("关闭")
         precondition(app.overlay == nil && findButton("给作者加 Star", inside: rootView)!.isEnabled)

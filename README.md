@@ -8,8 +8,8 @@
 
 ## 在线交互式网页指南（GitHub Pages）
 
-- 网页版指南：**https://chuupiaye.github.io/mac-overseas/**（零安装，手机电脑都能看；勾选机型、代理客户端和目标场景即可生成专属路线图、代理规则和 AI 提示词）
-- 原生 macOS 伴侣 App（Universal 2：Apple Silicon + Intel，macOS 13+，macOS 26+ 自动启用原生 Liquid Glass）：前往 **[Releases](https://github.com/chuupiAye/mac-overseas/releases)** 下载 `MacOverseas-1.1.0-macOS-Universal.zip`
+- 网页版指南：**https://yushu-ing.github.io/MacOverseas/**（零安装，手机电脑都能看；勾选机型、代理客户端和目标场景即可生成专属路线图、代理规则和 AI 提示词）
+- 原生 macOS 伴侣 App（Universal 2：Apple Silicon + Intel，macOS 13+，macOS 26+ 自动启用原生 Liquid Glass）：前往 **[Releases](https://github.com/yushu-ing/MacOverseas/releases)** 下载 `MacOverseas-1.1.0-macOS-Universal.zip`
 
 ## 覆盖的 8 大外区解锁场景
 

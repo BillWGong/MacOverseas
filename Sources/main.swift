@@ -1466,9 +1466,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func starRepoBadgeText() -> String {
         if let stars = cachedGitHubStars, stars > 0 {
-            return "GitHub · chuupiAye/mac-overseas · \(stars) Stars"
+            return "GitHub · yushu-ing/MacOverseas · \(stars) Stars"
         }
-        return "GitHub · chuupiAye/mac-overseas"
+        return "GitHub · yushu-ing/MacOverseas"
     }
 
     private func fetchGitHubStarCountIfNeeded() {

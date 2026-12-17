@@ -1625,9 +1625,9 @@ enum LocalSystemInspector {
     static let macGPSHomeURL = "https://github.com/chuupiAye/macgps"
     static let macGPSReleaseURL = "https://github.com/chuupiAye/macgps/releases"
     static let enableMacosAIURL = "https://github.com/SkyBlue997/enableMacosAI"
-    static let projectHomeURL = "https://github.com/chuupiAye/mac-overseas"
-    static let projectStarAPIURL = "https://api.github.com/repos/chuupiAye/mac-overseas"
-    static let webGuideURL = "https://chuupiaye.github.io/mac-overseas/"
+    static let projectHomeURL = "https://github.com/yushu-ing/MacOverseas"
+    static let projectStarAPIURL = "https://api.github.com/repos/yushu-ing/MacOverseas"
+    static let webGuideURL = "https://yushu-ing.github.io/MacOverseas/"
 
     static func readSnapshot(probes: NetworkProbeSnapshot) -> SystemEnvironmentSnapshot {
         let model = readIOPlatformString(key: "model") ?? "Mac"

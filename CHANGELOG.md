@@ -2,6 +2,23 @@
 
 All notable changes to **Mac外区伴侣（MacOverseas）** are documented in this file.
 
+## [Unreleased] - 2026-12-16
+
+### 更新内容
+- 将应用内与文档中的项目仓库、点 Star 按钮、GitHub Star 数接口及网页指南地址全部更新为正式仓库 `https://github.com/yushu-ing/MacOverseas`（GitHub API：`https://api.github.com/repos/yushu-ing/MacOverseas`，GitHub Pages：`https://yushu-ing.github.io/MacOverseas/`）。
+
+### 修改内容
+- `Sources/CompanionCore.swift`：更新 `LocalSystemInspector.projectHomeURL`、`projectStarAPIURL` 与 `webGuideURL`。
+- `Sources/main.swift`：更新「给作者加个 Star」弹窗徽章文案为 `GitHub · yushu-ing/MacOverseas`。
+- `docs/index.html`、`README.md`：同步顶部「给作者加 Star」、Releases 下载与网页版指南链接。
+- `Tests/LaunchpadTests.swift`：补充 Star 弹窗仓库地址与复制链接断言校验。
+
+### 原因与踩坑
+- 仓库已正式托管至 `yushu-ing/MacOverseas`，原占位地址 `chuupiAye/mac-overseas` 会导致点击 Star 或拉取 Star 数量 404；保留 `CFBundleIdentifier`（`com.chuupiaye.macoverseas`）与配套 `MacGPS`（`chuupiAye/macgps`）地址不变，避免影响已存用户偏好与辅助功能授权。
+
+### 验证方式
+- 全仓检索确认零残留 `chuupiAye/mac-overseas` 旧链接；`bash build.sh` 0 警告编译通过，15/15 核心单测与 Launchpad UI（含 Star 弹窗链接校验）全部通过，并已更新至 `/Applications/Mac外区伴侣.app` 验签启动。
+
 ## [Unreleased] - 2026-12-15
 
 ### 更新内容
