@@ -6,7 +6,7 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 
 ### 更新内容
 - **主界面顶栏新增「MacGPS 定位」液态玻璃小胶囊与联动弹窗（快捷键 `⌘L`）**：
-  - 与「纯净度」「给作者加 Star」统一 29px 胶囊视觉语言排布在顶栏，点击弹出 MacGPS 配套卡片：自动识别本机是否已装 MacGPS 与版本号，已安装时支持一键「打开 MacGPS 自由选点」与「给 MacGPS 点 Star」，未安装时提供「前往 GitHub 下载 MacGPS」或「先用内置一键切美区定位」，并支持一键复制 `chuupiAye/macgps` 项目链接。
+  - 与「纯净度」「给作者鼓励」统一 29px 胶囊视觉语言排布在顶栏，点击弹出 MacGPS 配套卡片：自动识别本机是否已装 MacGPS 与版本号，已安装时支持一键「打开 MacGPS 自由选点」与「给 MacGPS 点 Star」，未安装时提供「前往 GitHub 下载 MacGPS」或「先用内置一键切美区定位」，并支持一键复制 `chuupiAye/macgps` 项目链接；同时将原「给作者加 Star」顶栏胶囊收短为「给作者鼓励」（点过后显示「感谢鼓励」），优化顶栏留白。
 - **新增三段式「GitHub 验网 + 解锁里程碑」有机点 Star 引导（全程免费用爱发电、零强制、防打扰）**：
   1. **首次启动「GitHub 连通性验网 + 顺手点 Star」引导**：应用首次打开时实时探测 `api.github.com/repos/yushu-ing/MacOverseas`（超时自动回退 `HEAD github.com`）展示毫秒级延迟与 Star 数，说明能顺畅访问 GitHub 是解锁外区功能的最低网络门槛；后台并行完成 8 项体检，可一键「打开 GitHub 验网并点 Star」或点「先直接体检，稍后再说」零门槛进入。
   2. **Apple 智能（Siri AI）完美解锁庆祝弹窗**：仅在真实完成从「未就绪 → 已可用」（支持跨 Mac 重启状态持久化）后触发一次，引导用爱发电点 Star 支持持续更新免费黑科技软件。

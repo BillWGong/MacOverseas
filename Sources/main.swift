@@ -216,7 +216,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ) { [weak self] _ in
                 self?.showMacGPSModal()
             },
-            132, 8, 118, 29
+            142, 8, 118, 29
         )
         macGPSButton.font = .systemFont(ofSize: 12, weight: .medium)
         macGPSButton.toolTip = "打开配套定位工具 MacGPS（自由选点、大陆/港澳台纠偏、与本软件备份互通，⌘L）"
@@ -229,7 +229,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ) { [weak self] _ in
                 self?.showProxyCleanlinessModal()
             },
-            258, 8, 140, 29
+            268, 8, 140, 29
         )
         cleanlinessButton.font = .systemFont(ofSize: 12, weight: .medium)
         cleanlinessButton.toolTip = "查看网络纯净度评分、IP 属性、多出口一致性与防泄漏检测 (⌘K)"
@@ -238,13 +238,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let alreadyStarred = defaults.bool(forKey: hasStarredKey)
         starButton = grid.place(
             LaunchActionButton(
-                alreadyStarred ? "感谢 Star" : "给作者加 Star",
+                alreadyStarred ? "感谢鼓励" : "给作者鼓励",
                 symbol: alreadyStarred ? "star.fill" : "star",
                 symbolTint: .systemOrange
             ) { [weak self] _ in
                 self?.showStarSupportModal()
             },
-            406, 8, 114, 29
+            416, 8, 104, 29
         )
         starButton.font = .systemFont(ofSize: 12, weight: .medium)
         starButton.toolTip = "免费开源项目，去 GitHub 给作者点一颗 Star 支持持续更新"
@@ -1650,7 +1650,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     ) {
         defaults.set(true, forKey: hasStarredKey)
         defaults.set(true, forKey: seenOnboardingStarKey)
-        starButton.updateAppearance(title: "感谢 Star", symbol: "star.fill", symbolTint: .systemOrange)
+        starButton.updateAppearance(title: "感谢鼓励", symbol: "star.fill", symbolTint: .systemOrange)
         openExternalURL(urlString)
         dismissOverlay()
         FloatingPasteHUD.shared.show(

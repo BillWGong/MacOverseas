@@ -373,11 +373,11 @@ import AppKit
         click("关闭")
         precondition(app.overlay == nil && findButton("MacGPS 定位", inside: rootView)!.isEnabled)
 
-        // Verify "给作者加 Star" titlebar button, modal overlay, and copy-repo-link action
+        // Verify "给作者鼓励" titlebar button, modal overlay, and copy-repo-link action
         precondition(LocalSystemInspector.projectHomeURL == "https://github.com/yushu-ing/MacOverseas")
         precondition(LocalSystemInspector.projectStarAPIURL == "https://api.github.com/repos/yushu-ing/MacOverseas")
         precondition(LocalSystemInspector.webGuideURL == "https://yushu-ing.github.io/MacOverseas/")
-        click("给作者加 Star")
+        click("给作者鼓励")
         precondition(app.overlay != nil)
         precondition(findButton("前往 GitHub 给作者点 Star", inside: app.overlay!.body) != nil)
         precondition(findButton("顺手给 MacGPS 点 Star", inside: app.overlay!.body) != nil)
@@ -385,7 +385,7 @@ import AppKit
         precondition(board.string(forType: .string) == "https://github.com/yushu-ing/MacOverseas")
         precondition(findButton("已复制链接", inside: app.overlay!.body) != nil)
         click("关闭")
-        precondition(app.overlay == nil && findButton("给作者加 Star", inside: rootView)!.isEnabled)
+        precondition(app.overlay == nil && findButton("给作者鼓励", inside: rootView)!.isEnabled)
 
         print("PASS: all-in-one SHA-256 verification, RegionSpoof parser, built-in location/CH-A flows, star onboarding/milestone flows, and 8-tile UI tests passed.")
     }
