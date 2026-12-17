@@ -974,7 +974,8 @@ struct NetworkProbeSnapshot: Equatable {
             if let direct = pepGccDirect, !direct.isEmpty, direct != "CN" { return true }
             return false
         case .directOrRouter:
-            if let pep = pepGcc, !pep.isEmpty, pep != "CN" { return true }
+            if pepGcc == "CN" { return false }
+            if let pep = pepGcc, !pep.isEmpty { return true }
             if let cf = cleanliness.cloudflareLoc, !cf.isEmpty, cf != "CN" { return true }
             return false
         }

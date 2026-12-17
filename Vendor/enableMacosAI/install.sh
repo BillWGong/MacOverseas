@@ -1,7 +1,11 @@
 #!/bin/bash
 #
 # install.sh — RegionSpoof 一键安装器
-# 在国行 Mac(Apple Silicon / macOS 27)上开启完整 Apple 智能(端侧 + PCC 云端)。
+# 在国行 Mac(Apple Silicon / macOS 15.1+)上开启完整 Apple 智能(端侧 + PCC 云端)。
+#
+# Modified by MacOverseas (yushu-ing/MacOverseas, 2026-12-16) under Apache-2.0 Section 4(b):
+# moved LaunchDaemon loader path to root-only /Library/Application Support/MacOverseas/,
+# added macOS >= 15.1 preflight gate, and hardened AMFI boot-arg detection/removal.
 #
 # 用法:
 #   sudo ./install.sh             安装 / 升级(默认;重复运行即升级)
@@ -290,12 +294,10 @@ EOS
 
   # 这里只能可靠识别显式的 AMFI 绕过 boot-arg，不能据此承诺 PCC 一定可用。
   if amfi_bypass_bootarg; then
-    warn "boot-args 含 amfi_get_out_of_my_way —— 它会破坏 PCC 所需的安全前提,正在移除…"
+    warn "boot-args 含 AMFI 绕过参数（amfi_get_out_of_my_way / amfi=0x80）—— 它会破坏 PCC 所需的安全前提,正在移除…"
     local args new
     args="$(nvram boot-args 2>/dev/null | sed 's/^boot-args[[:space:]]*//')"
-    new="$(printf '%s' "$args" \
-      | sed -E 's/(^|[[:space:]])amfi_get_out_of_my_way(=[^[:space:]]*)?([[:space:]]|$)/ /g' \
-      | xargs || true)"
+    new="$(printf '%s\n' "$args" | /usr/bin/awk '{out=""; for(i=1;i<=NF;i++){t=tolower($i); if(t=="amfi_get_out_of_my_way" || index(t,"amfi_get_out_of_my_way=")==1 || t=="amfi=0x80") continue; out=(out==""?$i:out" "$i)} print out}')"
     if [ -z "$new" ]; then nvram -d boot-args 2>/dev/null || true; else nvram boot-args="$new" 2>/dev/null || true; fi
     if amfi_bypass_bootarg; then
       die "无法移除 AMFI 绕过参数；请在恢复模式手动清理 boot-args。"

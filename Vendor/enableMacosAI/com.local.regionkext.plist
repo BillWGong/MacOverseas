@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!-- Modified by MacOverseas (yushu-ing/MacOverseas, 2026-12-16) under Apache-2.0 Section 4(b): moved loader path to /Library/Application Support/MacOverseas/. -->
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>com.local.regionkext</string>

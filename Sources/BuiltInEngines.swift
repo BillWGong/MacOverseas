@@ -540,170 +540,15 @@ enum BuiltInRegionSpoofRunner {
     }
 }
 
-// MARK: - Built-In Temporary Apple Model CDN Speedup & Restore Engine
+// MARK: - Built-In Legacy Apple Model CDN Speedup Restore Engine
 
 enum AppleCDNSpeedupOutcome: Equatable {
-    case applied(detail: String)
     case restored(detail: String)
     case cancelled
     case failed(String)
 }
 
 enum BuiltInAppleCDNSpeedupRunner {
-    private static let applyScript = #"""
-    set -eu
-    umask 022
-
-    is_public_ipv4() {
-      case "$1" in
-        ''|*[!0-9.]*) return 1 ;;
-      esac
-      IFS=. read -r a b c d extra <<EOF
-    $1
-    EOF
-      if [ -n "${extra:-}" ]; then return 1; fi
-      for oct in "$a" "$b" "$c" "$d"; do
-        case "$oct" in ''|*[!0-9]*) return 1 ;; esac
-        if [ "$oct" -lt 0 ] || [ "$oct" -gt 255 ]; then return 1; fi
-      done
-      # Reject private, loopback, link-local, CGNAT, multicast/reserved, and Mihomo/Clash Fake-IP (198.18.0.0/15)
-      if [ "$a" -eq 0 ] || [ "$a" -eq 10 ] || [ "$a" -eq 127 ] || [ "$a" -ge 224 ]; then return 1; fi
-      if [ "$a" -eq 169 ] && [ "$b" -eq 254 ]; then return 1; fi
-      if [ "$a" -eq 172 ] && [ "$b" -ge 16 ] && [ "$b" -le 31 ]; then return 1; fi
-      if [ "$a" -eq 192 ] && [ "$b" -eq 168 ]; then return 1; fi
-      if [ "$a" -eq 100 ] && [ "$b" -ge 64 ] && [ "$b" -le 127 ]; then return 1; fi
-      if [ "$a" -eq 198 ] && { [ "$b" -eq 18 ] || [ "$b" -eq 19 ]; }; then return 1; fi
-      return 0
-    }
-
-    ROUTE_INFO=$(/sbin/route -n get default 2>/dev/null || true)
-    GW=$(printf '%s\n' "$ROUTE_INFO" | /usr/bin/awk '/gateway:/{print $2; exit}')
-    [ -n "$GW" ] || { echo '未检测到默认 IPv4 网关，无法执行旁路由临时加速。' >&2; exit 1; }
-
-    PREFIX="${GW%.*}"
-    LAST="${GW##*.}"
-    if [ "$LAST" = "1" ]; then
-      echo '当前默认网关已是主路由（.1，非旁路由架构）；请直接在代理软件置顶 DOMAIN-SUFFIX,cdn-apple.com,DIRECT 并加 fake-ip-filter "+.cdn-apple.com"。' >&2
-      exit 1
-    fi
-    MAIN_GW="${PREFIX}.1"
-
-    CANDIDATES=""
-    COUNT=0
-    for candidate in $(/usr/bin/dig +short +time=3 +tries=1 @"$MAIN_GW" updates.cdn-apple.com A 2>/dev/null || true); do
-      if is_public_ipv4 "$candidate"; then
-        CANDIDATES="${CANDIDATES} ${candidate}"
-        COUNT=$((COUNT + 1))
-        [ "$COUNT" -ge 4 ] && break
-      fi
-    done
-    if [ -z "$CANDIDATES" ]; then
-      echo "未能通过主路由（${MAIN_GW}）解析出 updates.cdn-apple.com 的国内公网 IP，未改动系统；建议直接在旁路由置顶 DOMAIN-SUFFIX,cdn-apple.com,DIRECT。" >&2
-      exit 1
-    fi
-
-    CDN_IP=""
-    ACTIVE_ROUTE_IP=""
-    COMMITTED=0
-    TMP_HOSTS=""
-    cleanup() {
-      [ -n "$TMP_HOSTS" ] && /bin/rm -f "$TMP_HOSTS" 2>/dev/null || true
-      if [ -n "$ACTIVE_ROUTE_IP" ] && [ "$COMMITTED" != "1" ]; then
-        /sbin/route -n delete -host "$ACTIVE_ROUTE_IP" >/dev/null 2>&1 || true
-      fi
-    }
-    trap cleanup EXIT
-
-    TLS_MS=""
-    EDGE_LABEL="国内高速 CDN"
-    LAST_ERR="经主路由直连验证 updates.cdn-apple.com 失败，已自动撤销临时路由且未改动 /etc/hosts。"
-
-    # Never alter default gateway; try up to 4 candidate /32 host routes via main router and live-verify first!
-    for candidate in $CANDIDATES; do
-      if /sbin/route -n add -host "$candidate" "$MAIN_GW" >/dev/null 2>&1 || \
-         /sbin/route -n change -host "$candidate" "$MAIN_GW" >/dev/null 2>&1; then
-        ACTIVE_ROUTE_IP="$candidate"
-      else
-        LAST_ERR="无法添加单 IP 静态路由，未改动 /etc/hosts。"
-        continue
-      fi
-
-      PROBE_OUT=$(/usr/bin/curl -sS -I --max-time 5 \
-        --resolve "updates.cdn-apple.com:443:${candidate}" \
-        -w '\n__METRICS__ %{http_code} %{time_appconnect}\n' \
-        https://updates.cdn-apple.com/ 2>/dev/null || true)
-
-      METRICS_LINE=$(printf '%s\n' "$PROBE_OUT" | /usr/bin/grep '^__METRICS__ ' | /usr/bin/tail -n 1 || true)
-      HTTP_CODE=$(printf '%s\n' "$METRICS_LINE" | /usr/bin/awk '{print $2}')
-      TLS_SEC=$(printf '%s\n' "$METRICS_LINE" | /usr/bin/awk '{print $3}')
-      if [ -z "$HTTP_CODE" ] || [ "$HTTP_CODE" = "000" ]; then
-        /sbin/route -n delete -host "$candidate" >/dev/null 2>&1 || true
-        ACTIVE_ROUTE_IP=""
-        continue
-      fi
-
-      CAND_TLS_MS=$(/usr/bin/awk -v t="${TLS_SEC:-1}" 'BEGIN { printf "%d", (t * 1000) + 0.5 }')
-      LOWER_HDR=$(printf '%s' "$PROBE_OUT" | /usr/bin/tr '[:upper:]' '[:lower:]')
-      IS_DOMESTIC=0
-      CAND_EDGE="国内高速 CDN"
-      case "$LOWER_HDR" in
-        *ks-cloud*|*x-ksc-request-id*) IS_DOMESTIC=1; CAND_EDGE="金山云国内 CDN" ;;
-        *kunlun*|*alikunlun*|*alicdn*|*eagleid*|*x-swift-*) IS_DOMESTIC=1; CAND_EDGE="阿里昆仑国内 CDN" ;;
-        *qtlcdn*|*chinanetcenter*|*wswebpic*|*wscdns*) IS_DOMESTIC=1; CAND_EDGE="网宿国内 CDN" ;;
-        *cdngslb*|*myqcloud*) IS_DOMESTIC=1; CAND_EDGE="国内高速 CDN" ;;
-      esac
-
-      IS_OVERSEAS=0
-      case "$LOWER_HDR" in
-        *uslax*|*ussjc*|*usnyc*|*usmsc*|*eulon*|*eufra*) IS_OVERSEAS=1 ;;
-      esac
-
-      if [ "$IS_DOMESTIC" = "1" ] || { [ "$IS_OVERSEAS" != "1" ] && [ "$CAND_TLS_MS" -lt 350 ]; }; then
-        CDN_IP="$candidate"
-        TLS_MS="$CAND_TLS_MS"
-        EDGE_LABEL="$CAND_EDGE"
-        break
-      fi
-
-      LAST_ERR="验证阶段仍命中慢速/海外边缘（握手 ${CAND_TLS_MS}ms），已自动撤销临时路由且未改动 /etc/hosts。"
-      /sbin/route -n delete -host "$candidate" >/dev/null 2>&1 || true
-      ACTIVE_ROUTE_IP=""
-    done
-
-    if [ -z "$CDN_IP" ]; then
-      echo "$LAST_ERR" >&2
-      exit 1
-    fi
-
-    # Clean old routes from previous speedup markers if IP changed
-    if [ -f /etc/hosts ]; then
-      for old_ip in $(/usr/bin/awk '/# (macoverseas|temp)-apple-cdn-speedup/{print $1}' /etc/hosts 2>/dev/null | /usr/bin/sort -u); do
-        if [ "$old_ip" != "$CDN_IP" ] && is_public_ipv4 "$old_ip"; then
-          /sbin/route -n delete -host "$old_ip" >/dev/null 2>&1 || true
-        fi
-      done
-    fi
-
-    TMP_HOSTS=$(/usr/bin/mktemp /etc/hosts.macoverseas.XXXXXXXX)
-    if [ -f /etc/hosts ]; then
-      /usr/bin/grep -v -E '# (macoverseas|temp)-apple-cdn-speedup' /etc/hosts > "$TMP_HOSTS" || true
-      if [ -s "$TMP_HOSTS" ] && [ "$(/usr/bin/tail -c 1 "$TMP_HOSTS" | /usr/bin/wc -l | /usr/bin/tr -d ' ')" = "0" ]; then
-        printf '\n' >> "$TMP_HOSTS"
-      fi
-    fi
-    printf '%s updates.cdn-apple.com # macoverseas-apple-cdn-speedup\n' "$CDN_IP" >> "$TMP_HOSTS"
-    printf '%s updates-http.cdn-apple.com # macoverseas-apple-cdn-speedup\n' "$CDN_IP" >> "$TMP_HOSTS"
-    /bin/chmod 644 "$TMP_HOSTS"
-    /usr/sbin/chown 0:0 "$TMP_HOSTS"
-    /bin/mv -f "$TMP_HOSTS" /etc/hosts
-    TMP_HOSTS=""
-    COMMITTED=1
-
-    /usr/bin/dscacheutil -flushcache >/dev/null 2>&1 || true
-    /usr/bin/killall -HUP mDNSResponder >/dev/null 2>&1 || true
-    printf 'cdn_speedup_applied|%s|%s\n' "$TLS_MS" "$EDGE_LABEL"
-    """#
-
     private static let restoreScript = #"""
     set -eu
     umask 022
@@ -739,52 +584,33 @@ enum BuiltInAppleCDNSpeedupRunner {
     printf 'cdn_speedup_restored|%s\n' "$MATCHED"
     """#
 
-    static func parseOutcome(isRestore: Bool, exitCode: Int32, rawOutput: String) -> AppleCDNSpeedupOutcome {
+    static func parseRestoreOutcome(exitCode: Int32, rawOutput: String) -> AppleCDNSpeedupOutcome {
         if exitCode != 0 {
             if BuiltInLocationRunner.isUserCancelled(rawOutput) { return .cancelled }
             return .failed(BuiltInLocationRunner.cleanOSAScriptError(rawOutput))
         }
         let cleaned = rawOutput.trimmingCharacters(in: .whitespacesAndNewlines)
         let parts = cleaned.split(separator: "|").map(String.init)
-        if isRestore {
-            if parts.first == "cdn_speedup_nothing" {
-                return .restored(detail: "未检测到临时 Apple CDN 加速条目，/etc/hosts 已是干净状态。")
-            }
-            return .restored(detail: "已移除 /etc/hosts 中的 Apple CDN 临时加速条目、清理对应静态路由并刷新 DNS 缓存。")
+        if parts.first == "cdn_speedup_nothing" {
+            return .restored(detail: "未检测到临时 Apple CDN 加速条目，/etc/hosts 已是干净状态。")
         }
-        if parts.first == "cdn_speedup_applied" {
-            let ms = parts.count > 1 ? parts[1] : ""
-            let edge = parts.count > 2 ? parts[2] : "国内高速 CDN"
-            let speedText = ms.isEmpty ? edge : "\(edge)（实测握手 \(ms)ms）"
-            return .applied(detail: "已临时接通 \(speedText) 并刷新 DNS！请开关一次 Wi-Fi 让旧慢连接断开即可满速下载（未重启 mobileassetd，不丢进度）。下载完成后或带电脑出门前请在「安全回退」一键还原，长期治本建议配置 DOMAIN-SUFFIX,cdn-apple.com,DIRECT。")
-        }
-        return .applied(detail: "已应用 Apple CDN 临时加速并刷新 DNS；请开关一次 Wi-Fi 使新连接生效。")
-    }
-
-    static func apply() -> AppleCDNSpeedupOutcome {
-        runShell(script: applyScript, tag: "MacOverseasCDNApply", isRestore: false)
+        return .restored(detail: "已移除 /etc/hosts 中的 Apple CDN 临时加速条目、清理对应静态路由并刷新 DNS 缓存。")
     }
 
     static func restore() -> AppleCDNSpeedupOutcome {
-        runShell(script: restoreScript, tag: "MacOverseasCDNRestore", isRestore: true)
-    }
-
-    private static func runShell(script: String, tag: String, isRestore: Bool) -> AppleCDNSpeedupOutcome {
         do {
-            let promptText = isRestore
-                ? "Mac外区伴侣需要管理员权限以还原 /etc/hosts 中的 Apple CDN 临时加速条目与静态路由。"
-                : "Mac外区伴侣需要管理员权限以配置 Apple CDN 临时加速。"
+            let promptText = "Mac外区伴侣需要管理员权限以还原 /etc/hosts 中的 Apple CDN 临时加速条目与静态路由。"
             let proc = Process()
             let pipe = Pipe()
             proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-            proc.arguments = ["-e", BuiltInLocationRunner.authorizationScript, "--", promptText, script, tag]
+            proc.arguments = ["-e", BuiltInLocationRunner.authorizationScript, "--", promptText, restoreScript, "MacOverseasCDNRestore"]
             proc.standardOutput = pipe
             proc.standardError = pipe
             try proc.run()
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
             proc.waitUntilExit()
             let raw = String(decoding: data, as: UTF8.self)
-            return parseOutcome(isRestore: isRestore, exitCode: proc.terminationStatus, rawOutput: raw)
+            return parseRestoreOutcome(exitCode: proc.terminationStatus, rawOutput: raw)
         } catch {
             return .failed(error.localizedDescription)
         }

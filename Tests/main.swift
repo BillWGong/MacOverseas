@@ -618,6 +618,8 @@ test("Proxy cleanliness parsers mask IPs, parse IPPure/ipinfo/trace, and score r
     expect(!cnDirectProbes.isDaemonTrafficRouted, "bare China direct mode must NOT be treated as daemon-routed")
     let offlineDirectProbes = makeProbes(pepGcc: nil, proxyMode: .directOrRouter, cleanliness: .empty)
     expect(!offlineDirectProbes.isDaemonTrafficRouted, "offline direct mode must NOT be treated as daemon-routed")
+    let splitDirectProbes = makeProbes(pepGcc: "CN", proxyMode: .directOrRouter)
+    expect(!splitDirectProbes.isDaemonTrafficRouted, "split routing (Apple pep/gcc=CN even if CF=US) must NOT pass daemon-routed")
     let routerUSProbes = makeProbes(pepGcc: "US", proxyMode: .directOrRouter)
     expect(routerUSProbes.isDaemonTrafficRouted, "transparent router exiting US IS daemon-routed")
 

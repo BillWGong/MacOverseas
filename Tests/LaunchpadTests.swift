@@ -52,16 +52,16 @@ import AppKit
             fatalError("expected clear nothing-to-restore message")
         }
 
-        // Verify BuiltInAppleCDNSpeedupRunner outcome parser
-        if case .applied(let msg) = BuiltInAppleCDNSpeedupRunner.parseOutcome(isRestore: false, exitCode: 0, rawOutput: "cdn_speedup_applied|45|金山云国内 CDN"),
-           msg.contains("45ms") && msg.contains("Wi-Fi") && msg.contains("DIRECT") {} else {
-            fatalError("expected clear applied message with Wi-Fi reconnect & DIRECT guidance")
-        }
-        if case .restored(let msg) = BuiltInAppleCDNSpeedupRunner.parseOutcome(isRestore: true, exitCode: 0, rawOutput: "cdn_speedup_restored|2"),
+        // Verify BuiltInAppleCDNSpeedupRunner restore outcome parser (v1.1.0 only retains safe restore, zero hosts writer)
+        if case .restored(let msg) = BuiltInAppleCDNSpeedupRunner.parseRestoreOutcome(exitCode: 0, rawOutput: "cdn_speedup_restored|2"),
            msg.contains("/etc/hosts") {} else {
             fatalError("expected restored outcome for CDN speedup")
         }
-        precondition(BuiltInAppleCDNSpeedupRunner.parseOutcome(isRestore: false, exitCode: 1, rawOutput: "User canceled. (-128)") == .cancelled)
+        if case .restored(let msg) = BuiltInAppleCDNSpeedupRunner.parseRestoreOutcome(exitCode: 0, rawOutput: "cdn_speedup_nothing"),
+           msg.contains("干净") {} else {
+            fatalError("expected clean nothing-to-restore outcome for CDN speedup")
+        }
+        precondition(BuiltInAppleCDNSpeedupRunner.parseRestoreOutcome(exitCode: 1, rawOutput: "User canceled. (-128)") == .cancelled)
 
         // 0b. AI Assistant catalog deduplication & deep-link prompt prefill tests
         let fakeInstalled: Set<String> = [
@@ -343,7 +343,7 @@ import AppKit
         tiles[0].performClick(nil) // Apple Intelligence available modal offers CDN speedup management
         click("模型卡 13%？去提速")
         precondition(findButton("一键还原临时 CDN 加速", inside: app.overlay!.body) != nil)
-        precondition(findButton("一键临时提速（无需重启）", inside: app.overlay!.body) == nil, "v1.1.0 must never offer 1-click /etc/hosts CDN writer")
+        precondition(findButton("临时一键提速（旁路由应急）", inside: app.overlay!.body) == nil, "v1.1.0 must never offer 1-click /etc/hosts CDN writer")
         click("复制直连规则（长期治本）")
         precondition((board.string(forType: .string) ?? "").contains("DOMAIN-SUFFIX,cdn-apple.com,DIRECT"))
         click("关闭")
@@ -366,7 +366,7 @@ import AppKit
         click("模型卡 13%？去提速")
         precondition(findButton("复制直连规则（长期治本）", inside: app.overlay!.body) != nil)
         precondition(findButton("让 AI 帮我配好直连规则", inside: app.overlay!.body) != nil)
-        precondition(findButton("一键临时提速（无需重启）", inside: app.overlay!.body) == nil)
+        precondition(findButton("临时一键提速（旁路由应急）", inside: app.overlay!.body) == nil)
         click("关闭")
         app.apply(snapshot: readySnap, confirmed: ["gpt.step2"])
         precondition(!app.state!.shouldShowAppleCDNNotice, "no CDN clutter when fast and idle")

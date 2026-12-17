@@ -1155,7 +1155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 switch outcome {
                 case .cancelled:
                     self.dismissOverlay()
-                case .restored(let detail), .applied(let detail):
+                case .restored(let detail):
                     self.showNotice(
                         title: "已还原 Apple CDN 设置",
                         details: detail,
@@ -1979,7 +1979,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .builtInRecoveryGuide:
             showRecoveryModeGuideModal(for: scenario)
         case .copyBootArgsCleanup:
-            let cmd = #"ba=$(nvram boot-args 2>/dev/null | sed 's/^boot-args[[:space:]]*//'); new=$(printf '%s' "$ba" | sed -E 's/(^|[[:space:]])(amfi_get_out_of_my_way(=[^[:space:]]*)?|amfi=0x80)([[:space:]]|$)/ /g' | xargs || true); if [ -z "$new" ]; then sudo nvram -d boot-args; else sudo nvram boot-args="$new"; fi"#
+            let cmd = #"ba=$(nvram boot-args 2>/dev/null | sed 's/^boot-args[[:space:]]*//'); new=$(printf '%s\n' "$ba" | /usr/bin/awk '{out=""; for(i=1;i<=NF;i++){t=tolower($i); if(t=="amfi_get_out_of_my_way" || index(t,"amfi_get_out_of_my_way=")==1 || t=="amfi=0x80") continue; out=(out==""?$i:out" "$i)} print out}'); if [ -z "$new" ]; then sudo nvram -d boot-args; else sudo nvram boot-args="$new"; fi"#
             _ = copyToPasteboard(cmd)
             showNotice(
                 title: "已复制精准清理命令",
