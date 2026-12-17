@@ -5,13 +5,16 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 ## [Unreleased] - 2026-12-16
 
 ### 更新内容
+- **GitHub 项目主页开头新增「问题反馈与交流」三栏入口（公众号 / QQ 频道优先推荐 / X & Issues）**：
+  - 顶部徽章栏与快捷导航同步接入 X（`@xiaoyuboi`）与「问题反馈」锚点，Hero 下方开头处以对称三栏卡片并排展示微信公众号二维码、QQ 频道（小宇黑科技 `XiaoyuBoi001`，标注优先推荐）二维码及 X / GitHub Issues 直达按钮。
+  - 将两张二维码统一裁切对齐为 512×512 等留白无损 PNG（`assets/qr-wechat.png`、`assets/qr-qq-channel.png`），并通过 Apple Vision 条码识别校验确保扫码准确。
 - **精修 GitHub 项目主页（`README.md`），聚焦原生 App 与仓库直达**：
   - 顶部新增居中 Hero 展示区（原生 App 图标、定位标语、平台/版本/许可徽章、快捷锚点导航与「全部已就绪」实机主界面大图），与配套项目 `MacGPS` 保持一致的清爽苹果原生审美。
   - 新增「界面一览」三栏实机画廊（网络纯净度 6 维体检、安全回退与升级准备、顶栏 MacGPS 联动）及醒目 `> [!IMPORTANT]` Gatekeeper 首次放行卡片，同时将权限边界、隐私说明与源码构建整理为按需展开折叠区，主视觉更克制易读。
   - 移除 README 与仓库简介中对独立自建网站（GitHub Pages 网页指南）的依赖与入口引导，全部收敛至 GitHub 项目主页与 Releases。
 
 ### 修改内容
-- `README.md`、`assets/icon.png`、`assets/preview-home.png`、`assets/preview-purity.png`、`assets/preview-rollback.png`、`assets/preview-macgps.png`、`CHANGELOG.md`。
+- `README.md`、`assets/icon.png`、`assets/preview-home.png`、`assets/preview-purity.png`、`assets/preview-rollback.png`、`assets/preview-macgps.png`、`assets/qr-wechat.png`、`assets/qr-qq-channel.png`、`CHANGELOG.md`。
 
 ### 原因与踩坑
 - 无需额外维护独立网页指南，直接把 GitHub 项目主页装修到位即可承接说明与下载入口；保留仓库内 `docs/` 规则脚本不动，确保 `build.sh` 与 Swift↔JS 一致性单测继续零回归通过。

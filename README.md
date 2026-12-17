@@ -14,15 +14,41 @@
   <img src="https://img.shields.io/badge/Arch-Apple%20Silicon%20%26%20Intel-2563EB?style=flat-square" alt="Universal 2" />
   <img src="https://img.shields.io/badge/Version-v1.1.0-EA580C?style=flat-square" alt="Version v1.1.0" />
   <img src="https://img.shields.io/badge/License-MIT%20%2F%20Apache--2.0-16A34A?style=flat-square" alt="License" />
+  <a href="https://x.com/xiaoyuboi"><img src="https://img.shields.io/badge/%40xiaoyuboi-111827?style=flat-square&logo=x&logoColor=white" alt="X @xiaoyuboi" /></a>
 </p>
 
-**[⬇️ 下载最新版本](https://github.com/yushu-ing/MacOverseas/releases)** · **[✨ 8 大解锁场景](#覆盖的-8-大外区解锁场景)** · **[🚀 快速上手](#怎么用)** · **[🛡 权限与隐私](#权限边界风险声明与网络隐私披露)** · **[🛠 从源码构建](#从源码构建)**
+**[⬇️ 下载最新版本](https://github.com/yushu-ing/MacOverseas/releases)** · **[💬 问题反馈](#问题反馈与交流)** · **[✨ 8 大解锁场景](#覆盖的-8-大外区解锁场景)** · **[🚀 快速上手](#怎么用)** · **[🛡 权限与隐私](#权限边界风险声明与网络隐私披露)**
 
 <br />
 
 <img src="assets/preview-home.png" alt="Mac外区伴侣主界面：全部已就绪与 8 项外区能力" width="760" />
 
 </div>
+
+## 问题反馈与交流
+
+使用中遇到问题、有功能建议或想交流折腾心得，**优先推荐通过 QQ 频道反馈**（方便贴图排查、响应最快），也可以通过微信公众号、X（Twitter）或直接提交 GitHub Issue 联系小宇：
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="assets/qr-wechat.png" alt="微信公众号二维码" width="148" /><br />
+      <b>微信公众号</b><br />
+      <sub>扫码关注 · 教程更新与留言反馈</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="assets/qr-qq-channel.png" alt="QQ 频道二维码：小宇黑科技" width="148" /><br />
+      <b>QQ 频道 · 优先推荐</b><br />
+      <sub>小宇黑科技 · 频道号 <code>XiaoyuBoi001</code></sub>
+    </td>
+    <td align="center" width="34%">
+      <b>在线直达渠道</b><br /><br />
+      <a href="https://x.com/xiaoyuboi"><img src="https://img.shields.io/badge/Follow-@xiaoyuboi-111827?style=for-the-badge&logo=x&logoColor=white" alt="X @xiaoyuboi" /></a><br /><br />
+      <a href="https://github.com/yushu-ing/MacOverseas/issues"><img src="https://img.shields.io/badge/GitHub-提交%20Issue-2563EB?style=for-the-badge&logo=github&logoColor=white" alt="提交 GitHub Issue" /></a><br /><br />
+      <sub>动态 / 私信交流 · Bug 与需求追踪</sub>
+    </td>
+  </tr>
+</table>
 
 > [!IMPORTANT]
 > **首次打开提示「已损坏」或「无法验证开发者」？**  
