@@ -1,5 +1,6 @@
 #if LAUNCHPAD_TEST
 import AppKit
+import QuartzCore
 
 @main enum OfficialLaunchpadTests {
     static func main() throws {
@@ -235,6 +236,23 @@ import AppKit
         let rootView = app.window.contentView!
         let tiles = (rootView as! LaunchpadBackdropView).grid.subviews.compactMap { $0 as? LaunchTileButton }
         precondition(tiles.count == 8)
+        precondition(!GlassMotion.enabled && tiles.allSatisfy { $0.status == .checking })
+
+        // The center must stay fixed even for non-default AppKit anchors and odd panel sizes.
+        let layer = CALayer()
+        layer.bounds = CGRect(x: 0, y: 0, width: 455, height: 277)
+        for anchor in [CGPoint.zero, CGPoint(x: 0.5, y: 0.5), CGPoint(x: 0.2, y: 1)] {
+            layer.anchorPoint = anchor
+            let x = (0.5 - anchor.x) * layer.bounds.width
+            let y = (0.5 - anchor.y) * layer.bounds.height
+            for scale: CGFloat in [0.88, 0.94, 0.965, 0.975, 1.06] {
+                let transform = GlassMotion.centered(layer, scale: scale, offsetY: 7)
+                precondition(abs(transform.m11 - scale) < 0.0001)
+                precondition(abs(x * transform.m11 + transform.m41 - x) < 0.0001)
+                precondition(abs(y * transform.m22 + transform.m42 - y - 7) < 0.0001)
+                precondition(layer.anchorPoint == anchor)
+            }
+        }
 
         func findButton(_ title: String, inside parent: NSView) -> NSButton? {
             if let b = parent as? NSButton, b.title == title || b.accessibilityLabel() == title { return b }
@@ -253,14 +271,41 @@ import AppKit
             rootView.layoutSubtreeIfNeeded()
         }
 
+        let grid = (rootView as! LaunchpadBackdropView).grid
+        let badge = grid.subviews.compactMap { $0 as? GlassBadgePill }.first!
+        let score = findButton("网络体检中…", inside: grid) as! LaunchActionButton
+        let batch = findButton("交给 AI 全搞定", inside: grid)!
+        precondition(badge.isLoading && score.isLoading && !score.isEnabled && batch.isHidden)
+        precondition(badge.frame.width == 110)
+
         // Verify CH/A recovery guide opens in-app cleanly
         app.apply(snapshot: chLockedSIP, confirmed: [])
+        precondition(!badge.isLoading && !score.isLoading && score.isEnabled && !batch.isHidden)
+        precondition((110...250).contains(badge.frame.width))
+        for button in [batch, tiles[0]] {
+            let frame = button.frame
+            button.highlight(true)
+            let center = NSPoint(x: button.bounds.midX, y: button.bounds.midY)
+            precondition(button.isHighlighted && button.frame == frame)
+            precondition(rootView.hitTest(button.convert(center, to: rootView.superview)) === button)
+            button.highlight(false)
+            precondition(!button.isHighlighted && button.frame == frame)
+        }
+        for (tile, id) in zip(tiles, ScenarioID.allCases) {
+            precondition(tile.status == chLockedState.status(for: id))
+        }
         tiles[0].performClick(nil)
+        let previous = app.overlay!
         click("软件内直接搞定")
+        precondition(previous !== app.overlay && previous.superview == nil)
+        precondition(previous.hitTest(NSPoint(x: 100, y: 100)) == nil)
         click("查看 3 步恢复模式引导")
         click("复制恢复模式命令")
         precondition(board.string(forType: .string) == "csrutil enable --without kext")
         click("关闭")
+        precondition(app.overlay == nil && tiles.allSatisfy { $0.isEnabled })
+        let pt = tiles[0].convert(NSPoint(x: 66, y: 61), to: rootView.superview)
+        precondition(rootView.hitTest(pt) === tiles[0])
 
         // Verify overseas batch handoff, emoji-free AI selector buttons (including Gemini / DeepSeek / ChatGPT Web / More AI), & manual confirmation
         app.apply(snapshot: snap, confirmed: ["gpt.step2"])
@@ -421,6 +466,8 @@ import AppKit
 
         // Verify Onboarding GitHub network-check Star modal & AI-unlocked celebration modal UI
         app.showStarSupportModal(context: .onboardingNetworkCheck)
+        let repoBadge = app.overlay!.body.subviews.compactMap { $0 as? GlassBadgePill }.first!
+        precondition(repoBadge.isLoading)
         precondition(findButton("打开 GitHub 验网并点 Star", inside: app.overlay!.body) != nil)
         precondition(findButton("重新检测 GitHub", inside: app.overlay!.body) != nil)
         precondition(findButton("先直接体检，稍后再说", inside: app.overlay!.body) != nil)
@@ -461,6 +508,7 @@ import AppKit
         precondition(app.overlay == nil && findButton("给作者鼓励", inside: rootView)!.isEnabled)
 
         print("PASS: all-in-one SHA-256 verification, RegionSpoof parser, built-in location/CH-A flows, star onboarding/milestone flows, and 8-tile UI tests passed.")
+        print("PASS: centered transforms, loading states, immediate result visibility, modal replacement and synchronous hit testing.")
     }
 }
 #endif

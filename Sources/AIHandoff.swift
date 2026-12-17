@@ -757,7 +757,6 @@ final class FloatingPasteHUD {
             let hudPanel: NSPanel
             if let existing = self.panel {
                 hudPanel = existing
-                hudPanel.setFrame(frame, display: true)
             } else {
                 hudPanel = NSPanel(
                     contentRect: frame,
@@ -772,6 +771,7 @@ final class FloatingPasteHUD {
                 hudPanel.isOpaque = false
                 hudPanel.backgroundColor = .clear
                 hudPanel.hasShadow = true
+                hudPanel.animationBehavior = .none
                 self.panel = hudPanel
             }
 
@@ -794,24 +794,36 @@ final class FloatingPasteHUD {
             inner.addSubview(label)
 
             container.contentContainer.addSubview(inner)
+            let replacing = hudPanel.isVisible
             hudPanel.contentView = container
-            hudPanel.alphaValue = 0
+            if !replacing {
+                hudPanel.alphaValue = GlassMotion.enabled ? 0 : 1
+                hudPanel.setFrame(GlassMotion.enabled ? frame.offsetBy(dx: 0, dy: 8) : frame, display: false)
+            }
             hudPanel.orderFrontRegardless()
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.18
-                hudPanel.animator().alphaValue = 1
+            if GlassMotion.enabled {
+                if replacing { GlassMotion.enter(inner, scale: 1, drop: 3) }
+                GlassMotion.animate(0.21) {
+                    hudPanel.animator().setFrame(frame, display: true)
+                    hudPanel.animator().alphaValue = 1
+                }
+            } else {
+                hudPanel.setFrame(frame, display: true)
+                hudPanel.alphaValue = 1
             }
 
             let work = DispatchWorkItem { [weak self, weak hudPanel] in
                 guard let self, self.generation == gen, let hudPanel else { return }
-                NSAnimationContext.runAnimationGroup({ ctx in
-                    ctx.duration = 0.35
-                    hudPanel.animator().alphaValue = 0
-                }, completionHandler: {
+                let finish = {
                     guard self.generation == gen else { return }
                     hudPanel.orderOut(nil)
                     if self.panel === hudPanel { self.panel = nil }
-                })
+                }
+                guard GlassMotion.enabled else { finish(); return }
+                GlassMotion.animate(0.18, curve: .easeIn, changes: {
+                    hudPanel.animator().setFrame(frame.offsetBy(dx: 0, dy: 5), display: true)
+                    hudPanel.animator().alphaValue = 0
+                }, completion: finish)
             }
             self.dismissWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 3.6, execute: work)

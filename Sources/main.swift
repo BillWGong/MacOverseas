@@ -157,7 +157,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         prepareWindow()
         setupMainMenu()
+        if GlassMotion.enabled {
+            window.alphaValue = 0
+            surface.layoutSubtreeIfNeeded()
+            let controls: [NSView] = [macGPSButton, cleanlinessButton, starButton, moreButton, heading, statusBadge]
+            for (index, control) in controls.enumerated() {
+                GlassMotion.enter(control, delay: Double(index) * 0.012)
+            }
+            for (index, id) in ScenarioID.allCases.enumerated() {
+                if let tile = tiles[id] { GlassMotion.enter(tile, delay: 0.028 + Double(index) * 0.024) }
+            }
+        }
         window.makeKeyAndOrderFront(nil)
+        if window.alphaValue < 1 {
+            GlassMotion.animate(0.16) { self.window.animator().alphaValue = 1 }
+        }
         NSApp.activate(ignoringOtherApps: true)
         if StarPromptCoordinator.shouldShowOnboarding(flags: starFlags) {
             showStarSupportModal(context: .onboardingNetworkCheck)
@@ -188,6 +202,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func prepareWindow() {
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(motionPreferenceChanged),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil
+        )
         window = NSWindow(
             contentRect: surface.bounds,
             styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
@@ -224,7 +242,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         cleanlinessButton = grid.place(
             LaunchActionButton(
                 "网络体检中…",
-                symbol: "shield.lefthalf.filled",
+                symbol: "ellipsis.circle",
                 symbolTint: .secondaryLabelColor
             ) { [weak self] _ in
                 self?.showProxyCleanlinessModal()
@@ -234,6 +252,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         cleanlinessButton.font = .systemFont(ofSize: 12, weight: .medium)
         cleanlinessButton.toolTip = "查看网络纯净度评分、IP 属性、多出口一致性与防泄漏检测 (⌘K)"
         cleanlinessButton.isEnabled = false
+        cleanlinessButton.setLoading(true)
 
         let alreadyStarred = defaults.bool(forKey: hasStarredKey)
         starButton = grid.place(
@@ -257,7 +276,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         heading = grid.addText("你要解锁什么？", 26, 44, 210, 34, size: 23, weight: .bold, alignment: .left)
         statusBadge = GlassBadgePill(text: "正在体检…", tint: .secondaryLabelColor, fontSize: 10.5)
-        grid.place(statusBadge, 26, 78, 220, 20)
+        grid.place(statusBadge, 26, 78, 110, 20)
+        statusBadge.setLoading(true)
 
         batchAIButton = grid.place(
             LaunchActionButton("交给 AI 全搞定", symbol: "sparkles", primary: true) { [weak self] _ in
@@ -267,13 +287,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         batchAIButton.toolTip = "一键打包所有未完成待办，复制后发给电脑上的 AI 帮你全办完 (⇧⌘P)"
         batchAIButton.isEnabled = false
+        batchAIButton.setVisible(false)
 
         for (i, scenario) in ScenarioID.allCases.enumerated() {
-            let tile = LaunchTileButton(scenario) { [weak self] in self?.openTile(scenario) }
+            let tile = LaunchTileButton(scenario, index: i) { [weak self] in self?.openTile(scenario) }
             tile.toolTip = scenario.tileCaption
             grid.place(tile, 18 + CGFloat(i % 4) * 136, 108 + CGFloat(i / 4) * 126, 132, 122)
             tiles[scenario] = tile
         }
+    }
+
+    @objc private func motionPreferenceChanged() {
+        for tile in tiles.values { tile.updateLoading() }
+        statusBadge.setLoading(statusBadge.isLoading)
+        cleanlinessButton.setLoading(cleanlinessButton.isLoading)
+        overlay?.updateBusyIndicator()
+        updateStarRepoBadgeUI()
     }
 
     private func setupMainMenu() {
@@ -372,9 +401,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         checking = true
         batchAIButton.isEnabled = false
+        batchAIButton.setVisible(false)
         cleanlinessButton.isEnabled = false
+        cleanlinessButton.setLoading(true)
         cleanlinessButton.updateAppearance(title: "网络体检中…", symbol: "ellipsis.circle", symbolTint: .secondaryLabelColor)
-        statusBadge.update(text: "正在体检…", tint: .secondaryLabelColor)
+        statusBadge.update(text: "正在体检…", tint: .secondaryLabelColor, width: 110...250)
+        statusBadge.setLoading(true)
         for tile in tiles.values { tile.setStatus(.checking) }
 
         LiveNetworkProber.runAllProbes { [weak self] probes in
@@ -442,28 +474,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         passive.seenAnyPending = passive.seenAnyPending || observed.seenAnyPending
         starFlags = passive
 
-        for (sc, tile) in tiles {
-            tile.setStatus(nextState.status(for: sc))
+        for (index, sc) in ScenarioID.allCases.enumerated() {
+            tiles[sc]?.setStatus(nextState.status(for: sc), delay: Double(index) * 0.026)
         }
 
         let clean = nextState.cleanlinessReport
+        let wasLoading = cleanlinessButton.isLoading
+        cleanlinessButton.setLoading(false)
         cleanlinessButton.updateAppearance(
             title: clean.topbarLabel,
             symbol: clean.grade.symbolName,
             symbolTint: cleanlinessTint(for: clean.grade)
         )
         cleanlinessButton.isEnabled = (overlay == nil)
+        if wasLoading, let layer = cleanlinessButton.layer {
+            GlassMotion.spring(layer, from: GlassMotion.centered(layer, scale: 0.97, offsetY: 3))
+        }
 
         let badgeTint: NSColor = (snapshot.probes.pepGcc == "CN" || snapshot.probes.pepGcc == nil)
             ? .systemOrange
             : (snapshot.regionClass.isChinaMainland ? .controlAccentColor : .systemGreen)
-        statusBadge.update(text: nextState.compactStatusChipText, tint: badgeTint)
-        let badgeW = max(110, min(250, statusBadge.fittingSize.width + 6))
-        statusBadge.frame = NSRect(x: 26, y: 78, width: badgeW, height: 20)
+        statusBadge.setLoading(false)
+        statusBadge.update(text: nextState.compactStatusChipText, tint: badgeTint, width: 110...250)
 
-        batchAIButton.isEnabled = (overlay == nil)
-        batchAIButton.isHidden = nextState.pendingScenarios.isEmpty
-        heading.stringValue = nextState.pendingScenarios.isEmpty ? "全部已就绪" : "你要解锁什么？"
+        let hasPending = !nextState.pendingScenarios.isEmpty
+        batchAIButton.isEnabled = overlay == nil && hasPending
+        batchAIButton.setVisible(hasPending)
+        let title = hasPending ? "你要解锁什么？" : "全部已就绪"
+        if heading.stringValue != title {
+            GlassMotion.crossfade(heading)
+            heading.stringValue = title
+        }
     }
 
     // MARK: - Modal Overlay Presentation
@@ -474,15 +515,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             defaults.set(true, forKey: seenOnboardingStarKey)
         }
         activeStarContext = nil
-        overlay?.removeFromSuperview()
+        let departing = overlay
         overlay = nil
+        departing?.dismissAnimated()
+        if departing != nil { surface.setDimmed(false) }
         surface.grid.setAccessibilityHidden(false)
         for tile in tiles.values { tile.isEnabled = true }
         macGPSButton.isEnabled = true
         cleanlinessButton.isEnabled = !checking
         starButton.isEnabled = true
         moreButton.isEnabled = true
-        batchAIButton.isEnabled = !checking
+        batchAIButton.isEnabled = !checking && state?.pendingScenarios.isEmpty == false
         window.makeFirstResponder(nil)
     }
 
@@ -491,8 +534,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             defaults.set(true, forKey: seenOnboardingStarKey)
         }
         activeStarContext = nil
-        overlay?.removeFromSuperview()
-        overlay = nil
+        if let previous = overlay {
+            window.makeFirstResponder(nil)
+            previous.dismissAnimated()
+        } else {
+            surface.setDimmed(true)
+        }
         for tile in tiles.values { tile.isEnabled = false }
         batchAIButton.isEnabled = false
         macGPSButton.isEnabled = false
@@ -509,13 +556,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func showBusyModal(title: String, detail: String) {
         let body = presentPopover(width: 372, height: 158, allowDismiss: false)
-        let spinner = NSProgressIndicator()
-        spinner.style = .spinning
-        spinner.controlSize = .regular
-        spinner.startAnimation(nil)
-        body.place(spinner, 170, 26, 32, 32)
-        body.addText(title, 20, 68, 332, 24, size: 16, weight: .semibold)
-        body.addText(detail, 20, 96, 332, 38, size: 12.5, secondary: true)
+        overlay?.addBusyIndicator()
+        let headline = body.addText(title, 20, 68, 332, 24, size: 16, weight: .semibold)
+        let subtitle = body.addText(detail, 20, 96, 332, 38, size: 12.5, secondary: true)
+        GlassMotion.enter(headline, scale: 1, drop: 4, delay: 0.025)
+        GlassMotion.enter(subtitle, scale: 1, drop: 4, delay: 0.055)
     }
 
     private func showNotice(
@@ -1551,10 +1596,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func updateStarRepoBadgeUI() {
         guard let badge = starRepoBadge, let ctx = activeStarContext else { return }
         let (text, tint) = starBadgeAppearance(for: ctx)
-        badge.update(text: text, tint: tint)
-        let maxW = starBadgeModalWidth - 40
-        let w = max(200, min(maxW, badge.fittingSize.width + 12))
-        badge.frame = NSRect(x: ((starBadgeModalWidth - w) / 2).rounded(), y: 90, width: w, height: 22)
+        badge.setLoading(gitHubStatus == .checking && (ctx == .onboardingNetworkCheck || ctx == .manualSupport))
+        badge.update(text: text, tint: tint, width: 200...(starBadgeModalWidth - 40), centered: true)
     }
 
     private func probeGitHubConnectivity(force: Bool = false) {
@@ -1802,6 +1845,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let badgeW = max(200, min(modalW - 40, badge.fittingSize.width + 12))
         body.place(badge, ((modalW - badgeW) / 2).rounded(), 90, badgeW, 22)
         starRepoBadge = badge
+        updateStarRepoBadgeUI()
 
         let descH: CGFloat = (context == .onboardingNetworkCheck) ? 72 : 62
         body.addText(descText, 26, 118, modalW - 52, descH, size: 12.5, secondary: true)

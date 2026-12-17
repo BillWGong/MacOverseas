@@ -70,13 +70,30 @@ extension NSView {
     }
 }
 
+// Mouse tracking highlights the cell directly, bypassing NSButton.isHighlighted's setter.
+private final class LaunchButtonCell: NSButtonCell {
+    var highlightChanged: (() -> Void)?
+    override func highlight(_ flag: Bool, withFrame cellFrame: NSRect, in controlView: NSView) {
+        super.highlight(flag, withFrame: cellFrame, in: controlView)
+        highlightChanged?()
+    }
+}
+
 final class LaunchActionButton: NSButton {
     private let onClick: (NSButton) -> Void
     private let primary: Bool
     private let customIcon: NSImage?
     private var symbolTint: NSColor?
-    private var hot = false { didSet { needsDisplay = true } }
+    private var hot = false { didSet { updateFeedback() } }
+    private let shading = CALayer()
+    private(set) var isLoading = false
+    private var pendingHide: DispatchWorkItem?
     private var tracking: NSTrackingArea?
+
+    override var isEnabled: Bool { didSet { if !isEnabled { hot = false } } }
+    override var title: String {
+        willSet { if title != newValue { GlassMotion.crossfade(self) } }
+    }
 
     init(
         _ label: String,
@@ -98,6 +115,12 @@ final class LaunchActionButton: NSButton {
             self.customIcon = nil
         }
         super.init(frame: .zero)
+        let buttonCell = LaunchButtonCell(textCell: "")
+        buttonCell.highlightChanged = { [weak self] in self?.updateFeedback() }
+        cell = buttonCell
+        wantsLayer = true
+        shading.cornerCurve = .continuous
+        layer?.addSublayer(shading)
         title = iconOnly ? "" : label
         setButtonType(.momentaryPushIn)
         setAccessibilityLabel(label)
@@ -120,6 +143,52 @@ final class LaunchActionButton: NSButton {
 
     @objc private func tapped() { onClick(self) }
     required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        shading.frame = bounds.insetBy(dx: 0.6, dy: 0.6)
+        shading.cornerRadius = imagePosition == .imageAbove ? 17 : shading.bounds.height / 2
+        CATransaction.commit()
+    }
+
+    private func updateFeedback() {
+        let pressed = isEnabled && isHighlighted
+        let tint = pressed ? NSColor.black.withAlphaComponent(0.14)
+            : NSColor.labelColor.withAlphaComponent(isEnabled && hot ? 0.045 : 0)
+        GlassMotion.shade(shading, color: tint, pressed: pressed)
+        if let layer { GlassMotion.feedback(layer, scale: pressed ? 0.975 : 1) }
+    }
+
+    func setLoading(_ active: Bool) {
+        isLoading = active
+        needsDisplay = true
+        GlassMotion.breathe(layer, active: active, low: 0.73, delay: 0.24)
+    }
+
+    func setVisible(_ visible: Bool) {
+        guard visible == (isHidden || pendingHide != nil) else { return }
+        pendingHide?.cancel()
+        pendingHide = nil
+        setAccessibilityHidden(!visible)
+        if !GlassMotion.enabled || window?.isVisible != true {
+            layer?.removeAnimation(forKey: "exit")
+            isHidden = !visible
+        } else if visible {
+            isHidden = false
+            GlassMotion.enter(self, scale: 0.955, drop: 5)
+        } else {
+            pendingHide = GlassMotion.exit(self) { [weak self] in
+                guard let self else { return }
+                self.isHidden = true
+                self.pendingHide = nil
+                self.layer?.removeAnimation(forKey: "exit")
+            }
+        }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { pendingHide != nil ? nil : super.hitTest(point) }
 
     func updateAppearance(title newTitle: String, symbol: String? = nil, symbolTint newTint: NSColor? = nil) {
         title = newTitle
@@ -152,13 +221,9 @@ final class LaunchActionButton: NSButton {
         let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         let tint = primary ? NSColor.systemBlue : NSColor.white.withAlphaComponent(dark ? 0.10 : 0.62)
         NSGraphicsContext.saveGraphicsState()
-        if !isEnabled { NSGraphicsContext.current?.cgContext.setAlpha(0.52) }
+        if !isEnabled && !isLoading { NSGraphicsContext.current?.cgContext.setAlpha(0.52) }
         tint.setFill()
         area.fill()
-        if hot || isHighlighted {
-            (isHighlighted ? NSColor.black.withAlphaComponent(0.14) : NSColor.labelColor.withAlphaComponent(0.045)).setFill()
-            area.fill()
-        }
         (dark || primary ? NSColor.white.withAlphaComponent(0.19) : NSColor.black.withAlphaComponent(0.09)).setStroke()
         area.lineWidth = 0.75
         area.stroke()
@@ -209,35 +274,52 @@ final class LaunchActionButton: NSButton {
 
 final class LaunchTileButton: NSButton {
     private let iconView = NSImageView()
+    private let statusRow = FlippedView()
+    private let sheen = NSView()
+    private let phase: TimeInterval
     private let nameField: NSTextField
     private let statusField = NSTextField(labelWithString: "")
     private let mark = NSImageView()
     private let onClick: () -> Void
     private var tracking: NSTrackingArea?
     private var hovering = false
-    private var status: LaunchTileStatus?
+    private(set) var status: LaunchTileStatus?
+    private var pendingReveal: DispatchWorkItem?
 
     override var isFlipped: Bool { true }
-    override var isHighlighted: Bool { didSet { updateMaterial() } }
 
-    init(_ scenario: ScenarioID, action: @escaping () -> Void) {
+    init(_ scenario: ScenarioID, index: Int, action: @escaping () -> Void) {
         self.onClick = action
+        self.phase = Double(index) * 0.085
         self.nameField = NSTextField(labelWithString: scenario.tileCaption)
         super.init(frame: NSRect(x: 0, y: 0, width: 132, height: 122))
+        let buttonCell = LaunchButtonCell(textCell: "")
+        buttonCell.highlightChanged = { [weak self] in self?.updateMaterial() }
+        cell = buttonCell
         title = ""
         isBordered = false
         setButtonType(.momentaryPushIn)
         wantsLayer = true
         layer?.cornerRadius = 18
         layer?.cornerCurve = .continuous
+        sheen.wantsLayer = true
+        sheen.layer?.cornerRadius = 18
+        sheen.layer?.cornerCurve = .continuous
+        sheen.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.045).cgColor
+        iconView.wantsLayer = true
+        statusRow.wantsLayer = true
         iconView.image = scenario.launchIcon
         iconView.imageScaling = .scaleProportionallyUpOrDown
         nameField.alignment = .center
         nameField.font = .systemFont(ofSize: 13, weight: .semibold)
         statusField.font = .systemFont(ofSize: 11.5, weight: .medium)
-        for v in [iconView, nameField, statusField, mark] {
+        for v in [sheen, iconView, nameField, statusRow] {
             v.setAccessibilityElement(false)
             addSubview(v)
+        }
+        for v in [statusField, mark] {
+            v.setAccessibilityElement(false)
+            statusRow.addSubview(v)
         }
         target = self
         self.action = #selector(tapped)
@@ -252,16 +334,28 @@ final class LaunchTileButton: NSButton {
     override func layout() {
         super.layout()
         let center = bounds.midX.rounded()
+        sheen.frame = bounds.insetBy(dx: 2, dy: 2)
         iconView.frame = NSRect(x: center - 35, y: 4, width: 70, height: 70)
         nameField.frame = NSRect(x: 0, y: 76, width: bounds.width, height: 19)
+        statusRow.frame = NSRect(x: 0, y: 97, width: bounds.width, height: 18)
         let width = ceil(statusField.intrinsicContentSize.width)
         let start = center - ((width + 14) / 2).rounded()
-        mark.frame = NSRect(x: start, y: 99, width: 11, height: 13)
-        statusField.frame = NSRect(x: start + 14, y: 97, width: width + 2, height: 18)
+        mark.frame = NSRect(x: start, y: 2, width: 11, height: 13)
+        statusField.frame = NSRect(x: start + 14, y: 0, width: width + 2, height: 18)
     }
 
-    func setStatus(_ next: LaunchTileStatus) {
+    func setStatus(_ next: LaunchTileStatus, delay: TimeInterval = 0) {
+        pendingReveal?.cancel()
+        pendingReveal = nil
         guard status != next else { return }
+        if status == .checking, delay > 0, GlassMotion.enabled {
+            let work = DispatchWorkItem { [weak self] in self?.setStatus(next) }
+            pendingReveal = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+            return
+        }
+        let resolved = status == .checking
+        if status != nil { GlassMotion.crossfade(statusRow) }
         status = next
         let symbol: String
         let color: NSColor
@@ -285,6 +379,29 @@ final class LaunchTileButton: NSButton {
         statusField.stringValue = next.label
         setAccessibilityLabel("\(nameField.stringValue)，\(next.label)")
         needsLayout = true
+        updateLoading()
+        if resolved, GlassMotion.enabled, let layer = statusRow.layer {
+            layoutSubtreeIfNeeded()
+            GlassMotion.spring(layer, from: GlassMotion.centered(layer, scale: 0.88))
+        }
+    }
+
+    func updateLoading() {
+        if !GlassMotion.enabled, let work = pendingReveal {
+            pendingReveal = nil
+            work.perform()
+            work.cancel()
+            return
+        }
+        let active = status == .checking && GlassMotion.enabled
+        if active { statusRow.layer?.removeAnimation(forKey: "settle") }
+        GlassMotion.breathe(statusRow.layer, active: active, low: 0.50, delay: phase)
+        GlassMotion.breathe(sheen.layer, active: active, low: 0.08, delay: phase)
+        if GlassMotion.enabled && window != nil {
+            GlassMotion.animate(0.16) { self.sheen.animator().alphaValue = active ? 1 : 0 }
+        } else {
+            sheen.alphaValue = active ? 1 : 0
+        }
     }
 
     override func updateTrackingAreas() {
@@ -300,21 +417,10 @@ final class LaunchTileButton: NSButton {
     override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); updateMaterial() }
 
     private func updateMaterial() {
-        layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(isHighlighted ? 0.10 : (hovering ? 0.05 : 0)).cgColor
-        let scale = isHighlighted ? 0.93 : (hovering ? 1.065 : 1.0)
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        iconView.wantsLayer = true
-        if let target = iconView.layer {
-            let spring = CASpringAnimation(keyPath: "transform.scale")
-            spring.damping = 19
-            spring.stiffness = 320
-            spring.mass = 0.7
-            spring.fromValue = target.presentation()?.value(forKeyPath: "transform.scale") ?? 1.0
-            spring.toValue = scale
-            spring.duration = 0.28
-            target.setValue(scale, forKeyPath: "transform.scale")
-            target.add(spring, forKey: "lift")
-        }
+        guard let layer, let icon = iconView.layer else { return }
+        let alpha: CGFloat = isHighlighted ? 0.10 : (hovering ? 0.05 : 0)
+        GlassMotion.shade(layer, color: .labelColor.withAlphaComponent(alpha), pressed: isHighlighted)
+        GlassMotion.feedback(icon, scale: isHighlighted ? 0.94 : (hovering ? 1.06 : 1))
     }
 }
 
@@ -329,8 +435,13 @@ private final class AmbientTintView: NSView {
     }
 }
 
+private final class ModalDimmer: NSVisualEffectView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 final class LaunchpadBackdropView: NSVisualEffectView {
     let grid = FlippedView()
+    private let dimmer = ModalDimmer()
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { true }
 
@@ -343,26 +454,44 @@ final class LaunchpadBackdropView: NSVisualEffectView {
         grid.frame = bounds
         grid.autoresizingMask = [.width, .height]
         addSubview(grid)
+        dimmer.material = .headerView
+        dimmer.state = .active
+        dimmer.blendingMode = .withinWindow
+        dimmer.wantsLayer = true
+        dimmer.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.11).cgColor
+        dimmer.setAccessibilityElement(false)
+        dimmer.alphaValue = 0
+        dimmer.pinEdges(to: self)
+    }
+
+    func setDimmed(_ dimmed: Bool) {
+        let target: CGFloat = dimmed ? 1 : 0
+        if GlassMotion.enabled {
+            GlassMotion.animate(dimmed ? 0.20 : 0.16, curve: dimmed ? .easeOut : .easeIn) {
+                self.dimmer.animator().alphaValue = target
+            }
+        } else {
+            dimmer.alphaValue = target
+        }
     }
 
     required init?(coder: NSCoder) { fatalError() }
 }
 
-final class GlassModalOverlay: NSVisualEffectView {
+final class GlassModalOverlay: NSView {
     let body = FlippedView()
     private let dismiss: () -> Void
     private let panel: GlassSurfaceView
+    private var departing = false
+    private weak var busySpinner: NSProgressIndicator?
+    private weak var busyHalo: NSView?
 
     init(over parent: NSView, width: CGFloat, height: CGFloat, allowDismiss: Bool = true, dismiss: @escaping () -> Void) {
         self.dismiss = dismiss
         self.panel = GlassSurfaceView(cornerRadius: 23, fallbackMaterial: .popover)
         super.init(frame: parent.bounds)
         autoresizingMask = [.width, .height]
-        state = .active
-        material = .headerView
-        blendingMode = .withinWindow
         wantsLayer = true
-        layer?.backgroundColor = NSColor.black.withAlphaComponent(0.11).cgColor
         addSubview(panel)
         NSLayoutConstraint.activate([
             panel.centerXAnchor.constraint(equalTo: centerXAnchor),
@@ -378,19 +507,49 @@ final class GlassModalOverlay: NSVisualEffectView {
         }
         parent.addSubview(self)
         parent.layoutSubtreeIfNeeded()
-        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            let anim = CASpringAnimation(keyPath: "transform.scale")
-            anim.fromValue = 0.94
-            anim.toValue = 1
-            anim.damping = 22
-            anim.stiffness = 310
-            anim.duration = 0.26
-            panel.layer?.add(anim, forKey: "present")
-        }
+        GlassMotion.enter(panel, scale: 0.94, drop: 7, fade: 0.18)
+    }
+
+    func dismissAnimated() {
+        departing = true
+        setAccessibilityHidden(true)
+        GlassMotion.exit(panel) { [weak self] in self?.removeFromSuperview() }
+    }
+
+    func addBusyIndicator() {
+        let halo = body.place(NSView(), 164, 20, 44, 44)
+        halo.wantsLayer = true
+        halo.layer?.cornerRadius = 22
+        halo.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.10).cgColor
+        halo.layer?.shadowColor = NSColor.controlAccentColor.cgColor
+        halo.layer?.shadowOpacity = 0.20
+        halo.layer?.shadowRadius = 8
+        halo.layer?.shadowOffset = .zero
+        let spinner = body.place(NSProgressIndicator(), 170, 26, 32, 32)
+        spinner.style = .spinning
+        spinner.controlSize = .regular
+        spinner.isDisplayedWhenStopped = true
+        busySpinner = spinner
+        busyHalo = halo
+        updateBusyIndicator()
+    }
+
+    func updateBusyIndicator() {
+        guard let spinner = busySpinner else { return }
+        GlassMotion.breathe(busyHalo?.layer, active: GlassMotion.enabled, low: 0.33)
+        if GlassMotion.enabled { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        departing ? nil : super.hitTest(point)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        !departing && super.performKeyEquivalent(with: event)
     }
 
     override func mouseDown(with event: NSEvent) {
-        if !panel.frame.contains(convert(event.locationInWindow, from: nil)) {
+        if !departing && !panel.frame.contains(convert(event.locationInWindow, from: nil)) {
             dismiss()
         }
     }

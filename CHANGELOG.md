@@ -5,6 +5,8 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 ## [1.1.0] - 2026-12-16
 
 ### 更新内容
+- **全套原生 Liquid Glass 丝滑加载与过渡动效升级（告别生硬弹出）**：
+  - 统一 `GlassMotion` 原生物理动效引擎（居中 `CATransform3D` 变换不干扰 AppKit 锚点与命中测试，实时响应系统「减少动态效果」设置）：窗口启动轻柔淡入 + 8 宫格按 24ms 波浪依次落位（全程约 0.45s）；体检中瓷砖状态行、浅光晕、顶栏「网络体检中…」与状态胶囊轻缓呼吸；检测完成后按 26ms 波浪依次揭晓结果并平滑缩放状态胶囊宽度；弹窗切换共用底层暗幕防双层闪烁、居中弹簧入场 + 160ms 优雅退场（关闭瞬间即释放背景点击与键盘响应）；修复图标与弹窗缩放锚点偏左下角问题，优化按钮按压回弹与粘贴提示 HUD 滑入衔接。
 - **v1.1.0 发版前安全与逻辑全面加固（联合审查 P0 / P1 全部清零）**：
   1. **提权边界与 `enableMacosAI` 供应链加固**：root `LaunchDaemon` 指向路径由用户可写目录 `/usr/local/bin/region-kext-load.sh` 迁至 root-only `/Library/Application Support/MacOverseas/region-kext-load.sh`（启动安装前验证父目录非 symlink 且属 `root`，并清理旧版路径）；`BuiltInRegionSpoofRunner` 放弃从 `/tmp` 做 `cp -R`，改为逐文件按原始字节拷贝 7 项白名单文件（含第 7 项 `RegionSpoof.kext/Contents/_CodeSignature/CodeResources` SHA-256 校验、拒绝 symlink、核验文件数精确为 7）；`osascript` 提权弹窗新增 `with prompt` 中文说明；按 Apache-2.0 第 4(b) 条在 `Vendor/enableMacosAI/NOTICE.txt` 补充改动声明。
   2. **macOS 系统版本 / Beta 门禁与诊断准确度修复**：修复 `isDaemonTrafficRouted` 在中国直连无代理环境下误报绿色通过的缺陷；新增 `osMajorVersion` / `osMinorVersion` / `osBuildVersion` / `isBetaOS` 识别，拦截 `< macOS 15.1`（Apple 智能）与 `< macOS 15.2`（ChatGPT 扩展），明确 macOS `15.1–15.3` 需 English (US)、`15.4+` 支持中文，强制核验 `GREYMATTER == 4` 防止假全绿，并在 Beta 系统显示徽章与升级前先回退提示；修复 Rosetta 下误判 Intel、IPv6 ULA TUN 假告警、`amfi_get_out_of_my_way=0` 误报与 `amfi=0x80` 漏检、大小写重复 HTTP 响应头崩溃、`docs/engine.js` 把 `Apple pep/gcc: unavailable` 误匹配为 `UN`、`NetworkProber` 容灾竞态及新增 `gs-loc.apple.com` 旧版 wloc MITM 探针。
