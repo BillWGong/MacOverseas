@@ -5,20 +5,26 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 ## [Unreleased] - 2026-12-17
 
 ### 更新内容
+- **正式发布 GitHub Release `v1.1.0`（含 Universal 2 发行包与 SHA-256 校验文件）**：在 `yushu-ing/MacOverseas` 发布首个 `v1.1.0`（`Latest`）Release，上传 `MacOverseas-1.1.0-macOS-Universal.zip`（2.3 MB，arm64 + x86_64）与 `MacOverseas-1.1.0-SHA256.txt`，修复点击 README 顶部「下载最新版本」按钮跳转 `/releases` 时提示「There aren't any releases here」的问题；私有仓库本身完整支持 Release，因此保持仓库 `Private` 未提前对外公开。
 - **App 图标全面换新为「跨洋定位」简洁科技风（暂定版）**：深夜蓝 `#0D1B32` 渐变 squircle 底 + 海洋蓝 `#1198FF` / 薄荷绿 `#3BE0B8` 亚太地球 + 白色圆角定位箭头指向海外，直接呼应顶栏 MacGPS 定位与「外区/海外」语义，与 App 内部深色 Liquid Glass + 系统蓝界面风格统一。
 - 同步替换 GitHub 主页 README 图标（`assets/icon.png`）、`docs/favicon.svg` 与 `docs/apple-touch-icon.png`。
 
 ### 修改内容
+- GitHub Release `yushu-ing/MacOverseas` tag `v1.1.0`（指向 `732e00d`，附件 `MacOverseas-1.1.0-macOS-Universal.zip`、`MacOverseas-1.1.0-SHA256.txt`，SHA-256 `4b280740c4534e1cb3175540583a779197b7822cbb2b9f63c502c74a5ed33f37`）。
 - `Tools/AppIcon.svg`：替换为新图标手写矢量源文件（渐变 + 模糊滤镜，复用原连续曲率 squircle 路径 100～924）。
 - `Tools/AppIcon-1024.png`（新增）：SVG 的 1024×1024 透明主栅格。
 - `Tools/make-icon.swift`：由「CoreGraphics 硬编码绘制橙色开关」改为「读取 `AppIcon-1024.png` 高质量缩放出全部 iconset 尺寸并 `iconutil` 打包」，`build.sh` 缺失 `AppIcon.icns` 时不会再生成旧图标。
 - `AppIcon.icns`、`assets/icon.png`、`docs/favicon.svg`、`docs/apple-touch-icon.png`、`CHANGELOG.md`。
 
 ### 原因与踩坑
+- 此前仓库虽已将 README 按钮指向 `/releases` 并写明 `v1.1.0`，但尚未执行 `Tools/package.sh` 与 `gh release create`，导致点击下载入口时出现空 Release 页。
+- GitHub 私有仓库无需转为公开即可创建与下载 Release（仓库成员可直接访问）；待图标定稿与准备对外发布时再切换 Public 即可自动公开已有 Release。
 - 老板反馈旧橙色开关图标「和 App 里面不是一个风格、看不出什么意思、不太好看」；新图标由 ChatGPT Astra（Ultra）出 6 款提案后选定第 04 款，后续仍可能在备选中再调整。
 - 新 SVG 使用 `feGaussianBlur` 等滤镜，CoreGraphics / NSImage 无法可靠还原，因此仓库同时保留 SVG 源文件与 1024 主 PNG，打包脚本只依赖 PNG，避免引入 `rsvg-convert` 等额外依赖。
 
 ### 验证方式
+- `bash Tools/package.sh` 完整通过 16 项核心与 Swift↔JS 一致性单测、UI/安全引擎单测、Universal 2 编译及 Ad-hoc 验签，产出 `dist/release-1.1.0/MacOverseas-1.1.0-macOS-Universal.zip`；`ditto -x -k` 解包后复验 `codesign --verify --deep --strict --all-architectures` 与 `lipo -info`（`x86_64 arm64`）通过。
+- `gh release view v1.1.0 -R yushu-ing/MacOverseas` 核对 `Latest` 标签、两份附件及字节大小正常。
 - `swift Tools/make-icon.swift AppIcon.icns` 生成成功，`iconutil -c iconset` 解包核对 16～1024 全部 10 个尺寸均带透明通道；人工查看 256 / 32 像素渲染清晰无破图。
 - `bash build.sh <临时目录>` 完整编译、测试、签名验签通过，产物 `Contents/Resources/AppIcon.icns` 与仓库文件逐字节一致。
 
