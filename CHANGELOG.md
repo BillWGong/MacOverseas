@@ -2,6 +2,23 @@
 
 All notable changes to **Mac外区伴侣（MacOverseas）** are documented in this file.
 
+## [Unreleased] - 2026-12-16
+
+### 更新内容
+- **精修 GitHub 项目主页（`README.md`），聚焦原生 App 与仓库直达**：
+  - 顶部新增居中 Hero 展示区（原生 App 图标、定位标语、平台/版本/许可徽章、快捷锚点导航与「全部已就绪」实机主界面大图），与配套项目 `MacGPS` 保持一致的清爽苹果原生审美。
+  - 新增「界面一览」三栏实机画廊（网络纯净度 6 维体检、安全回退与升级准备、顶栏 MacGPS 联动）及醒目 `> [!IMPORTANT]` Gatekeeper 首次放行卡片，同时将权限边界、隐私说明与源码构建整理为按需展开折叠区，主视觉更克制易读。
+  - 移除 README 与仓库简介中对独立自建网站（GitHub Pages 网页指南）的依赖与入口引导，全部收敛至 GitHub 项目主页与 Releases。
+
+### 修改内容
+- `README.md`、`assets/icon.png`、`assets/preview-home.png`、`assets/preview-purity.png`、`assets/preview-rollback.png`、`assets/preview-macgps.png`、`CHANGELOG.md`。
+
+### 原因与踩坑
+- 无需额外维护独立网页指南，直接把 GitHub 项目主页装修到位即可承接说明与下载入口；保留仓库内 `docs/` 规则脚本不动，确保 `build.sh` 与 Swift↔JS 一致性单测继续零回归通过。
+
+### 验证方式
+- 核对 `README.md` 全部本地图片相对路径（`assets/*.png`）均存在且已完成脱敏（无真实 IP/隐私信息），确认 README 零 `github.io` 外链残留，并推送 GitHub 后在真实仓库页验证渲染效果。
+
 ## [1.1.0] - 2026-12-16
 
 ### 更新内容
