@@ -695,3 +695,159 @@ final class AppleCDNStatusStripView: NSView {
         dot.layer?.backgroundColor = dotColor.cgColor
     }
 }
+
+enum FeedbackAssetLoader {
+    static var testResourceDirectory: URL?
+
+    static func qrImage(named name: String, ext: String) -> NSImage? {
+        if let url = Bundle.main.url(forResource: name, withExtension: ext),
+           let image = NSImage(contentsOf: url) {
+            return image
+        }
+        if let dir = testResourceDirectory {
+            let url = dir.appendingPathComponent("\(name).\(ext)")
+            if let image = NSImage(contentsOf: url) {
+                return image
+            }
+        }
+        let cwdURL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent("Resources/\(name).\(ext)")
+        if let image = NSImage(contentsOf: cwdURL) {
+            return image
+        }
+        return nil
+    }
+}
+
+/// Appearance-aware flipped frosted card container used inside the Feedback modal.
+final class FeedbackCardView: NSView {
+    enum Tone {
+        case accent
+        case neutral
+        case subtle
+    }
+
+    private let tone: Tone
+    override var isFlipped: Bool { true }
+
+    init(cornerRadius: CGFloat = 14, tone: Tone = .neutral) {
+        self.tone = tone
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = cornerRadius
+        layer?.cornerCurve = .continuous
+        updateLayer()
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+        updateLayer()
+    }
+
+    override func updateLayer() {
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        switch tone {
+        case .accent:
+            layer?.backgroundColor = (dark
+                ? NSColor.controlAccentColor.withAlphaComponent(0.11)
+                : NSColor.white.withAlphaComponent(0.76)).cgColor
+            layer?.borderWidth = 1.15
+            layer?.borderColor = NSColor.controlAccentColor.withAlphaComponent(dark ? 0.50 : 0.34).cgColor
+        case .neutral:
+            layer?.backgroundColor = (dark
+                ? NSColor.white.withAlphaComponent(0.055)
+                : NSColor.white.withAlphaComponent(0.64)).cgColor
+            layer?.borderWidth = 0.75
+            layer?.borderColor = (dark
+                ? NSColor.white.withAlphaComponent(0.11)
+                : NSColor.black.withAlphaComponent(0.075)).cgColor
+        case .subtle:
+            layer?.backgroundColor = (dark
+                ? NSColor.white.withAlphaComponent(0.04)
+                : NSColor.white.withAlphaComponent(0.56)).cgColor
+            layer?.borderWidth = 0.75
+            layer?.borderColor = (dark
+                ? NSColor.white.withAlphaComponent(0.09)
+                : NSColor.black.withAlphaComponent(0.065)).cgColor
+        }
+    }
+}
+
+/// Crisp white rounded QR tile that stays reliably scannable in both Light and Dark Mode, with click-to-zoom feedback.
+final class FeedbackQRButton: NSButton {
+    private let qrView = NSImageView()
+    private let onClick: () -> Void
+    private var hot = false { didSet { updateFeedback() } }
+    private var tracking: NSTrackingArea?
+
+    override var isFlipped: Bool { true }
+
+    init(image: NSImage?, accessibilityLabel: String, inset: CGFloat = 5, action: @escaping () -> Void) {
+        self.onClick = action
+        super.init(frame: .zero)
+        let buttonCell = LaunchButtonCell(textCell: "")
+        buttonCell.highlightChanged = { [weak self] in self?.updateFeedback() }
+        cell = buttonCell
+        title = ""
+        isBordered = false
+        setButtonType(.momentaryPushIn)
+        setAccessibilityLabel(accessibilityLabel)
+        toolTip = "点击放大二维码"
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.white.cgColor
+        layer?.cornerRadius = 10
+        layer?.cornerCurve = .continuous
+        layer?.borderWidth = 0.75
+        layer?.borderColor = NSColor.black.withAlphaComponent(0.09).cgColor
+
+        if let image {
+            qrView.image = image
+            qrView.imageScaling = .scaleProportionallyUpOrDown
+        } else {
+            qrView.image = NSImage(systemSymbolName: "qrcode", accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: 38, weight: .regular))
+            qrView.contentTintColor = .secondaryLabelColor
+        }
+        qrView.setAccessibilityElement(false)
+        qrView.autoresizingMask = [.width, .height]
+        qrView.frame = bounds.insetBy(dx: inset, dy: inset)
+        addSubview(qrView)
+
+        target = self
+        self.action = #selector(tapped)
+    }
+
+    @objc private func tapped() { onClick() }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
+
+    override func layout() {
+        super.layout()
+        let pad: CGFloat = bounds.width > 150 ? 8 : 4
+        qrView.frame = bounds.insetBy(dx: pad, dy: pad)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    override func mouseEntered(with event: NSEvent) { hot = true }
+    override func mouseExited(with event: NSEvent) { hot = false }
+
+    private func updateFeedback() {
+        guard let layer else { return }
+        let pressed = isEnabled && isHighlighted
+        layer.borderColor = (pressed || hot
+            ? NSColor.controlAccentColor.withAlphaComponent(0.55)
+            : NSColor.black.withAlphaComponent(0.09)).cgColor
+        GlassMotion.feedback(layer, scale: pressed ? 0.96 : (hot ? 1.03 : 1))
+    }
+}

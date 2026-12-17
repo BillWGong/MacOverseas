@@ -77,7 +77,7 @@ echo "[4/8] Running official Launchpad UI & built-in engine tests (zero sudo)...
   sed -n '/^func makeProbes(/,/^test(/{ /^test(/!p; }' "$ROOT/Tests/main.swift"
 } | swiftc -O -parse-as-library -whole-module-optimization -module-name MacOverseas -D LAUNCHPAD_TEST "${FRAMEWORKS[@]}" \
   "${APP_SOURCES[@]}" "$ROOT/Tests/LaunchpadTests.swift" - -o "$BUILD_TMP/ui-tests"
-"$BUILD_TMP/ui-tests" "$VENDOR_AI"
+"$BUILD_TMP/ui-tests" "$VENDOR_AI" "$ROOT/Resources"
 
 if [ ! -f "$ROOT/AppIcon.icns" ]; then
   echo "[5/8] Generating AppIcon.icns..."
@@ -104,6 +104,8 @@ cp "$ROOT/Info.plist" "$STAGE_APP/Contents/Info.plist"
 cp "$ROOT/AppIcon.icns" "$STAGE_APP/Contents/Resources/AppIcon.icns"
 cp "$ROOT/LICENSE" "$STAGE_APP/Contents/Resources/LICENSE"
 cp "$ROOT/rules.json" "$STAGE_APP/Contents/Resources/rules.json"
+cp "$ROOT/Resources/qr-qq-channel.png" "$STAGE_APP/Contents/Resources/qr-qq-channel.png"
+cp "$ROOT/Resources/qr-wechat-mp.jpg" "$STAGE_APP/Contents/Resources/qr-wechat-mp.jpg"
 
 echo "[8/8] Ad-hoc signing & verifying..."
 codesign --force --sign - --entitlements "$ROOT/Entitlements.plist" "$STAGE_APP"

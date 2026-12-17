@@ -15,7 +15,7 @@ private final class MenuClosureItem: NSMenuItem {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private let surface = LaunchpadBackdropView(frame: NSRect(x: 0, y: 0, width: 576, height: 372))
+    private let surface = LaunchpadBackdropView(frame: NSRect(x: 0, y: 0, width: 632, height: 396))
     private let defaults: UserDefaults
     private let pasteboard: NSPasteboard
     private let manualDoneKey = "manualCompletedStepsV11"
@@ -128,6 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var batchAIButton: LaunchActionButton!
     private var macGPSButton: LaunchActionButton!
     private var cleanlinessButton: LaunchActionButton!
+    private var feedbackButton: LaunchActionButton!
     private var starButton: LaunchActionButton!
     private var moreButton: LaunchActionButton!
     private var tiles: [ScenarioID: LaunchTileButton] = [:]
@@ -160,7 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if GlassMotion.enabled {
             window.alphaValue = 0
             surface.layoutSubtreeIfNeeded()
-            let controls: [NSView] = [macGPSButton, cleanlinessButton, starButton, moreButton, heading, statusBadge]
+            let controls: [NSView] = [macGPSButton, cleanlinessButton, feedbackButton, starButton, moreButton, heading, statusBadge]
             for (index, control) in controls.enumerated() {
                 GlassMotion.enter(control, delay: Double(index) * 0.012)
             }
@@ -221,7 +222,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.backgroundColor = .clear
         window.contentView = surface
         window.setFrameAutosaveName(windowFrameName)
-        if !window.setFrameUsingName(windowFrameName) {
+        if window.setFrameUsingName(windowFrameName) {
+            let currentContent = window.contentRect(forFrameRect: window.frame).size
+            if abs(currentContent.width - surface.bounds.width) > 0.5 ||
+               abs(currentContent.height - surface.bounds.height) > 0.5 {
+                window.setContentSize(surface.bounds.size)
+            }
+        } else {
             window.center()
         }
 
@@ -234,7 +241,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ) { [weak self] _ in
                 self?.showMacGPSModal()
             },
-            142, 8, 118, 29
+            92, 8, 118, 29
         )
         macGPSButton.font = .systemFont(ofSize: 12, weight: .medium)
         macGPSButton.toolTip = "打开配套定位工具 MacGPS（自由选点、大陆/港澳台纠偏、与本软件备份互通，⌘L）"
@@ -247,12 +254,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ) { [weak self] _ in
                 self?.showProxyCleanlinessModal()
             },
-            268, 8, 140, 29
+            218, 8, 146, 29
         )
         cleanlinessButton.font = .systemFont(ofSize: 12, weight: .medium)
         cleanlinessButton.toolTip = "查看网络纯净度评分、IP 属性、多出口一致性与防泄漏检测 (⌘K)"
         cleanlinessButton.isEnabled = false
         cleanlinessButton.setLoading(true)
+
+        feedbackButton = grid.place(
+            LaunchActionButton(
+                "问题反馈",
+                symbol: "exclamationmark.bubble",
+                symbolTint: .systemTeal
+            ) { [weak self] _ in
+                self?.showFeedbackModal()
+            },
+            372, 8, 92, 29
+        )
+        feedbackButton.font = .systemFont(ofSize: 12, weight: .medium)
+        feedbackButton.toolTip = "遇到问题或建议？优先 GitHub 提交 Issue，也可通过 QQ 频道、公众号或 X 私信反馈 (⌘/)"
 
         let alreadyStarred = defaults.bool(forKey: hasStarredKey)
         starButton = grid.place(
@@ -263,7 +283,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ) { [weak self] _ in
                 self?.showStarSupportModal()
             },
-            416, 8, 104, 29
+            472, 8, 104, 29
         )
         starButton.font = .systemFont(ofSize: 12, weight: .medium)
         starButton.toolTip = "免费开源项目，去 GitHub 给作者点一颗 Star 支持持续更新"
@@ -272,18 +292,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             LaunchActionButton("更多", symbol: "ellipsis", iconOnly: true) { [weak self] sender in
                 self?.showMoreMenu(sender)
             },
-            528, 8, 34, 29
+            584, 8, 34, 29
         )
-        heading = grid.addText("你要解锁什么？", 26, 44, 210, 34, size: 23, weight: .bold, alignment: .left)
+        heading = grid.addText("你要解锁什么？", 26, 46, 220, 34, size: 23, weight: .bold, alignment: .left)
         statusBadge = GlassBadgePill(text: "正在体检…", tint: .secondaryLabelColor, fontSize: 10.5)
-        grid.place(statusBadge, 26, 78, 110, 20)
+        grid.place(statusBadge, 26, 80, 110, 20)
         statusBadge.setLoading(true)
 
         batchAIButton = grid.place(
             LaunchActionButton("交给 AI 全搞定", symbol: "sparkles", primary: true) { [weak self] _ in
                 self?.handoffToAI(nil)
             },
-            396, 46, 154, 36
+            452, 48, 154, 36
         )
         batchAIButton.toolTip = "一键打包所有未完成待办，复制后发给电脑上的 AI 帮你全办完 (⇧⌘P)"
         batchAIButton.isEnabled = false
@@ -292,7 +312,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for (i, scenario) in ScenarioID.allCases.enumerated() {
             let tile = LaunchTileButton(scenario, index: i) { [weak self] in self?.openTile(scenario) }
             tile.toolTip = scenario.tileCaption
-            grid.place(tile, 18 + CGFloat(i % 4) * 136, 108 + CGFloat(i / 4) * 126, 132, 122)
+            grid.place(tile, 25 + CGFloat(i % 4) * 148, 114 + CGFloat(i / 4) * 134, 138, 122)
             tiles[scenario] = tile
         }
     }
@@ -338,6 +358,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         tools.addItem(MenuClosureItem("MacGPS 定位工具", key: "l") { [weak self] in self?.showMacGPSModal() })
         tools.addItem(MenuClosureItem("打开网页版指南", key: "g") { [weak self] in self?.openExternalURL(LocalSystemInspector.webGuideURL) })
         tools.addItem(.separator())
+        tools.addItem(MenuClosureItem("问题反馈…", key: "/") { [weak self] in self?.showFeedbackModal() })
         tools.addItem(MenuClosureItem("给作者加 Star（GitHub）") { [weak self] in self?.showStarSupportModal() })
 
         let windows = submenu("窗口")
@@ -386,6 +407,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         menu.addItem(MenuClosureItem("需要地图自由选点？打开 MacGPS") { [weak self] in self?.openExternalMacGPS() })
         menu.addItem(MenuClosureItem("打开网页版指南") { [weak self] in self?.openExternalURL(LocalSystemInspector.webGuideURL) })
+        menu.addItem(MenuClosureItem("问题反馈…", key: "/") { [weak self] in self?.showFeedbackModal() })
         menu.addItem(MenuClosureItem("给作者加 Star（GitHub）") { [weak self] in self?.showStarSupportModal() })
         menu.addItem(MenuClosureItem("关于与开源致谢") { [weak self] in self?.showAbout() })
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.minY), in: sender)
@@ -523,6 +545,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for tile in tiles.values { tile.isEnabled = true }
         macGPSButton.isEnabled = true
         cleanlinessButton.isEnabled = !checking
+        feedbackButton.isEnabled = true
         starButton.isEnabled = true
         moreButton.isEnabled = true
         batchAIButton.isEnabled = !checking && state?.pendingScenarios.isEmpty == false
@@ -544,6 +567,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         batchAIButton.isEnabled = false
         macGPSButton.isEnabled = false
         cleanlinessButton.isEnabled = false
+        feedbackButton.isEnabled = false
         starButton.isEnabled = false
         moreButton.isEnabled = false
         surface.grid.setAccessibilityHidden(true)
@@ -1985,6 +2009,203 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         copyBtn.font = .systemFont(ofSize: 12, weight: .medium)
         body.place(copyBtn, 24 + halfW + 10, 224, halfW, 30)
+    }
+
+    func showFeedbackModal() {
+        let modalW: CGFloat = 556
+        let modalH: CGFloat = 368
+        let body = presentPopover(width: modalW, height: modalH)
+
+        body.addText("问题反馈与交流", 22, 14, 460, 24, size: 17, weight: .bold, alignment: .left)
+        body.addText(
+            "遇到 Bug、检测误报或有功能建议？建议按以下推荐顺序反馈",
+            22, 39, 480, 16,
+            size: 11.5, secondary: true, alignment: .left
+        )
+
+        // 1. Primary recommended channel: GitHub Issue
+        let ghCard = FeedbackCardView(cornerRadius: 14, tone: .accent)
+        body.place(ghCard, 20, 62, 516, 94)
+
+        ghCard.place(GlassBadgePill(text: "1 · 首选推荐", tint: .controlAccentColor, fontSize: 10), 12, 10, 76, 20)
+        ghCard.addText("前往 GitHub 提交 Issue", 96, 10, 232, 20, size: 13.5, weight: .semibold, alignment: .left)
+        ghCard.addText("yushu-ing/MacOverseas", 340, 12, 164, 16, size: 11, secondary: true, alignment: .right)
+        ghCard.addText(
+            "最便于追踪复现步骤与版本修复；建议先点右侧复制脱敏体检报告一并粘贴。",
+            12, 34, 492, 16,
+            size: 11.5, secondary: true, alignment: .left
+        )
+
+        let issueBtn = LaunchActionButton("前往 GitHub 提交 Issue", symbol: "arrow.up.right.square", primary: true) { [weak self] _ in
+            self?.openExternalURL(LocalSystemInspector.projectNewIssueURL)
+            FloatingPasteHUD.shared.show(
+                message: "已打开 GitHub Issue 页面，感谢反馈与支持",
+                symbol: "exclamationmark.bubble.fill",
+                tint: .controlAccentColor
+            )
+        }
+        issueBtn.font = .systemFont(ofSize: 12, weight: .medium)
+        ghCard.place(issueBtn, 12, 56, 250, 29)
+
+        if let report = state?.sanitizedReport {
+            let copyReportBtn = LaunchActionButton("复制脱敏体检报告", symbol: "doc.on.doc") { [weak self] sender in
+                if self?.copyToPasteboard(report) == true {
+                    sender.title = "已复制脱敏报告"
+                    FloatingPasteHUD.shared.show(
+                        message: "已复制脱敏体检报告（不含 IP 与坐标），提交 Issue 时直接粘贴即可",
+                        symbol: "checkmark.shield.fill",
+                        tint: .systemGreen
+                    )
+                }
+            }
+            copyReportBtn.font = .systemFont(ofSize: 12, weight: .medium)
+            ghCard.place(copyReportBtn, 272, 56, 232, 29)
+        } else {
+            let copyIssueURLBtn = LaunchActionButton("复制 GitHub Issue 链接", symbol: "doc.on.doc") { [weak self] sender in
+                if self?.copyToPasteboard(LocalSystemInspector.projectNewIssueURL) == true {
+                    sender.title = "已复制链接"
+                }
+            }
+            copyIssueURLBtn.font = .systemFont(ofSize: 12, weight: .medium)
+            ghCard.place(copyIssueURLBtn, 272, 56, 232, 29)
+        }
+
+        // 2. Second recommended channel: QQ Channel QR (小宇黑科技 / XiaoyuBoi001)
+        let qqCard = FeedbackCardView(cornerRadius: 14, tone: .neutral)
+        body.place(qqCard, 20, 166, 252, 138)
+
+        let qqQRImage = FeedbackAssetLoader.qrImage(named: "qr-qq-channel", ext: "png")
+        let openQQZoom: () -> Void = { [weak self] in
+            self?.showFeedbackQRZoomModal(
+                title: "QQ 频道 · \(LocalSystemInspector.feedbackQQChannelName)",
+                subtitle: "微信或 QQ 扫一扫加入频道反馈（频道号：\(LocalSystemInspector.feedbackQQChannelID)）",
+                image: qqQRImage,
+                copyLabel: "复制频道号",
+                copyValue: LocalSystemInspector.feedbackQQChannelID
+            )
+        }
+        qqCard.place(FeedbackQRButton(image: qqQRImage, accessibilityLabel: "放大 QQ 频道二维码", action: openQQZoom), 10, 12, 114, 114)
+        qqCard.place(GlassBadgePill(text: "2 · 推荐", tint: .systemBlue, fontSize: 9.5), 134, 12, 56, 18)
+        qqCard.addText("QQ 频道反馈", 134, 35, 108, 18, size: 13, weight: .semibold, alignment: .left)
+        qqCard.addText(LocalSystemInspector.feedbackQQChannelName, 134, 55, 108, 16, size: 11.5, weight: .medium, secondary: true, alignment: .left)
+        qqCard.addText("频道号 \(LocalSystemInspector.feedbackQQChannelID)", 134, 72, 108, 16, size: 10.5, secondary: true, alignment: .left)
+        let copyQQBtn = LaunchActionButton("复制频道号", symbol: "doc.on.doc") { [weak self] sender in
+            if self?.copyToPasteboard(LocalSystemInspector.feedbackQQChannelID) == true {
+                sender.title = "已复制频道号"
+                FloatingPasteHUD.shared.show(
+                    message: "已复制 QQ 频道号：\(LocalSystemInspector.feedbackQQChannelID)",
+                    symbol: "doc.on.clipboard.fill",
+                    tint: .systemBlue
+                )
+            }
+        }
+        copyQQBtn.font = .systemFont(ofSize: 11, weight: .medium)
+        qqCard.place(copyQQBtn, 134, 98, 106, 26)
+
+        // 3. Third channel: WeChat Official Account QR
+        let wechatCard = FeedbackCardView(cornerRadius: 14, tone: .neutral)
+        body.place(wechatCard, 284, 166, 252, 138)
+
+        let wechatQRImage = FeedbackAssetLoader.qrImage(named: "qr-wechat-mp", ext: "jpg")
+        let openWeChatZoom: () -> Void = { [weak self] in
+            self?.showFeedbackQRZoomModal(
+                title: "微信公众号反馈",
+                subtitle: "微信扫一扫关注公众号，直接在后台发消息留言反馈问题",
+                image: wechatQRImage,
+                copyLabel: nil,
+                copyValue: nil
+            )
+        }
+        wechatCard.place(FeedbackQRButton(image: wechatQRImage, accessibilityLabel: "放大微信公众号二维码", action: openWeChatZoom), 10, 12, 114, 114)
+        wechatCard.place(GlassBadgePill(text: "3 · 公众号", tint: .systemGreen, fontSize: 9.5), 134, 12, 66, 18)
+        wechatCard.addText("微信公众号", 134, 35, 108, 18, size: 13, weight: .semibold, alignment: .left)
+        wechatCard.addText("微信扫码关注\n发消息留言反馈", 134, 55, 108, 34, size: 10.5, secondary: true, alignment: .left)
+        let zoomWeChatBtn = LaunchActionButton("放大二维码", symbol: "plus.magnifyingglass") { _ in
+            openWeChatZoom()
+        }
+        zoomWeChatBtn.font = .systemFont(ofSize: 11, weight: .medium)
+        wechatCard.place(zoomWeChatBtn, 134, 98, 106, 26)
+
+        // 4. Fourth fallback channel: X (Twitter) DM
+        let xStrip = FeedbackCardView(cornerRadius: 12, tone: .subtle)
+        body.place(xStrip, 20, 314, 516, 40)
+
+        let xBadgeTint = NSColor(name: nil) { appearance in
+            let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            return dark ? NSColor.white.withAlphaComponent(0.82) : NSColor.black.withAlphaComponent(0.65)
+        }
+        xStrip.place(GlassBadgePill(text: "4 · X 私信", tint: xBadgeTint, fontSize: 10), 12, 10, 68, 20)
+        xStrip.addText("\(LocalSystemInspector.feedbackXHandle) · x.com/xiaoyuboi", 88, 11, 212, 18, size: 11.5, secondary: true, alignment: .left)
+
+        let copyXBtn = LaunchActionButton("复制链接", symbol: "doc.on.doc") { [weak self] sender in
+            if self?.copyToPasteboard(LocalSystemInspector.feedbackXProfileURL) == true {
+                sender.title = "已复制"
+            }
+        }
+        copyXBtn.font = .systemFont(ofSize: 11, weight: .medium)
+        xStrip.place(copyXBtn, 308, 7, 88, 26)
+
+        let openXBtn = LaunchActionButton("打开 X 私信", symbol: "arrow.up.right") { [weak self] _ in
+            self?.openExternalURL(LocalSystemInspector.feedbackXProfileURL)
+            FloatingPasteHUD.shared.show(
+                message: "已打开 X 主页（\(LocalSystemInspector.feedbackXHandle)），可发私信联系作者",
+                symbol: "paperplane.fill",
+                tint: .controlAccentColor
+            )
+        }
+        openXBtn.font = .systemFont(ofSize: 11, weight: .medium)
+        xStrip.place(openXBtn, 402, 7, 102, 26)
+    }
+
+    private func showFeedbackQRZoomModal(
+        title: String,
+        subtitle: String,
+        image: NSImage?,
+        copyLabel: String?,
+        copyValue: String?
+    ) {
+        let modalW: CGFloat = 348
+        let modalH: CGFloat = 356
+        let body = presentPopover(width: modalW, height: modalH)
+
+        body.addText(title, 34, 14, modalW - 68, 24, size: 16.5, weight: .semibold)
+        body.addText(subtitle, 20, 40, modalW - 40, 32, size: 11.5, secondary: true)
+
+        let qrTile = NSView()
+        qrTile.wantsLayer = true
+        qrTile.layer?.backgroundColor = NSColor.white.cgColor
+        qrTile.layer?.cornerRadius = 14
+        qrTile.layer?.cornerCurve = .continuous
+        qrTile.layer?.borderWidth = 0.75
+        qrTile.layer?.borderColor = NSColor.black.withAlphaComponent(0.09).cgColor
+        let qrImgView = NSImageView()
+        qrImgView.image = image
+        qrImgView.imageScaling = .scaleProportionallyUpOrDown
+        qrImgView.frame = NSRect(x: 8, y: 8, width: 204, height: 204)
+        qrTile.addSubview(qrImgView)
+        body.place(qrTile, 64, 78, 220, 220)
+
+        if let copyLabel, let copyValue {
+            let backBtn = LaunchActionButton("返回问题反馈", symbol: "chevron.left") { [weak self] _ in
+                self?.showFeedbackModal()
+            }
+            backBtn.font = .systemFont(ofSize: 12, weight: .medium)
+            body.place(backBtn, 22, 310, 146, 32)
+
+            let copyBtn = LaunchActionButton(copyLabel, symbol: "doc.on.doc", primary: true) { [weak self] sender in
+                if self?.copyToPasteboard(copyValue) == true {
+                    sender.title = "已复制"
+                }
+            }
+            copyBtn.font = .systemFont(ofSize: 12, weight: .medium)
+            body.place(copyBtn, 180, 310, 146, 32)
+        } else {
+            let backBtn = LaunchActionButton("返回问题反馈", symbol: "chevron.left", primary: true) { [weak self] _ in
+                self?.showFeedbackModal()
+            }
+            backBtn.font = .systemFont(ofSize: 12, weight: .medium)
+            body.place(backBtn, 94, 310, 160, 32)
+        }
     }
 
     private func showAbout() {

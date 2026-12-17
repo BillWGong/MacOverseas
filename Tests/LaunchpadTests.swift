@@ -1,5 +1,6 @@
 #if LAUNCHPAD_TEST
 import AppKit
+import CoreImage
 import QuartzCore
 
 @main enum OfficialLaunchpadTests {
@@ -15,6 +16,20 @@ import QuartzCore
         if CommandLine.arguments.count > 1 {
             let vendorDir = URL(fileURLWithPath: CommandLine.arguments[1])
             try BuiltInRegionSpoofRunner.verifyBundledFiles(in: vendorDir)
+        }
+        if CommandLine.arguments.count > 2 {
+            let resDir = URL(fileURLWithPath: CommandLine.arguments[2])
+            FeedbackAssetLoader.testResourceDirectory = resDir
+            let qrDetector = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])!
+            let qqImg = FeedbackAssetLoader.qrImage(named: "qr-qq-channel", ext: "png")
+            let wxImg = FeedbackAssetLoader.qrImage(named: "qr-wechat-mp", ext: "jpg")
+            precondition(qqImg != nil && wxImg != nil, "feedback QR assets must load")
+            let qqCI = CIImage(contentsOf: resDir.appendingPathComponent("qr-qq-channel.png"))!
+            let wxCI = CIImage(contentsOf: resDir.appendingPathComponent("qr-wechat-mp.jpg"))!
+            let qqDecoded = (qrDetector.features(in: qqCI) as? [CIQRCodeFeature])?.compactMap(\.messageString) ?? []
+            let wxDecoded = (qrDetector.features(in: wxCI) as? [CIQRCodeFeature])?.compactMap(\.messageString) ?? []
+            precondition(qqDecoded.contains("https://pd.qq.com/s/eeh58lehor?b=5"), "QQ Channel QR must decode cleanly")
+            precondition(wxDecoded.contains("http://weixin.qq.com/r/mp/nSfK0jHEA2x8rXWx93KP"), "WeChat MP QR must decode cleanly")
         }
         if case .needsPrivacyApproval = RegionSpoofParser.classify(command: .install, exitCode: 0, rawOutput: "kext 需要你先手动批准一次\ncom.local.RegionSpoof 被阻止") {} else {
             fatalError("expected needsPrivacyApproval")
@@ -506,6 +521,50 @@ import QuartzCore
         precondition(findButton("已复制链接", inside: app.overlay!.body) != nil)
         click("关闭")
         precondition(app.overlay == nil && findButton("给作者鼓励", inside: rootView)!.isEnabled)
+
+        // Verify topbar non-overlapping pill geometry and "问题反馈" modal (GitHub Issue -> QQ Channel QR -> WeChat MP QR -> X DM)
+        precondition(LocalSystemInspector.projectNewIssueURL == "https://github.com/yushu-ing/MacOverseas/issues/new")
+        precondition(LocalSystemInspector.feedbackQQChannelID == "XiaoyuBoi001")
+        precondition(LocalSystemInspector.feedbackXProfileURL == "https://x.com/xiaoyuboi")
+        let topPills = [
+            findButton("MacGPS 定位", inside: rootView)!,
+            findButton("纯净度 72 · 较纯净", inside: rootView)!,
+            findButton("问题反馈", inside: rootView)!,
+            findButton("给作者鼓励", inside: rootView)!,
+            findButton("更多", inside: rootView)!,
+        ]
+        precondition(topPills[0].frame.minX >= 84, "topbar must leave clearance for macOS traffic lights")
+        for i in 0..<(topPills.count - 1) {
+            precondition(topPills[i].frame.maxX + 4 <= topPills[i + 1].frame.minX, "topbar pills must not overlap")
+        }
+        precondition(topPills.last!.frame.maxX <= rootView.bounds.width - 10)
+
+        click("问题反馈")
+        precondition(app.overlay != nil)
+        precondition(findButton("前往 GitHub 提交 Issue", inside: app.overlay!.body) != nil)
+        precondition(findButton("复制脱敏体检报告", inside: app.overlay!.body) != nil)
+        precondition(findButton("复制频道号", inside: app.overlay!.body) != nil)
+        precondition(findButton("放大二维码", inside: app.overlay!.body) != nil)
+        precondition(findButton("打开 X 私信", inside: app.overlay!.body) != nil)
+        click("复制脱敏体检报告")
+        let copiedFeedbackReport = board.string(forType: .string) ?? ""
+        precondition(copiedFeedbackReport.contains("Mac外区伴侣") && !copiedFeedbackReport.contains("45.78.76.111"))
+        precondition(findButton("已复制脱敏报告", inside: app.overlay!.body) != nil)
+        click("复制频道号")
+        precondition(board.string(forType: .string) == "XiaoyuBoi001")
+        precondition(findButton("已复制频道号", inside: app.overlay!.body) != nil)
+        click("复制链接")
+        precondition(board.string(forType: .string) == "https://x.com/xiaoyuboi")
+        click("放大 QQ 频道二维码")
+        precondition(findButton("返回问题反馈", inside: app.overlay!.body) != nil)
+        precondition(findButton("复制频道号", inside: app.overlay!.body) != nil)
+        click("返回问题反馈")
+        precondition(findButton("前往 GitHub 提交 Issue", inside: app.overlay!.body) != nil)
+        click("放大二维码")
+        precondition(findButton("返回问题反馈", inside: app.overlay!.body) != nil)
+        click("返回问题反馈")
+        click("关闭")
+        precondition(app.overlay == nil && findButton("问题反馈", inside: rootView)!.isEnabled)
 
         print("PASS: all-in-one SHA-256 verification, RegionSpoof parser, built-in location/CH-A flows, star onboarding/milestone flows, and 8-tile UI tests passed.")
         print("PASS: centered transforms, loading states, immediate result visibility, modal replacement and synchronous hit testing.")
