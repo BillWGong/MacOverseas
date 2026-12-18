@@ -180,6 +180,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var heading: NSTextField!
     private var statusBadge: GlassBadgePill!
     private var batchAIButton: LaunchActionButton!
+    private var qwenBridgeHomeButton: LaunchActionButton!
     private var macGPSButton: LaunchActionButton!
     private var cleanlinessButton: LaunchActionButton!
     private var feedbackButton: LaunchActionButton!
@@ -377,6 +378,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusBadge = GlassBadgePill(text: L("正在体检…", ja: "診断中…"), tint: .secondaryLabelColor, fontSize: 10.5)
         grid.place(statusBadge, 28, 80, 110, 20)
         statusBadge.setLoading(true)
+
+        qwenBridgeHomeButton = grid.place(
+            LaunchActionButton(L("免 SIP 换大模型", ja: "SIP 不要モデル切替"), symbol: "bolt.shield.fill", symbolTint: .controlAccentColor) { [weak self] _ in
+                self?.showQwenBridgeModal()
+            },
+            354, 48, 156, 36
+        )
+        qwenBridgeHomeButton.font = .systemFont(ofSize: 12.5, weight: .semibold)
+        qwenBridgeHomeButton.toolTip = L(
+            "免关 SIP、免 Surge，内置千问定向桥接直连 GPT / Claude / Gemini（仅转发千问 3 域名）",
+            ja: "SIP・Surge 不要で Qwen 枠を GPT / Claude / Gemini へ切替（Qwen 3 ドメイン限定）"
+        )
+        qwenBridgeHomeButton.isEnabled = false
+        qwenBridgeHomeButton.setVisible(false)
 
         batchAIButton = grid.place(
             LaunchActionButton(L("交给 AI 全搞定", ja: "AI におまかせ"), symbol: "sparkles", primary: true) { [weak self] _ in
@@ -599,6 +614,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         checking = true
         batchAIButton.isEnabled = false
         batchAIButton.setVisible(false)
+        qwenBridgeHomeButton.isEnabled = false
+        qwenBridgeHomeButton.setVisible(false)
         cleanlinessButton.isEnabled = false
         cleanlinessButton.setLoading(true)
         cleanlinessButton.updateAppearance(title: L("网络体检中…", ja: "回線診断中…"), symbol: "ellipsis.circle", symbolTint: .secondaryLabelColor)
@@ -699,6 +716,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let hasPending = !nextState.pendingScenarios.isEmpty
         batchAIButton.isEnabled = overlay == nil && hasPending
         batchAIButton.setVisible(hasPending)
+
+        let qb = snapshot.qwenBridge
+        let showQBHome = qb.installed || snapshot.isChinaAITrackBlockingChatGPT
+        heading.frame = NSRect(x: 28, y: 46, width: showQBHome ? 318 : 440, height: 34)
+        qwenBridgeHomeButton.frame = hasPending
+            ? NSRect(x: 354, y: 48, width: 156, height: 36)
+            : NSRect(x: 518, y: 48, width: 154, height: 36)
+        if qb.running {
+            qwenBridgeHomeButton.updateAppearance(
+                title: L("千问桥接 · 运行中", ja: "Qwen 橋 · 稼働中"),
+                symbol: "checkmark.shield.fill",
+                symbolTint: .systemGreen
+            )
+        } else if qb.installed {
+            qwenBridgeHomeButton.updateAppearance(
+                title: L("千问桥接 · 未运行", ja: "Qwen 橋 · 停止中"),
+                symbol: "exclamationmark.shield.fill",
+                symbolTint: .systemOrange
+            )
+        } else {
+            qwenBridgeHomeButton.updateAppearance(
+                title: L("免 SIP 换大模型", ja: "SIP 不要モデル切替"),
+                symbol: "bolt.shield.fill",
+                symbolTint: .controlAccentColor
+            )
+        }
+        qwenBridgeHomeButton.toolTip = L(
+            "免关 SIP、免 Surge，内置千问定向桥接直连 GPT / Claude / Gemini（仅转发千问 3 域名）",
+            ja: "SIP・Surge 不要で Qwen 枠を GPT / Claude / Gemini へ切替（Qwen 3 ドメイン限定）"
+        )
+        qwenBridgeHomeButton.isEnabled = overlay == nil && showQBHome
+        qwenBridgeHomeButton.setVisible(showQBHome)
+
         let title = hasPending ? L("你要解锁什么？", ja: "何を有効にしますか？") : L("全部已就绪", ja: "すべて準備完了")
         if heading.stringValue != title {
             GlassMotion.crossfade(heading)
@@ -725,6 +775,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         languageButton.isEnabled = true
         moreButton.isEnabled = true
         batchAIButton.isEnabled = !checking && state?.pendingScenarios.isEmpty == false
+        let showQBHome = state.map { $0.snapshot.qwenBridge.installed || $0.snapshot.isChinaAITrackBlockingChatGPT } ?? false
+        qwenBridgeHomeButton.isEnabled = !checking && showQBHome
         window.makeFirstResponder(nil)
     }
 
@@ -738,6 +790,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         for tile in tiles.values { tile.isEnabled = false }
         batchAIButton.isEnabled = false
+        qwenBridgeHomeButton.isEnabled = false
         macGPSButton.isEnabled = false
         cleanlinessButton.isEnabled = false
         feedbackButton.isEnabled = false
@@ -887,9 +940,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 : L("（共 \(total) 步）", ja: "（全 \(total) ステップ）")
 
             let showCDNFooter = (scenario == .appleIntelligence && state.shouldShowAppleCDNNotice)
-            let showQwenBridgeFooter = (scenario == .chatgptExtension)
-            let hasFooter = showCDNFooter || showQwenBridgeFooter
-            let body = presentPopover(width: 468, height: hasFooter ? 264 : 228)
+            if scenario == .chatgptExtension {
+                let qb = state.snapshot.qwenBridge
+                let qbPrimary = state.snapshot.isChinaAITrackBlockingChatGPT || qb.installed
+                let qbTitle: String
+                let qbSymbol: String
+                let qbTint: NSColor
+                if qb.running {
+                    qbTitle = L("管理千问桥接", ja: "Qwen 橋を管理")
+                    qbSymbol = "checkmark.shield.fill"
+                    qbTint = .systemGreen
+                } else if qb.installed {
+                    qbTitle = L("重新启用千问桥接", ja: "Qwen 橋を再起動")
+                    qbSymbol = "exclamationmark.shield.fill"
+                    qbTint = .systemOrange
+                } else {
+                    qbTitle = L("免 SIP 换大模型", ja: "SIP 不要モデル切替")
+                    qbSymbol = "bolt.shield.fill"
+                    qbTint = .controlAccentColor
+                }
+
+                let body = presentPopover(width: 520, height: 236)
+                body.place(NSImageView(image: scenario.launchIcon), 18, 16, 54, 54).imageScaling = .scaleProportionallyUpOrDown
+                body.addText(L("\(scenario.tileCaption) · 差 \(todo.count) 步", ja: "\(scenario.tileCaption) · 残り \(todo.count) 件"), 82, 16, 388, 24, size: 17, weight: .semibold, alignment: .left)
+                body.addText(action.summary + " " + progressText, 82, 42, 416, 48, size: 12.5, secondary: true, alignment: .left)
+
+                let qbTile = makeChoiceTile(qbTitle, symbol: qbSymbol, primary: qbPrimary, symbolTint: qbPrimary ? nil : qbTint) { [weak self] _ in
+                    self?.showQwenBridgeModal()
+                }
+                qbTile.toolTip = L(
+                    "免关 SIP、免 Surge，将国行千问无感桥接为 GPT / Claude / Gemini 等任意大模型",
+                    ja: "SIP・Surge 不要で Qwen 枠を GPT / Claude / Gemini へ切替"
+                )
+                let aiTile = makeChoiceTile(L("一键交给 AI 全搞定", ja: "AI におまかせ"), symbol: "sparkles", primary: !qbPrimary) { [weak self] _ in
+                    self?.handoffToAI(scenario)
+                }
+                let ownLabel = (first.isManualCheckable && todo.count == 1)
+                    ? L("我花 30 秒自己点", ja: "30秒で自分で確認")
+                    : L("软件内直接搞定", ja: "アプリ内で直接設定")
+                let ownTile = makeChoiceTile(ownLabel, symbol: "wand.and.stars", primary: false) { [weak self] _ in
+                    self?.openManualStep(scenario)
+                }
+
+                let group = FlippedView(frame: NSRect(x: 0, y: 0, width: 484, height: 116))
+                group.place(qbTile, 0, 0, 154, 116)
+                group.place(aiTile, 165, 0, 154, 116)
+                group.place(ownTile, 330, 0, 154, 116)
+                if #available(macOS 26.0, *) {
+                    let glass = NSGlassEffectContainerView()
+                    glass.spacing = 6
+                    glass.contentView = group
+                    body.place(glass, 18, 102, 484, 116)
+                } else {
+                    body.place(group, 18, 102, 484, 116)
+                }
+                window.makeFirstResponder(qbPrimary ? qbTile : aiTile)
+                return
+            }
+
+            let body = presentPopover(width: 468, height: showCDNFooter ? 264 : 228)
             body.place(NSImageView(image: scenario.launchIcon), 18, 16, 54, 54).imageScaling = .scaleProportionallyUpOrDown
             body.addText(L("\(scenario.tileCaption) · 差 \(todo.count) 步", ja: "\(scenario.tileCaption) · 残り \(todo.count) 件"), 82, 16, 336, 24, size: 17, weight: .semibold, alignment: .left)
             body.addText(action.summary + " " + progressText, 82, 42, 364, 48, size: 12.5, secondary: true, alignment: .left)
@@ -935,25 +1044,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
                 cdnBtn.font = .systemFont(ofSize: 12, weight: .medium)
                 body.place(cdnBtn, 18, 220, 432, 30)
-            } else if showQwenBridgeFooter {
-                let qb = state.snapshot.qwenBridge
-                let footerLabel: String
-                let footerTint: NSColor
-                if qb.running {
-                    footerLabel = L("免关 SIP 千问桥接运行中（\(qb.model)）· 管理或切换模型", ja: "SIP 不要 Qwen ブリッジ稼働中（\(qb.model)）· モデル管理")
-                    footerTint = .systemGreen
-                } else if qb.installed {
-                    footerLabel = L("免关 SIP 千问桥接已安装（未运行）· 点此管理或清理", ja: "SIP 不要 Qwen ブリッジ導入済み（停止中）· 管理・削除")
-                    footerTint = .systemOrange
-                } else {
-                    footerLabel = L("不想关 SIP？内置千问桥接直接换 GPT / Claude / Gemini", ja: "SIP 無効化なし？内蔵 Qwen ブリッジで GPT / Claude / Gemini へ切替")
-                    footerTint = .controlAccentColor
-                }
-                let qbBtn = LaunchActionButton(footerLabel, symbol: "arrow.triangle.2.circlepath.circle.fill", symbolTint: footerTint) { [weak self] _ in
-                    self?.showQwenBridgeModal()
-                }
-                qbBtn.font = .systemFont(ofSize: 12, weight: .medium)
-                body.place(qbBtn, 18, 220, 432, 30)
             }
             window.makeFirstResponder(aiTile)
         }

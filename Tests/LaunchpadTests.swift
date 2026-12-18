@@ -943,14 +943,20 @@ import QuartzCore
         precondition(app.overlay != nil && findButton("复制释放命令", inside: app.overlay!.body) == nil, "generic portConflict modal must not show copy command button")
         click("好的")
 
-        // CH/A 27.3 Qwen-track Mac without bridge: ChatGPT tile offers zero-SIP bridge footer & opens compact 560x356 modal cleanly
+        // CH/A 27.3 Qwen-track Mac without bridge: Home screen shows prominent 1-click button AND ChatGPT modal elevates it to #1 primary choice tile
         app.apply(snapshot: qwenCHLocked, confirmed: ["gpt.step2"])
         rootView.layoutSubtreeIfNeeded()
+        let qbHomeBtn = findButton("免 SIP 换大模型", inside: rootView)
+        precondition(qbHomeBtn != nil && !qbHomeBtn!.isHidden, "CH/A Qwen-track Mac must expose prominent 免 SIP 换大模型 button on home screen")
+        qbHomeBtn!.performClick(nil)
+        precondition(app.overlay != nil && app.overlay!.body.frame.width == 560 && app.overlay!.body.frame.height == 356, "Home button must open 560x356 QwenBridge modal directly")
+        click("关闭")
+
         tiles[1].performClick(nil)
-        precondition(app.overlay != nil, "ChatGPT tile modal should open on CH/A Qwen-track Mac")
-        let qbFooterBtn = findButton("不想关 SIP？内置千问桥接直接换 GPT / Claude / Gemini", inside: app.overlay!.body)
-        precondition(qbFooterBtn != nil, "CH/A Qwen-track ChatGPT modal must expose zero-SIP QwenBridge footer button")
-        qbFooterBtn!.performClick(nil)
+        precondition(app.overlay != nil && app.overlay!.body.frame.width == 520 && app.overlay!.body.frame.height == 236, "ChatGPT tile modal should open in balanced 3-card 520x236 layout")
+        let qbHeroTile = findButton("免 SIP 换大模型", inside: app.overlay!.body)
+        precondition(qbHeroTile != nil && findButton("一键交给 AI 全搞定", inside: app.overlay!.body) != nil && findButton("软件内直接搞定", inside: app.overlay!.body) != nil, "CH/A Qwen-track ChatGPT modal must expose 3 equal first-class choice tiles including 免 SIP 换大模型")
+        qbHeroTile!.performClick(nil)
         precondition(app.overlay != nil && app.overlay!.body.frame.width == 560 && app.overlay!.body.frame.height == 356, "QwenBridge modal should open at 560x356")
         precondition(findButton("启用免 SIP 千问桥接", inside: app.overlay!.body) != nil && findButton("测试连通（免密码）", inside: app.overlay!.body) != nil, "QwenBridge install modal buttons must be present")
 
@@ -1000,6 +1006,8 @@ import QuartzCore
 
         app.apply(snapshot: qwenBridgedSnap, confirmed: ["gpt.step2"])
         rootView.layoutSubtreeIfNeeded()
+        let qbRunningHomeBtn = findButton("千问桥接 · 运行中", inside: rootView)
+        precondition(qbRunningHomeBtn != nil && !qbRunningHomeBtn!.isHidden, "Active QwenBridge must show green 千问桥接 · 运行中 pill on home screen")
         tiles[7].performClick(nil)
         precondition(app.overlay != nil && findButton("一键停用并清理千问桥接", inside: app.overlay!.body) != nil, "Recovery modal must expose 1-click QwenBridge uninstall button when installed")
         click("关闭")

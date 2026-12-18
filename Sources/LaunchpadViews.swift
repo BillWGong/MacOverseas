@@ -574,12 +574,22 @@ final class GlassModalOverlay: NSView {
     required init?(coder: NSCoder) { fatalError() }
 }
 
-func makeChoiceTile(_ title: String, symbol: String, primary: Bool, action: @escaping (NSButton) -> Void) -> NSButton {
-    let button = LaunchActionButton(title, symbol: symbol, primary: primary, action: action)
-    button.font = .systemFont(ofSize: 14, weight: .semibold)
+func makeChoiceTile(
+    _ title: String,
+    symbol: String,
+    primary: Bool,
+    symbolTint: NSColor? = nil,
+    action: @escaping (NSButton) -> Void
+) -> NSButton {
+    let button = LaunchActionButton(title, symbol: symbol, symbolTint: symbolTint, primary: primary, action: action)
+    button.font = .systemFont(ofSize: 13.5, weight: .semibold)
     button.imagePosition = .imageAbove
+    var cfg = NSImage.SymbolConfiguration(pointSize: 28, weight: .medium)
+    if !primary, let symbolTint {
+        cfg = cfg.applying(.init(paletteColors: [symbolTint]))
+    }
     button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-        .withSymbolConfiguration(.init(pointSize: 28, weight: .medium))
+        .withSymbolConfiguration(cfg)
     return button
 }
 
