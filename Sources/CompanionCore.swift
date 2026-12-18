@@ -277,6 +277,9 @@ struct EligibilitySnapshot: Equatable {
     let foundationModels: EligibilityDomainInfo?
     let siriWithAppIntents: EligibilityDomainInfo?
     let personalQA: EligibilityDomainInfo?
+    let bembidion: EligibilityDomainInfo?
+    let aiLabeling: EligibilityDomainInfo?
+    let gmsOptedInRegion: String?
     let countryLocationCodes: [String]
     let countryLocationSetter: String?
     let iCloudCountryCode: String?
@@ -285,12 +288,49 @@ struct EligibilitySnapshot: Equatable {
     let deviceLocaleInput: String?
     let linwoodAvailabilityInput: Int?
 
+    init(
+        greymatter: EligibilityDomainInfo?,
+        americium: EligibilityDomainInfo?,
+        foundationModels: EligibilityDomainInfo?,
+        siriWithAppIntents: EligibilityDomainInfo?,
+        personalQA: EligibilityDomainInfo?,
+        bembidion: EligibilityDomainInfo? = nil,
+        aiLabeling: EligibilityDomainInfo? = nil,
+        gmsOptedInRegion: String? = nil,
+        countryLocationCodes: [String],
+        countryLocationSetter: String?,
+        iCloudCountryCode: String?,
+        appStoreCountryCode: String?,
+        billingCountryCode: String?,
+        deviceLocaleInput: String?,
+        linwoodAvailabilityInput: Int?
+    ) {
+        self.greymatter = greymatter
+        self.americium = americium
+        self.foundationModels = foundationModels
+        self.siriWithAppIntents = siriWithAppIntents
+        self.personalQA = personalQA
+        self.bembidion = bembidion
+        self.aiLabeling = aiLabeling
+        self.gmsOptedInRegion = gmsOptedInRegion
+        self.countryLocationCodes = countryLocationCodes
+        self.countryLocationSetter = countryLocationSetter
+        self.iCloudCountryCode = iCloudCountryCode
+        self.appStoreCountryCode = appStoreCountryCode
+        self.billingCountryCode = billingCountryCode
+        self.deviceLocaleInput = deviceLocaleInput
+        self.linwoodAvailabilityInput = linwoodAvailabilityInput
+    }
+
     static let empty = EligibilitySnapshot(
         greymatter: nil,
         americium: nil,
         foundationModels: nil,
         siriWithAppIntents: nil,
         personalQA: nil,
+        bembidion: nil,
+        aiLabeling: nil,
+        gmsOptedInRegion: nil,
         countryLocationCodes: [],
         countryLocationSetter: nil,
         iCloudCountryCode: nil,
@@ -301,7 +341,54 @@ struct EligibilitySnapshot: Equatable {
     )
 
     var hasAnyData: Bool {
-        greymatter != nil || americium != nil || iCloudCountryCode != nil || appStoreCountryCode != nil || !countryLocationCodes.isEmpty
+        greymatter != nil
+            || americium != nil
+            || bembidion != nil
+            || aiLabeling != nil
+            || gmsOptedInRegion != nil
+            || iCloudCountryCode != nil
+            || appStoreCountryCode != nil
+            || !countryLocationCodes.isEmpty
+    }
+
+    /// True when `eligibilityd` evaluates Apple's `ChinaPolicy` as active:
+    /// `BEMBIDION == 4`, `AI_LABELING == 4`, or `FOUNDATION_MODELS == 2` (`Not(ChinaPolicy)`) with a China input blocker.
+    var isChinaPolicyActiveByEligibility: Bool {
+        if bembidion?.isEligible == true { return true }
+        if aiLabeling?.isEligible == true { return true }
+        if let fm = foundationModels, fm.answer == 2,
+           (fm.status["OS_ELIGIBILITY_INPUT_DEVICE_REGION_CODE"] == 2
+                || fm.status["OS_ELIGIBILITY_INPUT_COUNTRY_BILLING"] == 2
+                || fm.status["OS_ELIGIBILITY_INPUT_COUNTRY_LOCATION"] == 2) {
+            return true
+        }
+        return false
+    }
+
+    /// True when `com.apple.gms.availability.pendingOrOptedInRegion` caches Mainland China (Qwen track) instead of `RoW`.
+    var isGmsOptedInChinaRegion: Bool {
+        guard let raw = gmsOptedInRegion?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return false
+        }
+        let norm = raw.uppercased()
+        return norm == "CN"
+            || norm == "CH"
+            || norm == "CHINA"
+            || norm == "CN_MAINLAND"
+            || norm == "MAINLAND_CHINA"
+            || norm == "MAINLANDCHINA"
+            || norm.hasPrefix("CN_")
+            || norm.hasPrefix("CN-")
+    }
+
+    /// True when either `eligibilityd` or local `gms.availability` places Apple Intelligence on the Mainland China (Qwen) track.
+    var isChinaAITrackActive: Bool {
+        isChinaPolicyActiveByEligibility || isGmsOptedInChinaRegion
+    }
+
+    /// True when `eligibilityd` has already flipped off `ChinaPolicy`, but local `gms.availability` still caches China (waiting on daemon refresh / reboot).
+    var hasStaleChinaGmsCacheAfterEligibilityCleared: Bool {
+        !isChinaPolicyActiveByEligibility && isGmsOptedInChinaRegion
     }
 
     var effectiveLinwoodAvailability: Int? {
@@ -343,8 +430,13 @@ struct EligibilitySnapshot: Equatable {
     }
 
     var isDeviceRegionBlockedByEligibility: Bool {
-        let domains = [greymatter, americium, foundationModels, siriWithAppIntents, personalQA].compactMap { $0 }
-        return domains.contains { $0.status["OS_ELIGIBILITY_INPUT_DEVICE_REGION_CODE"] == 2 }
+        // On macOS 27.3+, GREYMATTER removed DEVICE_REGION_CODE; check global domains (2 = blocked)
+        // and BEMBIDION (ChinaPolicy domain, where 3 = CH matched).
+        let globalDomains = [greymatter, americium, foundationModels, siriWithAppIntents, personalQA].compactMap { $0 }
+        if globalDomains.contains(where: { $0.status["OS_ELIGIBILITY_INPUT_DEVICE_REGION_CODE"] == 2 }) {
+            return true
+        }
+        return bembidion?.status["OS_ELIGIBILITY_INPUT_DEVICE_REGION_CODE"] == 3
     }
 
     var isExternalBootDriveBlocked: Bool {
@@ -1245,6 +1337,38 @@ struct SystemEnvironmentSnapshot: Equatable {
         supportsChineseAppleIntelligenceOS
     }
 
+    /// macOS 27.3+ shipped Mainland China Apple Intelligence with Qwen (Snowflake) as the China-track partner.
+    var supportsChinaAITrackOS: Bool {
+        osMajorVersion > 27 || (osMajorVersion == 27 && osMinorVersion >= 3)
+    }
+
+    /// Matches the account+location branch of Apple's `ChinaPolicy` (`COUNTRY_BILLING == CN && COUNTRY_LOCATION == CN`).
+    var isChinaBillingAndLocationTrack: Bool {
+        eligibility.effectiveAppStoreRegion == "CN"
+            && (countrydCombined.contains("CN") || eligibility.countryLocationCodes.contains("CN"))
+    }
+
+    /// True when hardware (`CH/A`), account+location (`CN`+`CN`), or live `eligibilityd`/`gms` state locks Apple Intelligence
+    /// onto the Mainland China (Qwen) track instead of global (`RoW` / ChatGPT).
+    var isChinaAITrackBlockingChatGPT: Bool {
+        eligibility.isChinaAITrackActive
+            || regionClass.isChinaMainland
+            || isChinaBillingAndLocationTrack
+    }
+
+    var aiRegionTrackReportCode: String {
+        if isChinaAITrackBlockingChatGPT {
+            return eligibility.hasStaleChinaGmsCacheAfterEligibilityCleared ? "CN_STALE_GMS(Qwen)" : "CN(Qwen)"
+        }
+        if let gms = eligibility.gmsOptedInRegion, !gms.isEmpty {
+            return gms
+        }
+        if let bm = eligibility.bembidion, !bm.isEligible {
+            return "RoW"
+        }
+        return "unknown"
+    }
+
     init(
         hardwareModel: String,
         architecture: String,
@@ -1783,7 +1907,7 @@ enum CompanionParsers {
     }
 
     /// Parses /private/var/db/eligibilityd/eligibility.plist and eligibility_inputs.plist purely via PropertyListSerialization (zero sudo, zero private ObjC classes).
-    static func parseEligibility(eligibilityData: Data?, inputsData: Data?) -> EligibilitySnapshot {
+    static func parseEligibility(eligibilityData: Data?, inputsData: Data?, gmsOptedInRegion: String? = nil) -> EligibilitySnapshot {
         var domains: [String: EligibilityDomainInfo] = [:]
         if let eligibilityData,
            let obj = try? PropertyListSerialization.propertyList(from: eligibilityData, options: [], format: nil),
@@ -1869,12 +1993,16 @@ enum CompanionParsers {
             }
         }
 
+        let cleanedGmsRegion = gmsOptedInRegion?.trimmingCharacters(in: .whitespacesAndNewlines)
         return EligibilitySnapshot(
             greymatter: domains["OS_ELIGIBILITY_DOMAIN_GREYMATTER"],
             americium: domains["OS_ELIGIBILITY_DOMAIN_AMERICIUM"],
             foundationModels: domains["OS_ELIGIBILITY_DOMAIN_FOUNDATION_MODELS"],
             siriWithAppIntents: domains["OS_ELIGIBILITY_DOMAIN_SIRI_WITH_APP_INTENTS"],
             personalQA: domains["OS_ELIGIBILITY_DOMAIN_PERSONAL_QA"],
+            bembidion: domains["OS_ELIGIBILITY_DOMAIN_BEMBIDION"],
+            aiLabeling: domains["OS_ELIGIBILITY_DOMAIN_AI_LABELING"],
+            gmsOptedInRegion: (cleanedGmsRegion?.isEmpty == false) ? cleanedGmsRegion : nil,
             countryLocationCodes: locationCodes,
             countryLocationSetter: locationSetter,
             iCloudCountryCode: iCloudCC,
@@ -1888,6 +2016,11 @@ enum CompanionParsers {
     static func classifyEligibilitySummary(_ el: EligibilitySnapshot) -> String {
         guard el.hasAnyData else { return L("未能读取 eligibilityd（旧版 macOS 或尚未生成）", ja: "eligibilityd を読み取れません（旧 macOS または未生成）") }
         var parts: [String] = []
+        if el.isChinaAITrackActive {
+            parts.append(L("AI 区域轨: 中国大陆（千问）", ja: "AI リージョン枠: 中国本土（Qwen）"))
+        } else if let gms = el.gmsOptedInRegion, !gms.isEmpty {
+            parts.append(L("AI 区域轨: \(gms)（海外）", ja: "AI リージョン枠: \(gms)（海外）"))
+        }
         if let gm = el.greymatter {
             let blockers = gm.failingInputs.map(humanizeEligibilityInput)
             if gm.isEligible {
@@ -2001,7 +2134,13 @@ enum LocalSystemInspector {
             ?? (try? Data(contentsOf: URL(fileURLWithPath: "/private/var/db/os_eligibility/eligibility.plist")))
         let inputsData = (try? Data(contentsOf: URL(fileURLWithPath: "/private/var/db/eligibilityd/eligibility_inputs.plist")))
             ?? (try? Data(contentsOf: URL(fileURLWithPath: "/private/var/db/os_eligibility/eligibility_inputs.plist")))
-        let eligibility = CompanionParsers.parseEligibility(eligibilityData: eligData, inputsData: inputsData)
+        let gmsOptedInRegion = UserDefaults(suiteName: "com.apple.gms.availability")?
+            .string(forKey: "com.apple.gms.availability.pendingOrOptedInRegion")
+        let eligibility = CompanionParsers.parseEligibility(
+            eligibilityData: eligData,
+            inputsData: inputsData,
+            gmsOptedInRegion: gmsOptedInRegion
+        )
         let eligibilityLockedFiles = inspectEligibilityLockedFiles()
         let cdnSpeedup = readAppleCDNSpeedupState()
 
@@ -2530,7 +2669,8 @@ enum ScenarioEvaluator {
         let regionOK = s.regionClass.isHardwareRegionReady && !s.eligibility.isDeviceRegionBlockedByEligibility
         let eligLocksClear = s.eligibilityLockedFiles.isEmpty
         let externalBootBlocked = s.eligibility.isExternalBootDriveBlocked
-        let gmReadyOrAbsent = s.eligibility.greymatter?.isEligible ?? true
+        let chinaTrackActive = s.eligibility.isChinaAITrackActive
+        let gmReadyOrAbsent = (s.eligibility.greymatter?.isEligible ?? true) && !chinaTrackActive
         let step1OK = hardwareOK && osOK && regionOK && eligLocksClear && !externalBootBlocked && !s.amfiBypassDetected
 
         // Step 2: Outer App Store/Billing account + language
@@ -2561,7 +2701,7 @@ enum ScenarioEvaluator {
         let countrydOK: Bool?
         if s.countrydPresent {
             if s.countrydCombined.isEmpty {
-                countrydOK = (s.eligibility.greymatter?.isEligible == true || (s.isLikelyNonChinaLocalEnvironment && !s.regionClass.isChinaMainland)) ? true : nil
+                countrydOK = ((s.eligibility.greymatter?.isEligible == true && !chinaTrackActive) || (s.isLikelyNonChinaLocalEnvironment && !s.regionClass.isChinaMainland)) ? true : nil
             } else {
                 countrydOK = countrydCacheOverseas && (s.countrydLocked || !s.eligibility.isGreymatterCountryLocationBlocking)
             }
@@ -2575,8 +2715,9 @@ enum ScenarioEvaluator {
         let mitmClean = !s.probes.appleMITMDetected
         let step4OK = !probesLoading && tunOK && pccOK && mitmClean
 
-        // Enforce final GREYMATTER == 4 check when eligibility.plist is present and all other steps look clear.
-        let step1EffectiveOK = step1OK && (gmReadyOrAbsent || !(step2OK && countrydOK == true && step4OK))
+        // Enforce final global-track & GREYMATTER == 4 check (on macOS 27.3+, China Qwen track can report GREYMATTER == 4).
+        let chinaTrackBlockedAfterHardware = !s.regionClass.isChinaMainland && billingOK && chinaTrackActive
+        let step1EffectiveOK = step1OK && !chinaTrackBlockedAfterHardware && (gmReadyOrAbsent || !(step2OK && countrydOK == true && step4OK))
 
         // Step 1 checks
         var step1Checks: [ScenarioCheckItem] = [
@@ -2621,6 +2762,14 @@ enum ScenarioEvaluator {
                 hint: hasSystemLock
                     ? L("检测到系统级 schg 锁，需在关闭 SIP 或恢复模式下用 chflags noschg 解除后，eligibilityd 才能重新写入资格。", ja: "システム保護ロック（schg）が検出されました。SIP 無効状態またはリカバリモードで chflags noschg を実行して解除する必要があります。")
                     : L("旧版改 eligibility.plist 教程遗留的 uchg 锁会阻止 eligibilityd 写入更新，点击「一键解锁旧锁并刷新资格」即可解除。", ja: "旧手順で eligibility.plist に残った uchg ロックが eligibilityd の更新を妨げています。「ロック解除して資格を更新」で解除できます。")
+            ))
+        }
+        if chinaTrackActive {
+            step1Checks.append(ScenarioCheckItem(
+                title: L("AI 区域轨道（27.3+）", ja: "AI リージョン枠（27.3+）"),
+                value: L("中国大陆轨（默认千问 / Qwen）", ja: "中国本土枠（既定 Qwen）"),
+                status: .fail,
+                hint: L("脱离国行区码与国区账单后，刷新 AI 资格并重启 1 次 Mac，系统会自动重置为海外完整版与 ChatGPT。", ja: "中国本土コードと中国請求設定を解除し、AI 資格を更新して Mac を 1 回再起動すると海外版・ChatGPT へ切り替わります。")
             ))
         }
         if s.regionClass.isChinaMainland {
@@ -2764,6 +2913,11 @@ enum ScenarioEvaluator {
                     : L("旧方案给 eligibility.plist 加了 uchg 只读锁，导致资格无法刷新；点击一键解锁旧锁并刷新即可", ja: "旧方式の uchg ロックが eligibility.plist に残っているため更新できません。ワンクリックでロック解除＆更新してください")
             }
             if !regionOK { return L("国行 CH/A 设备被系统资格门拦截，需通过内置组件伪装区码", ja: "中国本土版 CH/A はシステム制限の対象のため、内蔵コンポーネントで地域コードを偽装する必要があります") }
+            if chinaTrackBlockedAfterHardware {
+                return s.eligibility.hasStaleChinaGmsCacheAfterEligibilityCleared
+                    ? L("资格已脱离中国轨，但扩展缓存仍停留在千问；刷新服务并重启 1 次 Mac 即可切回海外完整版与 ChatGPT", ja: "資格は海外枠へ移行済みですがキャッシュが Qwen のままです。サービス更新後に Mac を 1 回再起動すると海外版・ChatGPT へ切り替わります")
+                    : L("当前滞留在国行千问轨（ChinaPolicy），刷新 AI 资格并重启 1 次 Mac 即可切回海外完整版与 ChatGPT", ja: "現在中国本土枠（Qwen）に留まっています。AI 資格を更新し Mac を 1 回再起動すると海外版・ChatGPT へ切り替わります")
+            }
             if !gmReadyOrAbsent, let gm = s.eligibility.greymatter {
                 return L("eligibilityd 资格尚未就绪（GREYMATTER answer=\(gm.answer)），请刷新 AI 资格或重启 Mac", ja: "eligibilityd の資格が未完了です（GREYMATTER answer=\(gm.answer)）。資格を更新するか Mac を再起動してください")
             }
@@ -2931,10 +3085,35 @@ enum ScenarioEvaluator {
 
     // 2. Siri ChatGPT Extension
     private static func evaluateChatGPTExtension(_ s: SystemEnvironmentSnapshot, probesLoading: Bool) -> ScenarioEvaluation {
+        let chinaTrackBlocked = s.isChinaAITrackBlockingChatGPT
         let gptOK = s.probes.chatgpt.isOK
         let siriOK = s.probes.siri.isOK
         let tunOK = s.probes.isDaemonTrafficRouted
         let step1OK = !probesLoading && gptOK && tunOK && siriOK
+
+        var checks0: [ScenarioCheckItem] = []
+        if chinaTrackBlocked {
+            let trackValue: String = {
+                if s.regionClass.isChinaMainland {
+                    return L("国行 \(s.regionClass.shortBadge)（27.3 扩展栏锁死千问）", ja: "中国本土版 \(s.regionClass.shortBadge)（27.3 は Qwen 固定）")
+                }
+                if s.eligibility.effectiveAppStoreRegion == "CN" {
+                    return L("国区账单 CN（命中中国千问轨）", ja: "中国請求アカウント CN（Qwen 枠）")
+                }
+                if s.eligibility.hasStaleChinaGmsCacheAfterEligibilityCleared {
+                    return L("资格已脱离，扩展缓存仍为千问（需刷新并重启）", ja: "資格解除済み・Qwen キャッシュ残留（更新＋再起動）")
+                }
+                return L("中国大陆轨（千问 / Qwen）", ja: "中国本土枠（Qwen）")
+            }()
+            checks0.append(ScenarioCheckItem(
+                title: L("AI 区域轨道（千问 → ChatGPT）", ja: "AI リージョン枠（Qwen → ChatGPT）"),
+                value: trackValue,
+                status: .fail,
+                hint: s.regionClass.isChinaMainland
+                    ? L("仅换美区账号或挂代理无法切掉国行千问；需先装内置 RegionSpoof 改区码为 LL/A，再配外区账单并重启 1 次 Mac。", ja: "中国本土版はアカウント変更やプロキシのみでは Qwen のままです。内蔵 RegionSpoof で LL/A 化し、海外アカウント設定後に再起動してください。")
+                    : L("脱离中国账单/定位并刷新资格后重启 1 次 Mac，27.3 会自动重置扩展把千问切换为 ChatGPT。", ja: "中国の請求地域・位置を解除して資格を更新し Mac を 1 回再起動すると、27.3 が自動で Qwen から ChatGPT へ切り替えます。")
+            ))
+        }
 
         let checks1: [ScenarioCheckItem] = [
             ScenarioCheckItem(
@@ -2951,6 +3130,26 @@ enum ScenarioEvaluator {
             ),
         ]
 
+        let step0Blocker: String? = {
+            guard chinaTrackBlocked else { return nil }
+            if !s.eligibilityLockedFiles.isEmpty {
+                return L("旧方案资格文件被只读锁定，无法脱离千问轨；先一键解锁并刷新资格", ja: "旧方式の資格ファイルロックにより Qwen 枠から抜けられません。先にロック解除＆更新してください")
+            }
+            if s.regionClass.isChinaMainland {
+                return L("国行 CH/A 命中中国千问轨，先安装内置 RegionSpoof 伪装区码并重启切回海外轨", ja: "中国本土版 CH/A は Qwen 枠に固定されます。内蔵 RegionSpoof で地域コードを偽装して海外枠へ切り替えてください")
+            }
+            if s.eligibility.effectiveAppStoreRegion == "CN" {
+                return L("当前「媒体与购买项目」为国区 CN，会命中千问轨；先切外区 Apple ID（免关 SIP）", ja: "「メディアと購入」が中国（CN）のため Qwen 枠になります。海外 Apple Account へ切り替えてください（SIP 不要）")
+            }
+            if s.hasRegionSpoofKext && s.eligibility.isChinaPolicyActiveByEligibility {
+                return L("升级 27.3 后资格仍滞留在千问轨，刷新 AI 资格并重启 1 次 Mac 即可自动切回 ChatGPT", ja: "macOS 27.3 更新後に資格が Qwen 枠のまま残っています。AI 資格を更新して Mac を 1 回再起動すると ChatGPT へ戻ります")
+            }
+            if s.countrydCombined.contains("CN") {
+                return L("定位国家码仍为 CN，锁定海外定位并重启 1 次 Mac 即可脱离千问轨", ja: "位置国コードが CN のままです。海外位置をロックして Mac を 1 回再起動してください")
+            }
+            return L("系统扩展缓存仍停留在千问（CN），刷新服务并重启 1 次 Mac 即可重置为 ChatGPT", ja: "拡張キャッシュが Qwen（CN）のままです。サービスを更新し Mac を 1 回再起動すると ChatGPT へ切り替わります")
+        }()
+
         let step1Blocker: String? = {
             if probesLoading { return L("正在探测 OpenAI 出口地区与 Siri 连通性…", ja: "OpenAI の出口地域と Siri 接続を診断中…") }
             if !tunOK { return L("当前仅开系统代理，SiriPreferenceExtension 进程无法被接管", ja: "システムプロキシのみのため SiriPreferenceExtension を制御できません") }
@@ -2959,10 +3158,38 @@ enum ScenarioEvaluator {
             return nil
         }()
 
-        let steps: [ScenarioStep] = [
+        var steps: [ScenarioStep] = []
+        if chinaTrackBlocked {
+            steps.append(
+                ScenarioStep(
+                    id: "gpt.step0",
+                    number: 1,
+                    title: L("脱离中国千问轨，切回海外 ChatGPT 轨道", ja: "中国 Qwen 枠を解除し海外 ChatGPT 枠へ切替"),
+                    doneSummary: L("已处于海外轨道（RoW）", ja: "海外枠（RoW）確認済み"),
+                    blockerReason: step0Blocker,
+                    instructions: s.regionClass.isChinaMainland
+                        ? [
+                            L("国行 CH/A 升级 27.3 后默认锁死「千问（Qwen）」，需先通过内置 RegionSpoof 将区码伪装为 LL/A", ja: "中国本土版 CH/A は macOS 27.3 で既定が Qwen に固定されるため、内蔵 RegionSpoof で LL/A へ偽装する必要があります"),
+                            L("配齐外区「媒体与购买项目」与海外定位后刷新资格并重启 1 次 Mac，扩展栏会自动从千问变为 ChatGPT", ja: "海外アカウントと海外位置を設定し資格を更新して Mac を 1 回再起動すると、設定の拡張が Qwen から ChatGPT へ切り替わります")
+                        ]
+                        : [
+                            L("确认「媒体与购买项目」为外区 Apple ID 且定位锁定海外（外版机全程免关 SIP）", ja: "「メディアと購入」を海外 Apple Account にし海外位置をロックします（海外モデルは SIP 不要）"),
+                            L("刷新 AI 资格/服务并重启 1 次 Mac，系统会自动重置扩展把千问切换为 ChatGPT", ja: "AI 資格／サービスを更新して Mac を 1 回再起動すると、自動で Qwen から ChatGPT へリセットされます")
+                        ],
+                    statusChecks: checks0,
+                    completed: false,
+                    primaryAction: .openSystemSettings(label: L("打开 Apple 智能与 Siri 设置", ja: "Apple Intelligence と Siri 設定を開く"), urlString: "x-apple.systempreferences:com.apple.Siri-Settings.extension"),
+                    secondaryActions: [.refreshPCCDaemons, .recheckNow(label: L("重新检测", ja: "再診断"))],
+                    relatedProxySection: false
+                )
+            )
+        }
+        let netStepNumber = chinaTrackBlocked ? 2 : 1
+        let toggleStepNumber = chinaTrackBlocked ? 3 : 2
+        steps.append(contentsOf: [
             ScenarioStep(
                 id: "gpt.step1",
-                number: 1,
+                number: netStepNumber,
                 title: L("打开代理「TUN 模式」并切换到美 / 日 / 新节点（避开香港）", ja: "プロキシの「TUN モード」をオンにして米国・日本・シンガポールノードへ切替"),
                 doneSummary: "OpenAI \(s.probes.chatgpt.shortText) · \(s.probes.proxyMode.shortLabel)",
                 blockerReason: step1Blocker,
@@ -2983,7 +3210,7 @@ enum ScenarioEvaluator {
             ),
             ScenarioStep(
                 id: "gpt.step2",
-                number: 2,
+                number: toggleStepNumber,
                 title: L("在系统设置中开启（或重开一次）「使用 ChatGPT」", ja: "システム設定で「ChatGPT を使用」をオン（または再オン）にする"),
                 doneSummary: L("已手动确认开启", ja: "手動確認済み"),
                 blockerReason: L("打开系统设置启用 ChatGPT 扩展；若曾报 unavailable，临时全局关开一次开关即可", ja: "システム設定で ChatGPT 拡張を有効にしてください（unavailable と出た場合は一時的に Global でオフ→オン）"),
@@ -2997,15 +3224,18 @@ enum ScenarioEvaluator {
                 secondaryActions: [.refreshPCCDaemons],
                 relatedProxySection: false
             ),
-        ]
+        ])
 
         return ScenarioEvaluation(
             scenario: .chatgptExtension,
             readiness: readinessFromSteps(steps),
-            summary: L("ChatGPT 扩展由 OpenAI 独立判区，只要 OpenAI 域名与 SiriPreferenceExtension 同时走 TUN 下的支持节点即可。", ja: "ChatGPT 拡張は OpenAI 側で独自に地域判定されます。OpenAI ドメインと SiriPreferenceExtension の両方を TUN 経由の対応ノードに通せば利用できます。"),
-            checks: checks1,
+            summary: chinaTrackBlocked
+                ? L("当前命中中国大陆轨（27.3 扩展栏默认显示千问），先按第 1 步脱离中国轨并重启 1 次 Mac，系统会自动重置为 ChatGPT。", ja: "現在中国本土枠（27.3 は既定で Qwen 表示）です。ステップ 1 で中国枠を解除し Mac を 1 回再起動すると自動で ChatGPT へ切り替わります。")
+                : L("ChatGPT 扩展由 OpenAI 独立判区，只要 OpenAI 域名与 SiriPreferenceExtension 同时走 TUN 下的支持节点即可。", ja: "ChatGPT 拡張は OpenAI 側で独自に地域判定されます。OpenAI ドメインと SiriPreferenceExtension の両方を TUN 経由の対応ノードに通せば利用できます。"),
+            checks: checks0 + checks1,
             steps: steps,
             pitfalls: [
+                L("macOS 27.3 中千问与 ChatGPT 属互斥区域轨；刚切离中国轨后需重启 1 次 Mac，系统才会自动把扩展从千问重置为 ChatGPT。", ja: "macOS 27.3 では Qwen と ChatGPT は排他的な地域枠です。中国枠を解除したら Mac を 1 回再起動すると自動で ChatGPT へ切り替わります。"),
                 L("即使图乐园与照片 AI 正常，只要 SiriPreferenceExtension 漏分流或走香港节点，就会报 ChatGPT unavailable。", ja: "Image Playground や写真 AI が動作しても、SiriPreferenceExtension の振り分け漏れや香港ノード経由があると ChatGPT unavailable になります。"),
                 L("写作工具在完全空白内容上直接调用 ChatGPT 是系统已知 Bug，先输入几个字再调用即可。", ja: "作文ツールで空欄のまま ChatGPT を呼び出すと失敗するのは macOS の既知の不具合です。数文字入力してから呼び出してください。"),
             ]
@@ -3575,6 +3805,8 @@ enum CompanionPromptGenerator {
         }()
         let cdnSummary = "\(p.appleCDN.status.reportCode) | ActiveUAFDownloads=\(s.appleCDNSpeedup.activeUAFDownloadCount) | TempSpeedup=\(s.appleCDNSpeedup.hostsSpeedupActive)"
         let betaTag = s.isBetaOS ? " | Beta=yes" : ""
+        let bembidionVal = s.eligibility.bembidion.map { String($0.answer) } ?? "none"
+        let gmsRegionVal = s.eligibility.gmsOptedInRegion ?? "none"
         let header = L(
             "Mac外区伴侣（MacOverseas \(appVersion)）脱敏体检报告（不含个人坐标、IP、密码或订阅链接）",
             ja: "MacOverseas（Mac外区伴侣 \(appVersion)）匿名化診断レポート（座標・実IP・パスワード・購読URLは含まれません）"
@@ -3587,7 +3819,7 @@ enum CompanionPromptGenerator {
         - MacGPS: \(s.macGPS?.displayLabel ?? "not_detected") | DeepLink=\(s.macGPS?.supportsDeepLink == true ? "yes" : "no")
         - Language & Locale: PrimaryLanguage=\(s.primaryLanguage) | AppleLocale=\(s.localeIdentifier) (region=\(s.systemRegionCode))
         - Account Regions (eligibility_inputs): AppStore=\(storeCC) | iCloud=\(iCloudCC) | LocationSetter=\(setter) | linwoodAvailability=\(linwoodVal)
-        - Eligibility: \(eligLine)
+        - Eligibility: \(eligLine) | AITrack=\(s.aiRegionTrackReportCode) (BEMBIDION=\(bembidionVal), GMSRegion=\(gmsRegionVal))
         - EligibilityLocks: \(s.eligibilityLockedFiles.isEmpty ? "none" : s.eligibilityLockedFiles.map(\.shortDisplay).joined(separator: ", "))
         - Proxy: \(p.proxyMode.label) | Client=\(s.detectedProxyAppName ?? "unknown") | Fake-IP=\(p.fakeIPDetected ? "yes" : "no") | IPv6Leak=\(p.ipv6BypassRisk) | MITM=\(mitmText)
         - Proxy Cleanliness: \(cleanSummary)

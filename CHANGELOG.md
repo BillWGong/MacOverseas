@@ -5,18 +5,29 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 ## [Unreleased] - 2026-12-18
 
 ### 更新内容
+- **新增 macOS 27.3「千问（Qwen）轨 → ChatGPT 轨」自动识别、一键切轨引导与用户态守护进程刷新（中/日双语）**：
+  - 零 `sudo` 体检新增解析 `OS_ELIGIBILITY_DOMAIN_BEMBIDION`、`OS_ELIGIBILITY_DOMAIN_AI_LABELING`、`OS_ELIGIBILITY_DOMAIN_FOUNDATION_MODELS` 与 `com.apple.gms.availability.pendingOrOptedInRegion`（`RoW` vs `CN`），并兼容 macOS 27.3 `GREYMATTER` 移除区码字段后的硬件区码阻断判定。
+  - 在「Apple 智能」与「ChatGPT 扩展」两块瓷砖精准补齐中国千问轨识别（仅命中时展示 `gpt.step0`，海外 `RoW` 保持零额外界面膨胀）：按机型与状态自动分流至恢复模式引导 / 内置 `RegionSpoof` 安装 / 旧锁解锁 / 外区账户设置 / 海外定位 / 刷新 AI 资格与服务，杜绝 27.3 挂代理误报“假绿灯”或滞留千问轨。
+  - 脱敏体检报告同步输出 `AITrack`（`RoW` / `CN(Qwen)` / `CN_STALE_GMS(Qwen)`）与 `BEMBIDION` / `GMSRegion` 便于排查。
+  - 用户态 PCC 刷新与 `RegionSpoof` 执行成功后自动无感重启 `gui/<uid>/com.apple.generativeexperiencesd`（零 `sudo`、未修改高危 root 提权/kext 链路），触发 macOS 27.3 内置 `ExternalProviderService` 区域变更重置，并在从千问轨切离时提示重启 1 次 Mac 完成切换。
 - **将「复杂排障 AI 陪跑提示词优先 + 诚实界定更新能力」融入 Loop 1 / Loop 2 回复规范**：在 `AGENTS.md`、`Tools/loop/README.md` 及 T3 Code 定时任务（Loop 1 / Loop 2）中新增约定——遇到需多步终端/权限/恢复模式操作的反馈时，回复草稿优先附一条带安全护栏的「可直接复制给任意 AI 一步步陪跑解决的提示词」，并如实区分「等新版更新可自动解决」与「受 macOS 系统保护仍需 AI/手动解一次」。
 - **中/日文项目主页顶部新增 macOS 27.3 测试与即将发版提示**：在 `README.md` 与 `README.ja.md` 顶部醒目位置添加 GitHub `[!NOTE]` 公告横幅，说明作者正在测试 macOS 27.3 相关功能并即将发布新版本。
 
 ### 修改内容
+- `Sources/CompanionCore.swift`：扩展 `EligibilitySnapshot` 解析 27.3 `BEMBIDION` / `AI_LABELING` / `gmsOptedInRegion` 并新增 `isChinaAITrackActive`、`hasStaleChinaGmsCacheAfterEligibilityCleared`、`isChinaAITrackBlockingChatGPT` 与脱敏报告轨道字段；升级 `evaluateAppleIntelligence` 与 `evaluateChatGPTExtension`（命中中国轨时前置 `gpt.step0`）。
+- `Sources/LaunchpadLogic.swift`：新增 `gpt.step0` 6 分支智能路由（国行未放行/已放行、外版国区账单/CN 定位、旧锁、27.3 升级残留千问缓存）并优化 `ai.step1` 中国轨残留引导。
+- `Sources/main.swift`：抽出零 `sudo` `kickstartUserServices`，在 `refreshPCCDaemons` 与 `RegionSpoof` 成功后同步刷新 `gui/<uid>/com.apple.generativeexperiencesd`，从千问轨切离后追加重启提示。
+- `Tests/main.swift`、`Tests/LaunchpadTests.swift`：新增第 21 项 `CompanionCore` 单测与 6 组中/日双语 Launchpad 27.3 千问 → ChatGPT 路由回归测试。
 - `AGENTS.md`、`Tools/loop/README.md`、`CHANGELOG.md` 及 Loop 1 / Loop 2 定时任务配置。
 - `README.md`、`README.ja.md`：顶部新增双语 `> [!NOTE]` 测试与发版预告横幅（待新版本发布后可直接移除）。
 
 ### 原因与踩坑
+- 在真实 macOS 27.3（`26C62`）实机与固件配置核验发现：27.3 中 `OS_ELIGIBILITY_DOMAIN_GREYMATTER` 已移除 `DEVICE_REGION_CODE` / `COUNTRY_BILLING` / `COUNTRY_LOCATION` 三个字段，单靠 `GREYMATTER == 4` 无法区分海外 `RoW`（ChatGPT）与国行 `CN`（Qwen / Snowflake）；同时 `ChatGPT 扩展` 原逻辑只测网络与 TUN，27.3 国行用户直接点开会被假绿灯误导。结合 `BEMBIDION`（`ChinaPolicy`）、`FOUNDATION_MODELS`（`Not(ChinaPolicy)`）与 `com.apple.gms.availability.pendingOrOptedInRegion` 即可零 `sudo` 精准判轨，并通过用户态 `LaunchAgent` 刷新 `generativeexperiencesd` 避免触碰高危 root `Vendor/enableMacosAI` 链路。
 - 面对恢复模式、`chflags`/SIP 权限等繁琐多步排障，直接给普通用户贴一大段终端命令门槛偏高、容易劝退；提供带安全边界的现成 AI 陪跑提示词能显著降低实操心理负担，同时诚实界定新版本能力边界避免误导。
 - 放在 `<div align="center">` 首屏主视觉之前采用 GitHub 原生 `[!NOTE]` 提示框，确保桌面端与移动端均首屏直见、兼容深浅色模式，且不破坏居中头图排版结构。
 
 ### 验证方式
+- 在真机 macOS 27.3（`26C62`）运行 `bash build.sh /tmp/MacOverseas-verify.app`：`rules.json` 同步成功，21/21 `CompanionCore` 与 Swift↔JS 一致性单测通过，Launchpad UI 与 27.3 千问 → ChatGPT 中/日双语全分支路由回归单测通过，Universal 2（`x86_64` + `arm64`）编译与严格 Ad-hoc 验签全部通过。
 - 核对 `AGENTS.md`、`Tools/loop/README.md`、`CHANGELOG.md` 差异与 T3 Code Loop 1 / Loop 2 定时任务更新结果。
 
 ## [v1.2.3] - 2026-12-18

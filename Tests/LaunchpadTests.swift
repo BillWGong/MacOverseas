@@ -787,6 +787,105 @@ import QuartzCore
             assertCompactNotice(detailJa, label: "ja privacy approval notice")
         }
 
+        // Verify macOS 27.3 Qwen -> ChatGPT routing across all hardware/account/cache sub-cases (zh-Hans + ja)
+        let bembidionCN = EligibilityDomainInfo(
+            domain: "OS_ELIGIBILITY_DOMAIN_BEMBIDION",
+            answer: 4,
+            status: ["OS_ELIGIBILITY_INPUT_COUNTRY_BILLING": 2, "OS_ELIGIBILITY_INPUT_COUNTRY_LOCATION": 3, "OS_ELIGIBILITY_INPUT_DEVICE_REGION_CODE": 3],
+            eligibleSiriLanguage: nil,
+            linwoodAvailability: nil
+        )
+        let bembidionRoW = EligibilityDomainInfo(
+            domain: "OS_ELIGIBILITY_DOMAIN_BEMBIDION",
+            answer: 2,
+            status: ["OS_ELIGIBILITY_INPUT_COUNTRY_BILLING": 2, "OS_ELIGIBILITY_INPUT_COUNTRY_LOCATION": 3, "OS_ELIGIBILITY_INPUT_DEVICE_REGION_CODE": 2],
+            eligibleSiriLanguage: nil,
+            linwoodAvailability: nil
+        )
+        let gm273 = EligibilityDomainInfo(
+            domain: "OS_ELIGIBILITY_DOMAIN_GREYMATTER",
+            answer: 4,
+            status: ["OS_ELIGIBILITY_INPUT_DEVICE_CLASS": 3, "OS_ELIGIBILITY_INPUT_DEVICE_LANGUAGE": 3, "OS_ELIGIBILITY_INPUT_SIRI_LANGUAGE": 3],
+            eligibleSiriLanguage: "en-US",
+            linwoodAvailability: nil
+        )
+        // (a) CH/A + SIP enabled -> gpt.step0 routes to builtInRecoveryGuide
+        let qwenCHLocked = makeSnapshot(
+            region: .chinaMainland(code: "CH/A"),
+            kextDisabled: false,
+            eligibility: EligibilitySnapshot(
+                greymatter: gm273, americium: nil, foundationModels: nil, siriWithAppIntents: nil, personalQA: nil,
+                bembidion: bembidionCN, aiLabeling: nil, gmsOptedInRegion: "CN",
+                countryLocationCodes: ["CN"], countryLocationSetter: "countryd(1)",
+                iCloudCountryCode: "US", appStoreCountryCode: "US", billingCountryCode: "US",
+                deviceLocaleInput: "US", linwoodAvailabilityInput: nil
+            )
+        )
+        let qwenCHLockedState = LaunchpadState(snapshot: qwenCHLocked, manualConfirmed: ["gpt.step2"])
+        let qwenCHLockedStep = qwenCHLockedState.remainingSteps(for: .chatgptExtension).first!
+        precondition(qwenCHLockedStep.id == "gpt.step0" && qwenCHLockedState.nextAction(for: qwenCHLockedStep).destination == .builtInRecoveryGuide, "CH/A locked SIP Qwen Mac must route gpt.step0 to Recovery Guide")
+
+        // (b) CH/A + SIP kext disabled -> gpt.step0 routes to builtInRegionSpoofInstall
+        let qwenCHReady = makeSnapshot(region: .chinaMainland(code: "CH/A"), kextDisabled: true, eligibility: qwenCHLocked.eligibility)
+        let qwenCHReadyState = LaunchpadState(snapshot: qwenCHReady, manualConfirmed: ["gpt.step2"])
+        precondition(qwenCHReadyState.nextAction(for: qwenCHReadyState.remainingSteps(for: .chatgptExtension).first!).destination == .builtInRegionSpoofInstall, "CH/A kext-enabled Qwen Mac must route gpt.step0 to 1-click RegionSpoof install")
+
+        // (c) Spoofed LL/A + stale BEMBIDION=4 -> gpt.step0 routes to builtInRegionSpoofRefresh
+        let qwenSpoofedStale = makeSnapshot(
+            region: .spoofedByKext(code: "LL/A"),
+            kextDisabled: true,
+            hasSpoofKext: true,
+            eligibility: EligibilitySnapshot(
+                greymatter: gm273, americium: nil, foundationModels: nil, siriWithAppIntents: nil, personalQA: nil,
+                bembidion: EligibilityDomainInfo(domain: "OS_ELIGIBILITY_DOMAIN_BEMBIDION", answer: 4, status: ["OS_ELIGIBILITY_INPUT_COUNTRY_BILLING": 2, "OS_ELIGIBILITY_INPUT_COUNTRY_LOCATION": 3, "OS_ELIGIBILITY_INPUT_DEVICE_REGION_CODE": 2], eligibleSiriLanguage: nil, linwoodAvailability: nil),
+                aiLabeling: nil, gmsOptedInRegion: "CN",
+                countryLocationCodes: ["CN"], countryLocationSetter: "countryd(1)",
+                iCloudCountryCode: "US", appStoreCountryCode: "US", billingCountryCode: "US",
+                deviceLocaleInput: "US", linwoodAvailabilityInput: nil
+            )
+        )
+        let qwenSpoofedState = LaunchpadState(snapshot: qwenSpoofedStale, manualConfirmed: ["gpt.step2"])
+        precondition(qwenSpoofedState.nextAction(for: qwenSpoofedState.remainingSteps(for: .chatgptExtension).first!).destination == .builtInRegionSpoofRefresh, "spoofed LL/A Mac with stale BEMBIDION=4 must route gpt.step0 to 1-click AI eligibility refresh")
+
+        // (d) Overseas LL/A with CN App Store + CN countryd -> routes to AppleID settings (zero SIP/kext!)
+        let qwenOverseasCN = makeSnapshot(
+            region: .nativeOverseas(code: "LL/A"),
+            countrydCombined: ["CN"],
+            eligibility: EligibilitySnapshot(
+                greymatter: gm273, americium: nil, foundationModels: nil, siriWithAppIntents: nil, personalQA: nil,
+                bembidion: bembidionCN, aiLabeling: nil, gmsOptedInRegion: "CN",
+                countryLocationCodes: ["CN"], countryLocationSetter: "countryd(1)",
+                iCloudCountryCode: "CN", appStoreCountryCode: "CN", billingCountryCode: "CN",
+                deviceLocaleInput: "CN", linwoodAvailabilityInput: nil
+            )
+        )
+        let qwenOverseasState = LaunchpadState(snapshot: qwenOverseasCN, manualConfirmed: ["gpt.step2"])
+        let qwenOverseasAct = qwenOverseasState.nextAction(for: qwenOverseasState.remainingSteps(for: .chatgptExtension).first!)
+        precondition(qwenOverseasAct.destination == .settings(url: "x-apple.systempreferences:com.apple.systempreferences.AppleIDSettings"), "overseas Mac on Qwen track due to CN billing must route to AppleID settings without SIP")
+
+        // (e) Stale gmsOptedInRegion=CN after BEMBIDION already flipped to 2 -> routes to Siri settings with zero-sudo refreshPCC enabled
+        let qwenStaleGms = makeSnapshot(
+            region: .spoofedByKext(code: "LL/A"),
+            kextDisabled: true,
+            hasSpoofKext: true,
+            eligibility: EligibilitySnapshot(
+                greymatter: gm273, americium: nil, foundationModels: nil, siriWithAppIntents: nil, personalQA: nil,
+                bembidion: bembidionRoW, aiLabeling: nil, gmsOptedInRegion: "CN",
+                countryLocationCodes: ["US"], countryLocationSetter: "countryd(1)",
+                iCloudCountryCode: "US", appStoreCountryCode: "US", billingCountryCode: "US",
+                deviceLocaleInput: "US", linwoodAvailabilityInput: nil
+            )
+        )
+        let qwenStaleGmsState = LaunchpadState(snapshot: qwenStaleGms, manualConfirmed: ["gpt.step2"])
+        let qwenStaleGmsAct = qwenStaleGmsState.nextAction(for: qwenStaleGmsState.remainingSteps(for: .chatgptExtension).first!)
+        precondition(qwenStaleGmsAct.canRefreshPCC && qwenStaleGmsAct.destination == .settings(url: "x-apple.systempreferences:com.apple.Siri-Settings.extension"), "stale CN gms cache after BEMBIDION=2 must offer zero-sudo daemon refresh")
+        AppLanguageManager.withLanguage(.ja) {
+            let jaState = LaunchpadState(snapshot: qwenSpoofedStale, manualConfirmed: ["gpt.step2"])
+            let jaStep = jaState.remainingSteps(for: .chatgptExtension).first!
+            let jaAct = jaState.nextAction(for: jaStep)
+            precondition(jaStep.title.contains("Qwen") && jaStep.title.contains("ChatGPT") && jaAct.summary.contains("ChatGPT"), "Japanese Qwen -> ChatGPT step & next action must be localized")
+        }
+
         print("PASS: all-in-one SHA-256 verification, RegionSpoof parser, built-in location/CH-A flows, star milestone flows, Japanese i18n/layout checks, and 8-tile UI tests passed.")
         print("PASS: centered transforms, loading states, immediate result visibility, modal replacement and synchronous hit testing.")
     }

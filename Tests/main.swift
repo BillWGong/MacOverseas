@@ -997,4 +997,153 @@ test("Japan/ja P0+P1+P2 regressions: Bundle preference, local-exit redaction, no
     expect(enJPBlockedEval.steps[1].completed == false, "en-JP explicitly rejected by GREYMATTER DEVICE_LANGUAGE==2 must fail step 2")
 }
 
+test("macOS 27.3 Qwen vs ChatGPT track detection (BEMBIDION / FOUNDATION_MODELS / gmsOptedInRegion)") {
+    // 1. Live macOS 27.3 RoW (ChatGPT) schema: GREYMATTER drops region/billing/location keys, BEMBIDION=2, FOUNDATION_MODELS=4, gms=RoW
+    let plistRoW: [String: Any] = [
+        "OS_ELIGIBILITY_DOMAIN_GREYMATTER": [
+            "os_eligibility_answer_t": 4,
+            "status": [
+                "OS_ELIGIBILITY_INPUT_DEVICE_CLASS": 3,
+                "OS_ELIGIBILITY_INPUT_DEVICE_LANGUAGE": 3,
+                "OS_ELIGIBILITY_INPUT_SIRI_LANGUAGE": 3,
+                "OS_ELIGIBILITY_INPUT_DEVICE_AND_SIRI_LANGUAGE_MATCH": 3,
+                "OS_ELIGIBILITY_INPUT_EXTERNAL_BOOT_DRIVE": 3,
+                "OS_ELIGIBILITY_INPUT_GENERATIVE_MODEL_SYSTEM": 3,
+                "OS_ELIGIBILITY_INPUT_SHARED_IPAD": 3,
+            ],
+        ],
+        "OS_ELIGIBILITY_DOMAIN_BEMBIDION": [
+            "os_eligibility_answer_t": 2,
+            "status": [
+                "OS_ELIGIBILITY_INPUT_COUNTRY_BILLING": 2,
+                "OS_ELIGIBILITY_INPUT_COUNTRY_LOCATION": 3,
+                "OS_ELIGIBILITY_INPUT_DEVICE_REGION_CODE": 2,
+            ],
+        ],
+        "OS_ELIGIBILITY_DOMAIN_FOUNDATION_MODELS": [
+            "os_eligibility_answer_t": 4,
+            "status": [
+                "OS_ELIGIBILITY_INPUT_COUNTRY_BILLING": 3,
+                "OS_ELIGIBILITY_INPUT_COUNTRY_LOCATION": 2,
+                "OS_ELIGIBILITY_INPUT_DEVICE_REGION_CODE": 3,
+            ],
+        ],
+    ]
+    let dataRoW = try! PropertyListSerialization.data(fromPropertyList: plistRoW, format: .binary, options: 0)
+    let elRoW = CompanionParsers.parseEligibility(eligibilityData: dataRoW, inputsData: nil, gmsOptedInRegion: "RoW")
+    expect(!elRoW.isChinaAITrackActive && !elRoW.isDeviceRegionBlockedByEligibility, "27.3 RoW state must NOT flag China track or device region block")
+    expect(elRoW.gmsOptedInRegion == "RoW", "gmsOptedInRegion preserved as RoW")
+
+    let rowSnap = SystemEnvironmentSnapshot(
+        hardwareModel: "Mac14,3", architecture: "Apple Silicon (arm64)", isAppleSilicon: true,
+        osVersionString: "Version 27.3 (Build 26C62)",
+        regionClass: .spoofedByKext(code: "LL/A"),
+        sip: SIPStatusInfo(rawSummary: "Custom", isEnabled: false, isCustom: true, kextSigningDisabled: true),
+        hasRegionSpoofKext: true, amfiBypassDetected: false, macGPS: nil,
+        detectedProxyClient: .clashYAML, detectedProxyAppName: "Clash Verge", detectedProxyAppPath: nil,
+        primaryLanguage: "zh-Hans-US", localeIdentifier: "zh-Hans_US", systemRegionCode: "US",
+        countrydPresent: true, countrydLocked: true, countrydCombined: ["US"], countrydWiFi: ["US"], countrydGeoIP: ["US"],
+        geoServicesCountryCode: "US", tileGroupStatus: .international,
+        eligibility: elRoW, probes: makeProbes()
+    )
+    let rowGptEval = ScenarioEvaluator.evaluate(.chatgptExtension, snapshot: rowSnap, probesLoading: false)
+    expect(rowGptEval.steps.count == 2 && rowGptEval.steps.first?.id == "gpt.step1", "RoW 27.3 keeps clean 2-step ChatGPT flow with zero extra bloat")
+    expect(CompanionPromptGenerator.diagnosticReport(snapshot: rowSnap, appVersion: "1.2.3").contains("AITrack=RoW"), "diagnostic report records RoW track")
+
+    // 2. macOS 27.3 CH/A Mac stuck on Qwen track: GREYMATTER=4 (China enabled), BEMBIDION=4 (DEVICE_REGION_CODE=3), FOUNDATION_MODELS=2, gms=CN
+    let plistCN: [String: Any] = [
+        "OS_ELIGIBILITY_DOMAIN_GREYMATTER": [
+            "os_eligibility_answer_t": 4,
+            "status": [
+                "OS_ELIGIBILITY_INPUT_DEVICE_CLASS": 3,
+                "OS_ELIGIBILITY_INPUT_DEVICE_LANGUAGE": 3,
+                "OS_ELIGIBILITY_INPUT_SIRI_LANGUAGE": 3,
+                "OS_ELIGIBILITY_INPUT_DEVICE_AND_SIRI_LANGUAGE_MATCH": 3,
+            ],
+        ],
+        "OS_ELIGIBILITY_DOMAIN_BEMBIDION": [
+            "os_eligibility_answer_t": 4,
+            "status": [
+                "OS_ELIGIBILITY_INPUT_COUNTRY_BILLING": 2,
+                "OS_ELIGIBILITY_INPUT_COUNTRY_LOCATION": 3,
+                "OS_ELIGIBILITY_INPUT_DEVICE_REGION_CODE": 3,
+            ],
+        ],
+        "OS_ELIGIBILITY_DOMAIN_FOUNDATION_MODELS": [
+            "os_eligibility_answer_t": 2,
+            "status": [
+                "OS_ELIGIBILITY_INPUT_COUNTRY_BILLING": 3,
+                "OS_ELIGIBILITY_INPUT_COUNTRY_LOCATION": 2,
+                "OS_ELIGIBILITY_INPUT_DEVICE_REGION_CODE": 2,
+            ],
+        ],
+    ]
+    let dataCN = try! PropertyListSerialization.data(fromPropertyList: plistCN, format: .binary, options: 0)
+    let elCN = CompanionParsers.parseEligibility(eligibilityData: dataCN, inputsData: nil, gmsOptedInRegion: "CN")
+    expect(elCN.isChinaPolicyActiveByEligibility && elCN.isChinaAITrackActive, "BEMBIDION=4 must detect China Qwen track even when GREYMATTER=4")
+    expect(elCN.isDeviceRegionBlockedByEligibility, "BEMBIDION DEVICE_REGION_CODE==3 must catch CH/A even after GREYMATTER dropped that input on 27.3")
+
+    // 3. CH/A 27.3 Mac with green US proxy must NOT false-pass ChatGPT extension; must prepend gpt.step0
+    let cnMacSnap = SystemEnvironmentSnapshot(
+        hardwareModel: "Mac14,3", architecture: "Apple Silicon (arm64)", isAppleSilicon: true,
+        osVersionString: "Version 27.3 (Build 26C62)",
+        regionClass: .chinaMainland(code: "CH/A"),
+        sip: SIPStatusInfo(rawSummary: "Enabled", isEnabled: true, isCustom: false, kextSigningDisabled: false),
+        hasRegionSpoofKext: false, amfiBypassDetected: false, macGPS: nil,
+        detectedProxyClient: .clashYAML, detectedProxyAppName: "Clash Verge", detectedProxyAppPath: nil,
+        primaryLanguage: "en-US", localeIdentifier: "en_US", systemRegionCode: "US",
+        countrydPresent: true, countrydLocked: true, countrydCombined: ["US"], countrydWiFi: ["US"], countrydGeoIP: ["US"],
+        geoServicesCountryCode: "US", tileGroupStatus: .international,
+        eligibility: elCN, probes: makeProbes()
+    )
+    let cnGptEval = ScenarioEvaluator.evaluate(.chatgptExtension, snapshot: cnMacSnap, probesLoading: false)
+    expect(cnGptEval.steps.first?.id == "gpt.step0" && cnGptEval.steps.first?.completed == false, "CH/A 27.3 Mac must prepend failing gpt.step0 to avoid Qwen false-green")
+    expect(cnGptEval.summary.contains("千问") && cnGptEval.summary.contains("ChatGPT"), "zh summary clearly explains Qwen -> ChatGPT switch")
+    expect(CompanionPromptGenerator.diagnosticReport(snapshot: cnMacSnap, appVersion: "1.2.3").contains("AITrack=CN(Qwen)"), "diagnostic report tags CN(Qwen)")
+
+    // 4. Already-spoofed LL/A Mac on 27.3 after OS upgrade with stale BEMBIDION=4 + GREYMATTER=4 -> Apple Intelligence Step 1 & ChatGPT Step 0 both block!
+    let staleSpoofedSnap = SystemEnvironmentSnapshot(
+        hardwareModel: "Mac14,3", architecture: "Apple Silicon (arm64)", isAppleSilicon: true,
+        osVersionString: "Version 27.3 (Build 26C62)",
+        regionClass: .spoofedByKext(code: "LL/A"),
+        sip: SIPStatusInfo(rawSummary: "Custom", isEnabled: false, isCustom: true, kextSigningDisabled: true),
+        hasRegionSpoofKext: true, amfiBypassDetected: false, macGPS: nil,
+        detectedProxyClient: .clashYAML, detectedProxyAppName: "Clash Verge", detectedProxyAppPath: nil,
+        primaryLanguage: "en-US", localeIdentifier: "en_US", systemRegionCode: "US",
+        countrydPresent: true, countrydLocked: true, countrydCombined: ["US"], countrydWiFi: ["US"], countrydGeoIP: ["US"],
+        geoServicesCountryCode: "US", tileGroupStatus: .international,
+        eligibility: EligibilitySnapshot(
+            greymatter: elCN.greymatter, americium: nil, foundationModels: elCN.foundationModels,
+            siriWithAppIntents: nil, personalQA: nil,
+            bembidion: EligibilityDomainInfo(domain: "OS_ELIGIBILITY_DOMAIN_BEMBIDION", answer: 4, status: ["OS_ELIGIBILITY_INPUT_COUNTRY_BILLING": 2, "OS_ELIGIBILITY_INPUT_COUNTRY_LOCATION": 3, "OS_ELIGIBILITY_INPUT_DEVICE_REGION_CODE": 2], eligibleSiriLanguage: nil, linwoodAvailability: nil),
+            aiLabeling: nil, gmsOptedInRegion: "CN",
+            countryLocationCodes: ["CN"], countryLocationSetter: "countryd(1)",
+            iCloudCountryCode: "US", appStoreCountryCode: "US", billingCountryCode: "US",
+            deviceLocaleInput: "US", linwoodAvailabilityInput: nil
+        ),
+        probes: makeProbes(siri: .failed(detail: "offline"), pccRelay: .failed(detail: "offline"), proxyMode: .systemProxyOnly)
+    )
+    let staleAIEval = ScenarioEvaluator.evaluate(.appleIntelligence, snapshot: staleSpoofedSnap, probesLoading: false)
+    expect(staleAIEval.steps[0].completed == false, "spoofed LL/A Mac with stale BEMBIDION=4 must fail ai.step1 even when GREYMATTER=4 and proxy is off")
+
+    // 5. Overseas LL/A Mac with CN App Store + CN location triggers ChinaPolicy; US App Store + CN countryd does NOT
+    let overseasCNBillingSnap = makeSnapshot(
+        region: .nativeOverseas(code: "LL/A"),
+        countrydCombined: ["CN"],
+        eligibility: EligibilitySnapshot(
+            greymatter: elRoW.greymatter, americium: nil, foundationModels: nil, siriWithAppIntents: nil, personalQA: nil,
+            countryLocationCodes: ["CN"], countryLocationSetter: "countryd(1)",
+            iCloudCountryCode: "CN", appStoreCountryCode: "CN", billingCountryCode: "CN",
+            deviceLocaleInput: "CN", linwoodAvailabilityInput: nil
+        )
+    )
+    expect(overseasCNBillingSnap.isChinaAITrackBlockingChatGPT, "overseas Mac with CN billing + CN location matches ChinaPolicy right branch")
+    let overseasUSBillingCNLocSnap = makeSnapshot(region: .nativeOverseas(code: "LL/A"), countrydCombined: ["CN"])
+    expect(!overseasUSBillingCNLocSnap.isChinaAITrackBlockingChatGPT, "overseas Mac with US billing + CN location stays off ChinaPolicy")
+
+    // 6. Stale gmsOptedInRegion=CN after BEMBIDION already flipped to 2 -> detected as stale cache waiting on refresh/reboot
+    let staleGmsElig = CompanionParsers.parseEligibility(eligibilityData: dataRoW, inputsData: nil, gmsOptedInRegion: "CN")
+    expect(staleGmsElig.hasStaleChinaGmsCacheAfterEligibilityCleared && staleGmsElig.isChinaAITrackActive, "stale CN gmsOptedInRegion after eligibility cleared must be caught")
+}
+
 print("\(passed) CompanionCore & Swift<->JS parity tests passed.")

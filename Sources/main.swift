@@ -1075,6 +1075,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func executeRegionSpoof(_ command: RegionSpoofCommand, for scenario: ScenarioID?) {
+        let wasChinaTrack = state?.snapshot.isChinaAITrackBlockingChatGPT ?? false
         busyOperation = true
         showBusyModal(
             title: command == .uninstall ? L("正在卸载区码解锁…", ja: "地域コード解除を削除中…") : L("正在运行内置解锁组件…", ja: "内蔵コンポーネントを実行中…"),
@@ -1082,6 +1083,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let outcome = BuiltInRegionSpoofRunner.run(command)
+            if case .succeeded = outcome,
+               command == .install || command == .refresh || command == .unlockAndRefresh {
+                // Nudge user-session generativeexperiencesd (zero sudo) so macOS 27.3+ ExternalProviderService
+                // re-evaluates Eligibility region and resets Qwen -> ChatGPT promptly.
+                _ = Self.kickstartUserServices(["gui/\(getuid())/com.apple.generativeexperiencesd"])
+            }
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.busyOperation = false
@@ -1089,9 +1096,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 case .cancelled:
                     self.dismissOverlay()
                 case .succeeded(let summary, let log):
+                    let detailText = wasChinaTrack
+                        ? summary + L(" 如系统设置仍显示千问（27.3+），重启 1 次 Mac 后重进设置即可自动重置为 ChatGPT。", ja: " macOS 27.3 以降で設定に Qwen が残る場合は、Mac を 1 回再起動して設定を開き直すと ChatGPT へ切り替わります。")
+                        : summary
                     self.showNotice(
                         title: L("已完成！", ja: "完了しました！"),
-                        details: summary,
+                        details: detailText,
                         glyph: "checkmark.circle.fill",
                         tint: .systemGreen,
                         primaryTitle: L("刷新启动台", ja: "ホームを再診断"),
@@ -2706,6 +2716,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private static func kickstartUserServices(_ labels: [String]) -> Int {
+        var count = 0
+        for svc in labels {
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+            proc.arguments = ["kickstart", "-k", svc]
+            proc.standardOutput = Pipe()
+            proc.standardError = Pipe()
+            if (try? proc.run()) != nil {
+                proc.waitUntilExit()
+                if proc.terminationStatus == 0 { count += 1 }
+            }
+        }
+        return count
+    }
+
     private func refreshPCCDaemons() {
         let cooldown: TimeInterval = 300
         let lastTS = defaults.double(forKey: lastPCCRefreshKey)
@@ -2730,19 +2756,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 "gui/\(uid)/com.apple.privatecloudcomputed",
                 "gui/\(uid)/com.apple.networkserviceproxy",
                 "gui/\(uid)/com.apple.swtransparencyd",
+                "gui/\(uid)/com.apple.generativeexperiencesd",
             ]
-            var count = 0
-            for svc in svcs {
-                let proc = Process()
-                proc.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-                proc.arguments = ["kickstart", "-k", svc]
-                proc.standardOutput = Pipe()
-                proc.standardError = Pipe()
-                if (try? proc.run()) != nil {
-                    proc.waitUntilExit()
-                    if proc.terminationStatus == 0 { count += 1 }
-                }
-            }
+            let count = Self.kickstartUserServices(svcs)
             DispatchQueue.main.async {
                 guard let self else { return }
                 let msg = count > 0

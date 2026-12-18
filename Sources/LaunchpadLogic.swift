@@ -192,8 +192,19 @@ struct LaunchpadState {
                 )
             }
             if snapshot.hasRegionSpoofKext && snapshot.regionClass.isHardwareRegionReady {
+                if snapshot.eligibility.hasStaleChinaGmsCacheAfterEligibilityCleared {
+                    return LaunchNextAction(
+                        summary: L("资格已脱离中国轨，但本地扩展缓存仍为千问；点下方刷新服务并重启 1 次 Mac 即可重置为海外版与 ChatGPT。", ja: "資格は海外枠へ移行済みですが Qwen キャッシュが残っています。サービスを更新して Mac を 1 回再起動すると海外版・ChatGPT へ戻ります。"),
+                        buttonLabel: L("打开 Apple 智能与 Siri 设置", ja: "Apple Intelligence と Siri 設定を開く"),
+                        destination: .settings(url: siriURL),
+                        canRefreshPCC: true,
+                        canCopyProxyAI: false
+                    )
+                }
                 return LaunchNextAction(
-                    summary: L("区码伪装扩展已安装，刷新一次 Apple 智能资格缓存即可生效。", ja: "地域コード偽装拡張は導入済みです。Apple Intelligence 資格キャッシュを更新すると反映されます。"),
+                    summary: snapshot.eligibility.isChinaPolicyActiveByEligibility
+                        ? L("区码已为海外，但资格仍停留在国行千问轨；刷新 AI 资格并重启 1 次 Mac 即可切回海外完整版与 ChatGPT。", ja: "地域コードは海外化済みですが資格が中国 Qwen 枠のままです。AI 資格を更新して Mac を 1 回再起動すると海外版・ChatGPT へ切り替わります。")
+                        : L("区码伪装扩展已安装，刷新一次 Apple 智能资格缓存即可生效。", ja: "地域コード偽装拡張は導入済みです。Apple Intelligence 資格キャッシュを更新すると反映されます。"),
                     buttonLabel: L("一键刷新 AI 资格", ja: "AI 資格をワンクリック更新"),
                     destination: .builtInRegionSpoofRefresh,
                     canRefreshPCC: false,
@@ -220,10 +231,12 @@ struct LaunchpadState {
             }
             if case .nativeOverseas = snapshot.regionClass {
                 return LaunchNextAction(
-                    summary: L("你的原生外版设备无需装 kext 或关 SIP；如仍被系统资格缓存误拦，重启一次或在系统设置重新开关 Apple 智能即可刷新。", ja: "純正海外モデルのため kext や SIP 無効化は不要です。キャッシュで弾かれる場合は再起動または設定で Apple Intelligence をオン／オフしてください。"),
+                    summary: snapshot.eligibility.isChinaAITrackActive
+                        ? L("你的外版机型无需装 kext 或关 SIP；确认外区账单与海外定位后刷新服务并重启 1 次 Mac，系统会自动从千问切回海外完整版。", ja: "海外モデルのため kext や SIP 無効化は不要です。海外アカウントと海外位置を確認のうえサービス更新＋再起動すると Qwen から海外版へ戻ります。")
+                        : L("你的原生外版设备无需装 kext 或关 SIP；如仍被系统资格缓存误拦，重启一次或在系统设置重新开关 Apple 智能即可刷新。", ja: "純正海外モデルのため kext や SIP 無効化は不要です。キャッシュで弾かれる場合は再起動または設定で Apple Intelligence をオン／オフしてください。"),
                     buttonLabel: L("打开 Apple 智能与 Siri 设置", ja: "Apple Intelligence と Siri 設定を開く"),
                     destination: .settings(url: siriURL),
-                    canRefreshPCC: false,
+                    canRefreshPCC: snapshot.eligibility.isChinaAITrackActive,
                     canCopyProxyAI: false
                 )
             }
@@ -259,6 +272,72 @@ struct LaunchpadState {
                 buttonLabel: L("一键切美区海外定位", ja: "米国ロケーションを設定"),
                 destination: .builtInLocation(preset: .applePark, switchRegionToUS: false),
                 canRefreshPCC: false,
+                canCopyProxyAI: false
+            )
+
+        case "gpt.step0":
+            if !snapshot.eligibilityLockedFiles.isEmpty {
+                let hasSchg = snapshot.eligibilityLockedFiles.contains(where: \.isSystemImmutable)
+                return LaunchNextAction(
+                    summary: hasSchg
+                        ? L("检测到资格文件带 schg 系统锁，无法脱离千问轨；先解锁并刷新资格。", ja: "資格ファイルの schg ロックにより Qwen 枠を解除できません。先にロック解除＆更新してください。")
+                        : L("检测到旧方案给 eligibility.plist 加过 uchg 只读锁，先一键解锁并刷新资格才能脱离千问轨。", ja: "旧方式の uchg ロックが残っているため Qwen 枠から抜けられません。ワンクリックでロック解除＆更新できます。"),
+                    buttonLabel: L("一键解锁旧锁并刷新资格", ja: "ロック解除して資格を更新"),
+                    destination: .builtInRegionSpoofUnlockAndRefresh,
+                    canRefreshPCC: false,
+                    canCopyProxyAI: false
+                )
+            }
+            if snapshot.regionClass.isChinaMainland {
+                if snapshot.sip.kextSigningDisabled {
+                    return LaunchNextAction(
+                        summary: L("国行 CH/A 在 27.3 默认锁死千问（仅换账号或挂代理切不掉）；恢复模式已放行，一键安装内置区码解锁并重启即可切回 ChatGPT。", ja: "中国本土版 CH/A は 27.3 で既定が Qwen に固定されます。リカバリ許可済みのため、内蔵地域コード解除を導入し再起動すると ChatGPT へ切り替わります。"),
+                        buttonLabel: L("一键安装国行区码解锁", ja: "地域コード解除をインストール"),
+                        destination: .builtInRegionSpoofInstall,
+                        canRefreshPCC: false,
+                        canCopyProxyAI: false
+                    )
+                }
+                return LaunchNextAction(
+                    summary: L("国行 CH/A 在 27.3 默认锁死千问；先在恢复模式放行 1 次第三方扩展，回来一键安装区码解锁即可切回 ChatGPT。", ja: "中国本土版 CH/A は 27.3 で既定が Qwen に固定されます。リカバリで 1 回だけ拡張を許可し、再起動後に内蔵解除を導入すると ChatGPT へ戻せます。"),
+                    buttonLabel: L("查看 3 步恢复模式引导", ja: "リカバリ 3 ステップガイドを見る"),
+                    destination: .builtInRecoveryGuide,
+                    canRefreshPCC: false,
+                    canCopyProxyAI: false
+                )
+            }
+            if snapshot.eligibility.effectiveAppStoreRegion == "CN" {
+                return LaunchNextAction(
+                    summary: L("当前「媒体与购买项目」为国区 CN，会命中千问轨；切外区 Apple ID 后重启 1 次即可（不影响主 iCloud，外版免关 SIP）。", ja: "「メディアと購入」が中国（CN）のため Qwen 枠になります。海外 Apple Account へ切り替えて再起動してください（メイン iCloud 維持・SIP 不要）。"),
+                    buttonLabel: L("打开账户设置", ja: "アカウント設定を開く"),
+                    destination: .settings(url: accountURL),
+                    canRefreshPCC: false,
+                    canCopyProxyAI: false
+                )
+            }
+            if snapshot.hasRegionSpoofKext && snapshot.regionClass.isHardwareRegionReady && snapshot.eligibility.isChinaPolicyActiveByEligibility {
+                return LaunchNextAction(
+                    summary: L("区码已为海外，但资格仍滞留在千问轨；一键刷新 AI 资格并重启 1 次 Mac，系统会自动把千问重置为 ChatGPT。", ja: "地域コードは海外化済みですが資格が Qwen 枠のままです。AI 資格を更新して Mac を 1 回再起動すると自動で ChatGPT へ戻ります。"),
+                    buttonLabel: L("一键刷新 AI 资格", ja: "AI 資格をワンクリック更新"),
+                    destination: .builtInRegionSpoofRefresh,
+                    canRefreshPCC: false,
+                    canCopyProxyAI: false
+                )
+            }
+            if snapshot.countrydCombined.contains("CN") {
+                return LaunchNextAction(
+                    summary: L("当前定位国家码含 CN，易触发中国千问轨；一键锁定美区海外定位并重启 1 次 Mac 即可切回 ChatGPT（免关 SIP）。", ja: "位置国コードに CN が残っています。米国ロケーションをロックして Mac を 1 回再起動すると Qwen 枠を解除できます（SIP 不要）。"),
+                    buttonLabel: L("一键切美区海外定位", ja: "米国ロケーションを設定"),
+                    destination: .builtInLocation(preset: .applePark, switchRegionToUS: false),
+                    canRefreshPCC: false,
+                    canCopyProxyAI: false
+                )
+            }
+            return LaunchNextAction(
+                summary: L("条件已脱离中国轨，刷新服务并重启 1 次 Mac 后重进系统设置，扩展栏会自动从千问重置为 ChatGPT。", ja: "条件は海外枠へ移行済みです。サービスを更新し Mac を 1 回再起動して設定を開き直すと、自動で Qwen から ChatGPT へ切り替わります。"),
+                buttonLabel: L("打开 Siri 与 ChatGPT 设置", ja: "Siri・ChatGPT 設定を開く"),
+                destination: .settings(url: siriURL),
+                canRefreshPCC: true,
                 canCopyProxyAI: false
             )
 
