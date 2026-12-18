@@ -308,6 +308,14 @@ struct MacQwenBridgeHelperCLI {
 
     // MARK: - update-config
 
+    private static func isInstalledBinaryUpToDate() -> Bool {
+        guard let currentData = try? Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[0])),
+              let installedData = try? Data(contentsOf: URL(fileURLWithPath: QwenBridgeConstants.helperInstallPath)) else {
+            return false
+        }
+        return currentData == installedData
+    }
+
     private static func runUpdateConfig(configInputPath: String, deferTrust: Bool) throws {
         try requireRoot()
         let incoming = try loadIncomingConfig(configInputPath)
@@ -316,14 +324,14 @@ struct MacQwenBridgeHelperCLI {
             throw QwenBridgeCertError.invalidMaterial("服务商地址或模型名称为空。")
         }
 
-        let pid = daemonPID()
-        try writeConfigAndStatus(merged, running: pid != nil, pid: pid, hostsActive: hostsBlockActive(), certTrusted: isCertTrustedInSystemKeychain())
-        if let pid {
+        // If the daemon is stopped or the app bundle carries an updated helper binary, run full
+        // in-place upgrade (reuses existing constrained CA + secrets and swaps in the new binary).
+        if let pid = daemonPID(), isInstalledBinaryUpToDate() {
+            try writeConfigAndStatus(merged, running: true, pid: pid, hostsActive: hostsBlockActive(), certTrusted: isCertTrustedInSystemKeychain())
             kill(pid, SIGHUP)
             let needTrustFlag = (deferTrust && !isCertTrustedInSystemKeychain()) ? 1 : 0
             print("updated|pid:\(pid)|model:\(merged.effectiveModel)|need_trust:\(needTrustFlag)")
         } else {
-            // If daemon was not running, reinstall cleanly.
             try runInstall(configInputPath: configInputPath, deferTrust: deferTrust)
         }
     }

@@ -535,6 +535,56 @@ qTest("5. Live loopback TLS 1.2+ server handles Siri chat, chunked follow-up, Co
     let passRes = try runLiveTLSRequest(port: port, sniHost: "oauth2-open.qianwen.com", caCert: loadedCACert, rawHTTPRequest: passReq)
     let passBody = String(decoding: passRes.body, as: UTF8.self)
     qExpect(passRes.statusCode == 200 && passthroughCalledPath == "/gateway/oauth/authorize?client_id=apple" && passBody.contains("PASSTHROUGH_OK"), "OAuth authorize must route to passthrough")
+
+    // (h) Upstream passthrough wire serializer must never duplicate Content-Length/Host or forward hop-by-hop headers (Qwen OAuth POST 400 regression)
+    let oauthFormBody = Data("grant_type=authorization_code&code=abc123&redirect_uri=apple://cb".utf8)
+    let oauthPostReq = QwenHTTPRequest(
+        method: "POST",
+        path: "/oauth2/token",
+        httpVersion: "HTTP/1.1",
+        headers: [
+            "host": "oauth2-open.qianwen.com:443",
+            "content-type": "application/x-www-form-urlencoded",
+            "content-length": "\(oauthFormBody.count)",
+            "connection": "keep-alive",
+            "keep-alive": "timeout=5",
+            "expect": "100-continue",
+            "user-agent": "Anvil/27.3",
+        ],
+        rawHeaders: [
+            ("Host", "oauth2-open.qianwen.com:443"),
+            ("Content-Type", "application/x-www-form-urlencoded"),
+            ("Content-Length", "\(oauthFormBody.count)"),
+            ("Connection", "keep-alive"),
+            ("Keep-Alive", "timeout=5"),
+            ("Expect", "100-continue"),
+            ("User-Agent", "Anvil/27.3"),
+        ],
+        body: oauthFormBody
+    )
+    let oauthWireData = QwenDirectPassthrough.buildUpstreamRequest(oauthPostReq, host: "oauth2-open.qianwen.com")
+    let oauthWireStr = String(decoding: oauthWireData, as: UTF8.self)
+    let oauthParts = oauthWireStr.components(separatedBy: "\r\n\r\n")
+    qExpect(oauthParts.count == 2 && oauthParts[1] == String(decoding: oauthFormBody, as: UTF8.self), "Passthrough POST must preserve exact OAuth form body")
+    let oauthHeaderLines = oauthParts[0].components(separatedBy: "\r\n")
+    qExpect(oauthHeaderLines.first == "POST /oauth2/token HTTP/1.1", "Passthrough request line mismatch")
+    let clLines = oauthHeaderLines.filter { $0.lowercased().hasPrefix("content-length:") }
+    qExpect(clLines.count == 1 && clLines[0] == "Content-Length: \(oauthFormBody.count)", "Passthrough POST must emit exactly one Content-Length header (got \(clLines))")
+    let hostLines = oauthHeaderLines.filter { $0.lowercased().hasPrefix("host:") }
+    qExpect(hostLines.count == 1 && hostLines[0] == "Host: oauth2-open.qianwen.com", "Passthrough POST must emit canonical single Host header (got \(hostLines))")
+    qExpect(!oauthParts[0].lowercased().contains("expect:") && !oauthParts[0].lowercased().contains("keep-alive:"), "Passthrough must strip hop-by-hop Expect/Keep-Alive headers")
+    qExpect(oauthHeaderLines.contains("Content-Type: application/x-www-form-urlencoded") && oauthHeaderLines.contains("User-Agent: Anvil/27.3") && oauthHeaderLines.contains("Connection: close"), "Passthrough must keep content headers and set Connection: close")
+
+    let getOnlyReq = QwenHTTPRequest(
+        method: "GET",
+        path: "/gateway/oauth/authorize",
+        httpVersion: "HTTP/1.1",
+        headers: ["host": "oauth2-open.qianwen.com"],
+        rawHeaders: [("Host", "oauth2-open.qianwen.com"), ("Transfer-Encoding", "chunked")],
+        body: Data()
+    )
+    let getWireStr = String(decoding: QwenDirectPassthrough.buildUpstreamRequest(getOnlyReq, host: "oauth2-open.qianwen.com"), as: UTF8.self)
+    qExpect(!getWireStr.lowercased().contains("content-length:") && !getWireStr.lowercased().contains("transfer-encoding:"), "Passthrough GET with empty body must omit Content-Length and strip Transfer-Encoding")
 }
 
 qTest("Port 443 inspector parses lsof/netstat accurately, ignores non-loopback & self, and maps friendly service names") {

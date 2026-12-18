@@ -5,6 +5,9 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 ## [Unreleased] - 2026-12-18
 
 ### 更新内容
+- **修复免关 SIP 千问桥接透传 OAuth `POST` 重复 `Content-Length` 导致登录报 400（「无法登录」）及升级时自动替换 Helper 二进制**：
+  - **修复 OAuth 换取 Token 被阿里网关拒成 `400 Bad Request`**：抽出 `QwenDirectPassthrough.buildUpstreamRequest(_:host:)`，透传上游时严格剥离 `Content-Length`、`Host`、`Connection`、`Keep-Alive`、`Expect`、`Transfer-Encoding` 等逐跳/帧头，规范输出单一 `Host` 与单一 `Content-Length`，彻底解决输入手机号验证码点登录后触发 `Anvil.SignInFailure.failedToFetchCredentials` 的 P0 缺陷。
+  - **修复覆盖升级 App 后「保存并更新」未替换旧 Helper 二进制的问题**：`update-config` 比对当前打包 `MacQwenBridgeHelper` 与已安装二进制，版本变更时自动走保留原 CA 与密钥的原地升级替换并重启守护进程，二进制一致时保持零中断 `SIGHUP` 热重载。
 - **修复免关 SIP 千问桥接系统 CA 信任授权、OpenAI Responses 解析并升级配置交互（中/日双语）**：
   - **修复系统级 CA 信任写入失败（`SecTrustSettingsSetTrustSettings` `-60008`）**：将 root 写入 `/Library/Keychains/System.keychain`（`security add-certificates`，无头提权安全执行）与 Admin 信任授权（`SecTrustSettingsSetTrustSettings`）解耦——由 `MacOverseas` 图形界面在活跃 Aqua 会话中原生触发系统指纹/密码授权（卸载同步在 Aqua 会话调用 `SecTrustSettingsRemoveTrustSettings`），不篡改 `authorizationdb` 规则；并新增 `0644` 公开证书镜像 `ca-public.crt` / `ca-public.sha1`，让零 `sudo` 体检能真实核验 Admin 信任状态。
   - **修复 OpenAI Responses `"error": null` 误报 `<null>` 并完善 SSE/推理模型测连**：修正 `parseChatResponse` / `parseImageResponse` 将 JSON `null`（`NSNull`）误判为上游报错的 P0 缺陷，新增 OpenAI Responses SSE（`response.output_text.delta` / `response.completed` / `response.failed`）解析，将连通测试 `max_output_tokens` 提升至 `256` 并拦截空正文假成功。
@@ -27,6 +30,7 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 - **中/日文项目主页顶部新增 macOS 27.3 测试与即将发版提示**：在 `README.md` 与 `README.ja.md` 顶部醒目位置添加 GitHub `[!NOTE]` 公告横幅，说明作者正在测试 macOS 27.3 相关功能并即将发布新版本。
 
 ### 修改内容
+- `Helper/QwenBridgeServer.swift`、`Helper/QwenBridgeMain.swift`、`Tests/QwenBridgeTests.swift`：抽出 `QwenDirectPassthrough.buildUpstreamRequest(_:host:)` 剥离重复 `Content-Length`/`Host` 与逐跳请求头；`runUpdateConfig` 新增 `isInstalledBinaryUpToDate()` 检测并在二进制更新时自动就地升级守护进程；补齐 OAuth `POST`/空体 `GET` 透传序列化回归单测。
 - `Helper/QwenBridgeProtocol.swift`、`Helper/QwenBridgeMain.swift`、`Helper/QwenBridgeLLM.swift`、`Sources/CompanionCore.swift`、`Sources/BuiltInEngines.swift`、`Sources/main.swift`、`Tests/QwenBridgeTests.swift`、`Tests/LaunchpadTests.swift`：新增 `QwenBridgeTrustTool`（纯 Swift SHA-1 校验、`SecTrustSettingsCopyTrustSettings` / `SetTrustSettings` / `RemoveTrustSettings` 封装）与 `ca-public.crt`/`ca-public.sha1` 公开镜像，拆分 `--defer-trust` / `--skip-trust-remove` 避免 `osascript` 无头会话触发 `-60008`；修复 `extractUpstreamErrorObject` 过滤 `NSNull` 并新增 `/models` 自动拉取与分类；升级 `showQwenBridgeModal` 锁定官方 URL、新增「切换中转站」按钮与 `NSComboBox` 模型下拉/自动检测，并补齐回归单测。
 - `Helper/QwenBridgeProtocol.swift`、`Helper/QwenBridgeMain.swift`、`Sources/BuiltInEngines.swift`、`Sources/main.swift`、`Tests/QwenBridgeTests.swift`、`Tests/LaunchpadTests.swift`：新增共享 `QwenBridgePortConflict` / `QwenBridgePortInspector`（解析 `lsof -nP -F pcn`、macOS 14+ `netstat -anv` `process:pid` 与 macOS 13 数值 `pid`、排除本机自身 `MacQwenBridgeHelper` 与非回环 IP 监听、结构化错误编码回传），接入 `BuiltInQwenBridgeRunner.install` 零 `sudo` 前置预检与双语 `.portConflict` 弹窗（支持就地「复制释放命令」），并补齐对应单测与 UI 回归校验。
 - `Helper/QwenBridgeProtocol.swift`、`Helper/QwenBridgeLLM.swift`、`Helper/QwenBridgeServer.swift`、`Helper/QwenBridgeMain.swift`、`Helper/NOTICE-QwenBridge.txt`：新增原生 Swift Universal 2 免关 SIP 千问定向桥接协议栈、X.509 `nameConstraints` 本地 CA 工具、四格式多模型/绘图客户端、`Network.framework` TLS 1.2+ 服务器、绕过 hosts 的 UDP DNS 透明透传、LaunchDaemon CLI 与 `SirilLM/siri-llm`（MIT）协议致谢声明。
@@ -40,6 +44,7 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 - `README.md`、`README.ja.md`：顶部新增双语 `> [!NOTE]` 测试与发版预告横幅（待新版本发布后可直接移除）。
 
 ### 原因与踩坑
+- 实机 macOS 27.3 登录千问时复现：输入手机号与验证码点登录后，系统 `Anvil` 向 `https://oauth2-open.qianwen.com` 发送带 body 的 `POST` 换取 Token 请求；旧版 `QwenDirectPassthrough.forwardRaw` 复制原始请求头时漏过滤 `content-length` 又追加一行 `Content-Length`，导致阿里 SLB（`alibaba-ga`）按防请求走私策略直接返回 `HTTP/1.1 400 Bad Request`（323 字节 HTML 错误页）；同时旧版 `update-config` 在守护进程存活时仅发 `SIGHUP` 而不检查二进制是否变更，导致升级新版 App 后仍运行旧 Helper。
 - 实机 macOS 27.3 发现两处关键真机坑：（1）`osascript do shell script ... with administrator privileges` 会剥离 Aqua 图形会话，导致 `security add-trusted-cert -d` 内部的 `SecTrustSettingsSetTrustSettings` 被 `com.apple.trust-settings.admin` 拒为 `no user interaction was possible`；且旧版 `ca.sha1` 藏在 `0700` 目录内，非 root 体检无法核验真实信任状态。改为 root 只写 `System.keychain` 与 `0644` 公开证书镜像、GUI 进程在 Aqua 会话中原生调用 `SecTrustSettingsSetTrustSettings` 后彻底根治。（2）OpenAI Responses API 每次成功返回均携带 `"error": null`，Swift `JSONSerialization` 将其解码为非 `nil` 的 `NSNull()`，导致 `if let err = json["error"]` 误报 `上游报错：<null>`。
 - 实机复现发现：Tailscale 即使处于停止状态，只要曾配置过 `tailscale serve`，其 macOS 系统网络扩展（root 权限 `io.tailscale.ipn.macsys.network-extension`）仍会持续监听 `*.443`；旧版仅在提权后执行默认表格格式 `lsof` 检测，既让用户白输一次密码，又把进程名截断成晦涩的 `io.tailsc`，且无法区分非回环网卡绑定与本机 `127.0.0.1`/`::1` 冲突。借助非 root 可见的 `netstat -anv -p tcp` 搭配 `ps -ww -p <pid> -o comm=` 即可在提权前精准定位并给出可复制的一键释放命令。
 - macOS 27.3 国行 Mac 若不想关 SIP 装 `RegionSpoof.kext`（或想在保留 iOS App 兼容的前提下使用 GPT / Claude / Gemini），系统设置中的「使用千问」会由 `BlackPowderInferenceExtension`（`_modelmanagerd` 进程）请求阿里千问 3 域名；因此本地限定 CA 必须写入 `/Library/Keychains/System.keychain`（系统级信任）而非用户钥匙串，且必须使用 `RSA-2048 + SHA-256` 并分离 `csr.cnf` / `ext.cnf` 避免 LibreSSL 默认 SHA-1 导致 `SecTrustEvaluateWithError` 报 `-67735`；同时 `hosts` 写入统一操作真实文件 `/private/etc/hosts`（避开 `/etc` 符号链接校验误伤），`DispatchSourceSignal` 保持模块级强引用防 `-O` ARC 提前释放破坏 `SIGHUP` 热重载。
@@ -50,7 +55,7 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 ### 验证方式
 - 在真机 macOS 27.3（`26C62`）运行 `bash build.sh /tmp/MacOverseas-verify.app` 与 `SKIP_DMG_LAYOUT=1 bash Tools/package.sh /tmp/MacOverseas-pkg-verify` + `hdiutil verify`：
   - `rules.json` 同步通过，21/21 `CompanionCore` 与 Swift↔JS 一致性单测通过；
-  - 6/6 `QwenBridge` 零 `sudo` 单测全部通过（含真实 RSA-2048 `nameConstraints` CA + `ca.key` 粉碎校验 + `SecTrustEvaluateWithError` 放行千问 3 域名并拒绝 `apple.com`、hosts 幂等读写、四格式 LLM 解析、`127.0.0.1` 临时端口真实 TLS 1.2+ 端到端校验，以及 `lsof -F pcn` / macOS 13 & 14+ `netstat -anv` 端口 443 冲突解析与友好服务名映射校验）；
+  - 6/6 `QwenBridge` 零 `sudo` 单测全部通过（含真实 RSA-2048 `nameConstraints` CA + `ca.key` 粉碎校验 + `SecTrustEvaluateWithError` 放行千问 3 域名并拒绝 `apple.com`、hosts 幂等读写、四格式 LLM 解析、`127.0.0.1` 临时端口真实 TLS 1.2+ 端到端校验、OAuth `POST`/空体 `GET` 上游透传单一 `Content-Length`/`Host` 序列化回归校验，以及 `lsof -F pcn` / macOS 13 & 14+ `netstat -anv` 端口 443 冲突解析与友好服务名映射校验）；
   - 全套 Launchpad UI 与中/日双语回归单测通过；
   - Universal 2（`x86_64` + `arm64`）主程序与 `MacQwenBridgeHelper` 编译、SHA-256 固化核对、严格 Ad-hoc 验签及 DMG/ZIP/SHA-256 打包完整性校验全部通过（全程零 `sudo`，未修改宿主机系统配置）。
 - 核对 `AGENTS.md`、`Tools/loop/README.md`、`CHANGELOG.md` 差异与 T3 Code Loop 1 / Loop 2 定时任务更新结果。

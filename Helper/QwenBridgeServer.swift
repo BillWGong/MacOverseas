@@ -297,6 +297,38 @@ enum QwenDirectPassthrough {
         return nil
     }
 
+    /// Serializes an incoming HTTP/1.1 request for transparent upstream relay without duplicating
+    /// `Content-Length` / `Host` or forwarding hop-by-hop headers (Alibaba SLB rejects duplicate
+    /// `Content-Length` with HTTP 400 per RFC 7230 §3.3.2, breaking Qwen OAuth token exchange).
+    static func buildUpstreamRequest(_ request: QwenHTTPRequest, host: String) -> Data {
+        let upperMethod = request.method.uppercased()
+        let strippedHeaders: Set<String> = [
+            "connection",
+            "proxy-connection",
+            "keep-alive",
+            "transfer-encoding",
+            "content-length",
+            "host",
+            "te",
+            "trailer",
+            "upgrade",
+            "expect",
+        ]
+        var reqStr = "\(request.method) \(request.path) HTTP/1.1\r\n"
+        reqStr += "Host: \(host)\r\n"
+        for (k, v) in request.rawHeaders {
+            if strippedHeaders.contains(k.lowercased()) { continue }
+            reqStr += "\(k): \(v)\r\n"
+        }
+        if !request.body.isEmpty || upperMethod == "POST" || upperMethod == "PUT" || upperMethod == "PATCH" {
+            reqStr += "Content-Length: \(request.body.count)\r\n"
+        }
+        reqStr += "Connection: close\r\n\r\n"
+        var wireReq = Data(reqStr.utf8)
+        wireReq.append(request.body)
+        return wireReq
+    }
+
     /// Relays an unhandled HTTP/1.1 request to the real upstream TLS host (resolved bypassing `/etc/hosts`)
     /// so Qwen OAuth sign-in, token refreshes, and disabled features continue working seamlessly.
     static func forwardRaw(_ request: QwenHTTPRequest, timeout: TimeInterval = 30) -> Data {
@@ -327,19 +359,7 @@ enum QwenDirectPassthrough {
             }
         }
 
-        var reqStr = "\(request.method) \(request.path) HTTP/1.1\r\n"
-        var hasHost = false
-        for (k, v) in request.rawHeaders {
-            let low = k.lowercased()
-            if low == "connection" || low == "proxy-connection" || low == "transfer-encoding" { continue }
-            if low == "host" { hasHost = true }
-            reqStr += "\(k): \(v)\r\n"
-        }
-        if !hasHost { reqStr += "Host: \(host)\r\n" }
-        if !request.body.isEmpty { reqStr += "Content-Length: \(request.body.count)\r\n" }
-        reqStr += "Connection: close\r\n\r\n"
-        var wireReq = Data(reqStr.utf8)
-        wireReq.append(request.body)
+        let wireReq = buildUpstreamRequest(request, host: host)
 
         func readLoop() {
             conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, isComplete, err in
