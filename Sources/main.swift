@@ -179,6 +179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var heading: NSTextField!
     private var statusBadge: GlassBadgePill!
+    private var recoveryButton: LaunchActionButton!
     private var batchAIButton: LaunchActionButton!
     private var qwenBridgeHomeButton: LaunchActionButton!
     private var macGPSButton: LaunchActionButton!
@@ -218,11 +219,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if GlassMotion.enabled {
             window.alphaValue = 0
             surface.layoutSubtreeIfNeeded()
-            let controls: [NSView] = [macGPSButton, cleanlinessButton, feedbackButton, starButton, languageButton, moreButton, heading, statusBadge]
+            let controls: [NSView] = [macGPSButton, cleanlinessButton, feedbackButton, starButton, languageButton, moreButton, heading, statusBadge, recoveryButton]
             for (index, control) in controls.enumerated() {
                 GlassMotion.enter(control, delay: Double(index) * 0.012)
             }
-            for (index, id) in ScenarioID.allCases.enumerated() {
+            for (index, id) in ScenarioID.launchpadTiles.enumerated() {
                 if let tile = tiles[id] { GlassMotion.enter(tile, delay: 0.028 + Double(index) * 0.024) }
             }
         }
@@ -379,16 +380,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         grid.place(statusBadge, 28, 80, 110, 20)
         statusBadge.setLoading(true)
 
+        recoveryButton = grid.place(
+            LaunchActionButton(L("安全回退", ja: "安全な復元"), symbol: "arrow.counterclockwise", symbolTint: .secondaryLabelColor) { [weak self] _ in
+                self?.openRecoveryCard()
+            },
+            572, 48, 100, 36
+        )
+        recoveryButton.font = .systemFont(ofSize: 12.5, weight: .medium)
+        recoveryButton.toolTip = L(
+            "安全回退与系统升级准备：一键恢复定位与国家码、还原地区、清理千问桥接或卸载区码扩展 (⌘0)",
+            ja: "安全な復元・OS 更新準備：位置・国コード復元、システム地域復元、Qwen ブリッジ／地域拡張の解除 (⌘0)"
+        )
+        recoveryButton.isEnabled = false
+
         qwenBridgeHomeButton = grid.place(
             LaunchActionButton(L("免 SIP 换大模型", ja: "SIP 不要モデル切替"), symbol: "bolt.shield.fill", symbolTint: .controlAccentColor) { [weak self] _ in
                 self?.showQwenBridgeModal()
             },
-            354, 48, 156, 36
+            378, 48, 154, 36
         )
         qwenBridgeHomeButton.font = .systemFont(ofSize: 12.5, weight: .semibold)
         qwenBridgeHomeButton.toolTip = L(
-            "免关 SIP、免 Surge，内置千问定向桥接直连 GPT / Claude / Gemini（仅转发千问 3 域名）",
-            ja: "SIP・Surge 不要で Qwen 枠を GPT / Claude / Gemini へ切替（Qwen 3 ドメイン限定）"
+            "macOS 27.3+ 专有：免关 SIP、免 Surge，内置千问定向桥接直连 GPT / Claude / Gemini（仅转发千问 3 域名）",
+            ja: "macOS 27.3+ 専用：SIP・Surge 不要で Qwen 枠を GPT / Claude / Gemini へ切替（Qwen 3 ドメイン限定）"
         )
         qwenBridgeHomeButton.isEnabled = false
         qwenBridgeHomeButton.setVisible(false)
@@ -397,19 +411,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             LaunchActionButton(L("交给 AI 全搞定", ja: "AI におまかせ"), symbol: "sparkles", primary: true) { [weak self] _ in
                 self?.handoffToAI(nil)
             },
-            518, 48, 154, 36
+            538, 48, 134, 36
         )
+        batchAIButton.font = .systemFont(ofSize: 12.5, weight: .semibold)
         batchAIButton.toolTip = L(
             "一键打包所有未完成待办，复制后发给电脑上的 AI 帮你全办完 (⇧⌘P)",
             ja: "未完了ステップをまとめてコピーし、PC 上の AI へワンクリックで依頼 (⇧⌘P)"
         )
         batchAIButton.isEnabled = false
         batchAIButton.setVisible(false)
+        layoutHeaderActions(hasPending: false, showQBHome: false)
 
-        for (i, scenario) in ScenarioID.allCases.enumerated() {
+        for (i, scenario) in ScenarioID.launchpadTiles.enumerated() {
             let tile = LaunchTileButton(scenario, index: i) { [weak self] in self?.openTile(scenario) }
             tile.toolTip = scenario.tileCaption
-            grid.place(tile, 28 + CGFloat(i % 4) * 164, 114 + CGFloat(i / 4) * 134, 152, 122)
+            grid.place(tile, 28 + CGFloat(i % 3) * 220, 114 + CGFloat(i / 3) * 134, 204, 122)
             tiles[scenario] = tile
         }
     }
@@ -485,6 +501,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateLanguageButtonMetadata()
         moreButton?.setAccessibilityLabel(L("更多", ja: "その他"))
         moreButton?.toolTip = L("更多", ja: "その他")
+        recoveryButton?.updateAppearance(title: L("安全回退", ja: "安全な復元"))
+        recoveryButton?.toolTip = L(
+            "安全回退与系统升级准备：一键恢复定位与国家码、还原地区、清理千问桥接或卸载区码扩展 (⌘0)",
+            ja: "安全な復元・OS 更新準備：位置・国コード復元、システム地域復元、Qwen ブリッジ／地域拡張の解除 (⌘0)"
+        )
         batchAIButton?.updateAppearance(title: L("交给 AI 全搞定", ja: "AI におまかせ"))
         batchAIButton?.toolTip = L(
             "一键打包所有未完成待办，复制后发给电脑上的 AI 帮你全办完 (⇧⌘P)",
@@ -497,6 +518,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             apply(snapshot: currentState.snapshot, confirmed: currentState.manualConfirmed, preserveLastChecked: true)
         } else {
             heading?.stringValue = L("你要解锁什么？", ja: "何を有効にしますか？")
+            layoutHeaderActions(hasPending: false, showQBHome: false)
             cleanlinessButton?.updateAppearance(title: L("网络体检中…", ja: "回線診断中…"), symbol: "ellipsis.circle", symbolTint: .secondaryLabelColor)
             statusBadge?.update(text: L("正在体检…", ja: "診断中…"), tint: .secondaryLabelColor, width: 110...250)
         }
@@ -528,9 +550,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         edit.addItem(withTitle: L("全选", ja: "すべてを選択"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
 
         let launch = submenu(L("功能", ja: "機能"))
-        for (i, sc) in ScenarioID.allCases.enumerated() {
+        for (i, sc) in ScenarioID.launchpadTiles.enumerated() {
             launch.addItem(MenuClosureItem(sc.tileCaption, key: String(i + 1)) { [weak self] in self?.openTile(sc) })
         }
+        launch.addItem(.separator())
+        launch.addItem(MenuClosureItem(L("安全回退与升级准备…", ja: "安全な復元・更新準備…"), key: "0") { [weak self] in self?.openRecoveryCard() })
 
         let tools = submenu(L("操作", ja: "操作"))
         tools.addItem(MenuClosureItem(L("重新检测", ja: "再診断"), key: "r") { [weak self] in self?.refreshAll() })
@@ -568,12 +592,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if let state, !checking {
             menu.addItem(.separator())
+            menu.addItem(MenuClosureItem(L("安全回退与升级准备…", ja: "安全な復元・更新準備…"), key: "0") { [weak self] in
+                self?.openRecoveryCard()
+            })
             menu.addItem(MenuClosureItem(L("网络纯净度体检…", ja: "ネットワーク清浄度診断…"), key: "k") { [weak self] in
                 self?.showProxyCleanlinessModal()
             })
-            menu.addItem(MenuClosureItem(L("千问借壳换大模型（免关 SIP）…", ja: "Qwen ブリッジでモデル切替（SIP 不要）…")) { [weak self] in
-                self?.showQwenBridgeModal()
-            })
+            if state.snapshot.isEligibleForQwenBridgeUI {
+                menu.addItem(MenuClosureItem(L("千问借壳换大模型（免关 SIP · 27.3+）…", ja: "Qwen ブリッジでモデル切替（SIP 不要 · 27.3+）…")) { [weak self] in
+                    self?.showQwenBridgeModal()
+                })
+            }
             menu.addItem(MenuClosureItem(L("查看脱敏体检详情", ja: "匿名化診断レポートを表示")) { [weak self] in
                 self?.showDocument(title: L("脱敏体检详情（不含坐标与 IP）", ja: "匿名化診断レポート（座標・実IPなし）"), text: state.sanitizedReport)
             })
@@ -612,10 +641,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let token = refreshToken
         dismissOverlay()
         checking = true
+        recoveryButton.isEnabled = false
         batchAIButton.isEnabled = false
         batchAIButton.setVisible(false)
         qwenBridgeHomeButton.isEnabled = false
         qwenBridgeHomeButton.setVisible(false)
+        layoutHeaderActions(hasPending: false, showQBHome: false)
         cleanlinessButton.isEnabled = false
         cleanlinessButton.setLoading(true)
         cleanlinessButton.updateAppearance(title: L("网络体检中…", ja: "回線診断中…"), symbol: "ellipsis.circle", symbolTint: .secondaryLabelColor)
@@ -690,7 +721,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         passive.seenAnyPending = passive.seenAnyPending || observed.seenAnyPending
         starFlags = passive
 
-        for (index, sc) in ScenarioID.allCases.enumerated() {
+        for (index, sc) in ScenarioID.launchpadTiles.enumerated() {
             tiles[sc]?.setStatus(nextState.status(for: sc), delay: Double(index) * 0.026)
         }
 
@@ -718,11 +749,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         batchAIButton.setVisible(hasPending)
 
         let qb = snapshot.qwenBridge
-        let showQBHome = qb.installed || snapshot.isChinaAITrackBlockingChatGPT
-        heading.frame = NSRect(x: 28, y: 46, width: showQBHome ? 318 : 440, height: 34)
-        qwenBridgeHomeButton.frame = hasPending
-            ? NSRect(x: 354, y: 48, width: 156, height: 36)
-            : NSRect(x: 518, y: 48, width: 154, height: 36)
+        let showQBHome = snapshot.isEligibleForQwenBridgeUI
+        recoveryButton.isEnabled = (overlay == nil)
+        layoutHeaderActions(hasPending: hasPending, showQBHome: showQBHome)
         if qb.running {
             qwenBridgeHomeButton.updateAppearance(
                 title: L("千问桥接 · 运行中", ja: "Qwen 橋 · 稼働中"),
@@ -743,8 +772,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
         }
         qwenBridgeHomeButton.toolTip = L(
-            "免关 SIP、免 Surge，内置千问定向桥接直连 GPT / Claude / Gemini（仅转发千问 3 域名）",
-            ja: "SIP・Surge 不要で Qwen 枠を GPT / Claude / Gemini へ切替（Qwen 3 ドメイン限定）"
+            "macOS 27.3+ 专有：免关 SIP、免 Surge，内置千问定向桥接直连 GPT / Claude / Gemini（仅转发千问 3 域名）",
+            ja: "macOS 27.3+ 専用：SIP・Surge 不要で Qwen 枠を GPT / Claude / Gemini へ切替（Qwen 3 ドメイン限定）"
         )
         qwenBridgeHomeButton.isEnabled = overlay == nil && showQBHome
         qwenBridgeHomeButton.setVisible(showQBHome)
@@ -754,6 +783,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             GlassMotion.crossfade(heading)
             heading.stringValue = title
         }
+    }
+
+    private func openRecoveryCard() {
+        guard !checking, !busyOperation, let state else { NSSound.beep(); return }
+        showRecoveryCard(state.snapshot)
+    }
+
+    private func layoutHeaderActions(hasPending: Bool, showQBHome: Bool) {
+        let rightEdge: CGFloat = 672
+        let gap: CGFloat = 6
+        let batchW: CGFloat = 134
+        let qbW: CGFloat = 154
+        let recW: CGFloat = AppLanguageManager.current == .ja ? 108 : 100
+
+        var cursor = rightEdge
+        if hasPending {
+            batchAIButton.frame = NSRect(x: cursor - batchW, y: 48, width: batchW, height: 36)
+            cursor -= (batchW + gap)
+        } else {
+            batchAIButton.frame = NSRect(x: rightEdge - batchW, y: 48, width: batchW, height: 36)
+        }
+        if showQBHome {
+            qwenBridgeHomeButton.frame = NSRect(x: cursor - qbW, y: 48, width: qbW, height: 36)
+            cursor -= (qbW + gap)
+        } else {
+            qwenBridgeHomeButton.frame = NSRect(x: cursor - qbW, y: 48, width: qbW, height: 36)
+        }
+        recoveryButton.frame = NSRect(x: cursor - recW, y: 48, width: recW, height: 36)
+        let headingMaxW = max(180, recoveryButton.frame.minX - 28 - 10)
+        heading.frame = NSRect(x: 28, y: 46, width: headingMaxW, height: 34)
     }
 
     // MARK: - Modal Overlay Presentation
@@ -774,8 +833,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         starButton.isEnabled = true
         languageButton.isEnabled = true
         moreButton.isEnabled = true
+        recoveryButton.isEnabled = !checking && state != nil
         batchAIButton.isEnabled = !checking && state?.pendingScenarios.isEmpty == false
-        let showQBHome = state.map { $0.snapshot.qwenBridge.installed || $0.snapshot.isChinaAITrackBlockingChatGPT } ?? false
+        let showQBHome = state?.snapshot.isEligibleForQwenBridgeUI ?? false
         qwenBridgeHomeButton.isEnabled = !checking && showQBHome
         window.makeFirstResponder(nil)
     }
@@ -789,6 +849,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             surface.setDimmed(true)
         }
         for tile in tiles.values { tile.isEnabled = false }
+        recoveryButton.isEnabled = false
         batchAIButton.isEnabled = false
         qwenBridgeHomeButton.isEnabled = false
         macGPSButton.isEnabled = false
@@ -897,7 +958,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 )
                 return
             }
-            if scenario == .chatgptExtension && state.snapshot.qwenBridge.installed {
+            if (scenario == .appleIntelligence || scenario == .chatgptExtension) && state.snapshot.qwenBridge.installed {
                 let qb = state.snapshot.qwenBridge
                 let qbNote = qb.running
                     ? L("\n\n免关 SIP 千问桥接运行中（\(qb.provider.uppercased()) · \(qb.model)），已覆盖 Siri 对话、写作工具、视觉智能与画图。", ja: "\n\nSIP 不要 Qwen ブリッジが稼働中（\(qb.provider.uppercased()) · \(qb.model)）。Siri・作文・視覚・画像生成に対応しています。")
@@ -940,39 +1001,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 : L("（共 \(total) 步）", ja: "（全 \(total) ステップ）")
 
             let showCDNFooter = (scenario == .appleIntelligence && state.shouldShowAppleCDNNotice)
-            if scenario == .chatgptExtension {
+            let showQwenBridgeChoice = (scenario == .appleIntelligence || scenario == .chatgptExtension)
+                && state.snapshot.isEligibleForQwenBridgeUI
+            if showQwenBridgeChoice {
                 let qb = state.snapshot.qwenBridge
-                let qbPrimary = state.snapshot.isChinaAITrackBlockingChatGPT || qb.installed
                 let qbTitle: String
                 let qbSymbol: String
-                let qbTint: NSColor
                 if qb.running {
                     qbTitle = L("管理千问桥接", ja: "Qwen 橋を管理")
                     qbSymbol = "checkmark.shield.fill"
-                    qbTint = .systemGreen
                 } else if qb.installed {
                     qbTitle = L("重新启用千问桥接", ja: "Qwen 橋を再起動")
                     qbSymbol = "exclamationmark.shield.fill"
-                    qbTint = .systemOrange
                 } else {
                     qbTitle = L("免 SIP 换大模型", ja: "SIP 不要モデル切替")
                     qbSymbol = "bolt.shield.fill"
-                    qbTint = .controlAccentColor
                 }
 
-                let body = presentPopover(width: 520, height: 236)
+                let body = presentPopover(width: 520, height: showCDNFooter ? 270 : 236)
                 body.place(NSImageView(image: scenario.launchIcon), 18, 16, 54, 54).imageScaling = .scaleProportionallyUpOrDown
                 body.addText(L("\(scenario.tileCaption) · 差 \(todo.count) 步", ja: "\(scenario.tileCaption) · 残り \(todo.count) 件"), 82, 16, 388, 24, size: 17, weight: .semibold, alignment: .left)
                 body.addText(action.summary + " " + progressText, 82, 42, 416, 48, size: 12.5, secondary: true, alignment: .left)
 
-                let qbTile = makeChoiceTile(qbTitle, symbol: qbSymbol, primary: qbPrimary, symbolTint: qbPrimary ? nil : qbTint) { [weak self] _ in
+                let qbTile = makeChoiceTile(qbTitle, symbol: qbSymbol, primary: true, symbolTint: nil) { [weak self] _ in
                     self?.showQwenBridgeModal()
                 }
                 qbTile.toolTip = L(
-                    "免关 SIP、免 Surge，将国行千问无感桥接为 GPT / Claude / Gemini 等任意大模型",
-                    ja: "SIP・Surge 不要で Qwen 枠を GPT / Claude / Gemini へ切替"
+                    "macOS 27.3+ 专有：免关 SIP、免 Surge，将国行千问无感桥接为 GPT / Claude / Gemini 等任意大模型",
+                    ja: "macOS 27.3+ 専用：SIP・Surge 不要で Qwen 枠を GPT / Claude / Gemini へ切替"
                 )
-                let aiTile = makeChoiceTile(L("一键交给 AI 全搞定", ja: "AI におまかせ"), symbol: "sparkles", primary: !qbPrimary) { [weak self] _ in
+                let aiTile = makeChoiceTile(L("一键交给 AI 全搞定", ja: "AI におまかせ"), symbol: "sparkles", primary: false) { [weak self] _ in
                     self?.handoffToAI(scenario)
                 }
                 let ownLabel = (first.isManualCheckable && todo.count == 1)
@@ -994,7 +1052,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 } else {
                     body.place(group, 18, 102, 484, 116)
                 }
-                window.makeFirstResponder(qbPrimary ? qbTile : aiTile)
+                if showCDNFooter {
+                    let cdnTitle = state.snapshot.appleCDNSpeedup.hostsSpeedupActive
+                        ? L("Apple 模型 CDN 临时加速生效中 · 点击管理或还原", ja: "Apple モデル CDN 一時高速化が有効 · 管理・復元")
+                        : L("模型下载卡 13%？查看 CDN 直连国内满速方案", ja: "モデル取得が 13% で停止？CDN 直結高速化を見る")
+                    let cdnBtn = LaunchActionButton(cdnTitle, symbol: "bolt.horizontal.circle", symbolTint: .systemOrange) { [weak self] _ in
+                        self?.showAppleCDNSpeedupModal()
+                    }
+                    cdnBtn.font = .systemFont(ofSize: 12, weight: .medium)
+                    body.place(cdnBtn, 18, 226, 484, 30)
+                }
+                window.makeFirstResponder(qbTile)
                 return
             }
 
@@ -1613,7 +1681,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 ja: "● 稼働中（PID \(status.pid ?? 0)）· \(status.provider.uppercased()) / \(status.model) · Qwen 3 ドメイン限定 CA"
             )
             subColor = .systemGreen
-        } else if let snap, !snap.isChinaAITrackBlockingChatGPT && !status.installed {
+        } else if let snap, !snap.isEligibleForQwenBridgeUI {
             subtitle = L(
                 "提示：本机已在海外轨（直接用原生 ChatGPT）；千问桥接仅在 27.3 国行千问轨生效。",
                 ja: "ヒント：この Mac はすでに海外枠です。Qwen ブリッジは 27.3 中国本土枠専用です。"
@@ -2918,8 +2986,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             tint = .systemOrange
             titleText = L("大满贯！本机全部外区功能已解锁", ja: "コンプリート！すべての海外機能が利用可能です")
             descText = L(
-                "Apple 智能、ChatGPT 扩展、Apple News、国际版地图等全套外区生态已全部就绪。软件全程免费开源、用爱发电，去 GitHub 点一颗 Star，给我们持续打磨免费黑科技软件增加动力。",
-                ja: "Apple Intelligence、ChatGPT 拡張、Apple News、海外版マップまですべて準備完了です。完全無料・オープンソースで継続開発していますので、GitHub で Star を押して応援していただけると嬉しいです。"
+                "Apple 智能、Apple News、国际版地图、聚焦与天气等 6 大外区生态已全部就绪。软件全程免费开源、用爱发电，去 GitHub 点一颗 Star，给我们持续打磨免费黑科技软件增加动力。",
+                ja: "Apple Intelligence、Apple News、海外版マップ、Spotlight・天気など 6 つの海外機能がすべて準備完了です。完全無料・オープンソースで継続開発していますので、GitHub で Star を押して応援していただけると嬉しいです。"
             )
             primaryLabel = L("前往 GitHub 点 Star 支持作者", ja: "GitHub で Star を押して応援する")
             hudText = L("已打开 GitHub 项目页，感谢你的 Star 支持，我们会持续免费更新", ja: "GitHub ページを開きました。Star でのご支援ありがとうございます！")

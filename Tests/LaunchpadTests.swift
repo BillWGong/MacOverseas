@@ -339,10 +339,13 @@ import QuartzCore
         precondition(betaState.compactStatusChipText.contains("Beta"))
         precondition(betaState.availableNote(for: .appleIntelligence).contains("测试版"))
 
-        // 4. Native UI tile grid, hit-testing, modal choice, recovery guide, AI copy & manual confirm flow
+        // 4. Native UI 3x2 6-tile grid, header recovery button, hit-testing, modal choice, recovery guide & AI copy flow
         let rootView = app.window.contentView!
         let tiles = (rootView as! LaunchpadBackdropView).grid.subviews.compactMap { $0 as? LaunchTileButton }
-        precondition(tiles.count == 8)
+        precondition(tiles.count == 6, "home launchpad must render 6 core unlock tiles in 3x2 grid, got \(tiles.count)")
+        precondition(tiles[0].frame.minX == 28 && tiles[2].frame.maxX == 672, "3x2 tile grid must stay symmetric with 28px side margins")
+        precondition(tiles[0].frame.width == 204 && tiles[0].frame.height == 122, "3x2 tiles must use 204x122 geometry")
+        precondition(tiles[3].frame.minY > tiles[0].frame.maxY, "second row must sit cleanly below first row")
         precondition(!GlassMotion.enabled && tiles.allSatisfy { $0.status == .checking })
 
         // The center must stay fixed even for non-default AppKit anchors and odd panel sizes.
@@ -381,15 +384,18 @@ import QuartzCore
         let grid = (rootView as! LaunchpadBackdropView).grid
         let badge = grid.subviews.compactMap { $0 as? GlassBadgePill }.first!
         let score = findButton("网络体检中…", inside: grid) as! LaunchActionButton
+        let recoveryBtn = findButton("安全回退", inside: grid)!
         let batch = findButton("交给 AI 全搞定", inside: grid)!
-        precondition(badge.isLoading && score.isLoading && !score.isEnabled && batch.isHidden)
+        let qbHomeInitial = findButton("免 SIP 换大模型", inside: grid)!
+        precondition(badge.isLoading && score.isLoading && !score.isEnabled && !recoveryBtn.isEnabled && batch.isHidden && qbHomeInitial.isHidden)
         precondition(badge.frame.width == 110)
 
-        // Verify CH/A recovery guide opens in-app cleanly
+        // Verify non-27.3 CH/A Mac hides QwenBridge UI completely and opens 2-card recovery guide in-app cleanly
+        precondition(!chLockedSIP.isEligibleForQwenBridgeUI, "macOS 27.2.1 CH/A must not expose 27.3+ QwenBridge UI")
         app.apply(snapshot: chLockedSIP, confirmed: [])
-        precondition(!badge.isLoading && !score.isLoading && score.isEnabled && !batch.isHidden)
+        precondition(!badge.isLoading && !score.isLoading && score.isEnabled && recoveryBtn.isEnabled && !batch.isHidden && qbHomeInitial.isHidden)
         precondition((110...250).contains(badge.frame.width))
-        for button in [batch, tiles[0]] {
+        for button in [recoveryBtn, batch, tiles[0]] {
             let frame = button.frame
             button.highlight(true)
             let center = NSPoint(x: button.bounds.midX, y: button.bounds.midY)
@@ -398,11 +404,12 @@ import QuartzCore
             button.highlight(false)
             precondition(!button.isHighlighted && button.frame == frame)
         }
-        for (tile, id) in zip(tiles, ScenarioID.allCases) {
+        for (tile, id) in zip(tiles, ScenarioID.launchpadTiles) {
             precondition(tile.status == chLockedState.status(for: id))
         }
         tiles[0].performClick(nil)
         let previous = app.overlay!
+        precondition(previous.body.frame.width == 468 && findButton("免 SIP 换大模型", inside: previous.body) == nil, "non-27.3 CH/A Apple Intelligence modal must stay pure 2-card without QwenBridge")
         click("软件内直接搞定")
         precondition(previous !== app.overlay && previous.superview == nil)
         precondition(previous.hitTest(NSPoint(x: 100, y: 100)) == nil)
@@ -410,12 +417,12 @@ import QuartzCore
         click("复制恢复模式命令")
         precondition(board.string(forType: .string) == "csrutil enable --without kext")
         click("关闭")
-        precondition(app.overlay == nil && tiles.allSatisfy { $0.isEnabled })
+        precondition(app.overlay == nil && tiles.allSatisfy { $0.isEnabled } && recoveryBtn.isEnabled)
         let pt = tiles[0].convert(NSPoint(x: 66, y: 61), to: rootView.superview)
         precondition(rootView.hitTest(pt) === tiles[0])
 
-        // Verify overseas batch handoff, emoji-free AI selector buttons (including Gemini / DeepSeek / ChatGPT Web / More AI), & manual confirmation
-        app.apply(snapshot: snap, confirmed: ["gpt.step2"])
+        // Verify overseas batch handoff, emoji-free AI selector buttons (including Gemini / DeepSeek / ChatGPT Web / More AI)
+        app.apply(snapshot: snap, confirmed: [])
         rootView.layoutSubtreeIfNeeded()
         click("交给 AI 全搞定")
         precondition(board.string(forType: .string) == batchPrompt)
@@ -426,18 +433,22 @@ import QuartzCore
         precondition(findButton("自动 ⌘V：关", inside: app.overlay!.body) != nil || findButton("自动 ⌘V：开", inside: app.overlay!.body) != nil)
         click("关闭")
 
+        // Overseas all-ready Mac: all 6 core tiles ready immediately, no QwenBridge clutter, batch AI hidden, recovery button right-aligned
         let readySnap = makeSnapshot(region: overseas)
+        precondition(!readySnap.isEligibleForQwenBridgeUI, "overseas Mac must not expose 27.3 QwenBridge UI")
         app.apply(snapshot: readySnap, confirmed: [])
-        tiles[1].performClick(nil)
-        click("我花 30 秒自己点")
-        click("我已确认完成")
+        rootView.layoutSubtreeIfNeeded()
         precondition(app.state!.pendingScenarios.isEmpty)
-        // Completing the final pending step triggers the one-time "All Unlocked" Star celebration modal!
-        precondition(app.overlay != nil)
-        precondition(findButton("前往 GitHub 点 Star 支持作者", inside: app.overlay!.body) != nil)
-        precondition(findButton("已就绪，先用起来", inside: app.overlay!.body) != nil)
-        click("已就绪，先用起来")
-        precondition(app.overlay == nil && findButton("交给 AI 全搞定", inside: rootView)!.isHidden)
+        precondition(app.overlay == nil && findButton("交给 AI 全搞定", inside: rootView)!.isHidden && qbHomeInitial.isHidden)
+        precondition(recoveryBtn.frame.maxX == 672, "recovery button aligns flush to right margin when batch AI and QwenBridge are hidden")
+
+        // Overseas Mac with Hong Kong OpenAI block surfaces concise ChatGPT node tip inside Apple Intelligence available note
+        let hkOpenAISnap = makeSnapshot(region: overseas, probes: makeProbes(chatgpt: .blocked(detail: "出口 HK（OpenAI 不支持）")))
+        let hkOpenAIState = LaunchpadState(snapshot: hkOpenAISnap, manualConfirmed: [])
+        precondition(hkOpenAIState.availableNote(for: .appleIntelligence).contains("OpenAI") && hkOpenAIState.availableNote(for: .appleIntelligence).contains("香港"))
+        precondition(LaunchpadState(snapshot: makeSnapshot(region: overseas), manualConfirmed: []).relatedProxyScenarios(for: [.appleIntelligence]).isEmpty)
+        let pendingAIOverseas = makeSnapshot(region: overseas, probes: makeProbes(siri: .failed(detail: "timeout"), pccRelay: .failed(detail: "timeout")))
+        precondition(LaunchpadState(snapshot: pendingAIOverseas, manualConfirmed: []).relatedProxyScenarios(for: [.appleIntelligence]).contains(.chatgptExtension), "overseas Apple Intelligence proxy rules must include ChatGPT extension rules")
 
         // Verify Proxy Cleanliness titlebar pill, modal overlay, metric tiles, Apple CDN strip, and sanitized copy
         click("纯净度 72 · 较纯净")
@@ -489,7 +500,7 @@ import QuartzCore
         )
         app.apply(snapshot: slowCDNSnap, confirmed: ["gpt.step2"])
         precondition(app.state!.shouldShowAppleCDNNotice)
-        tiles[7].performClick(nil) // Recovery card shows restore CDN button when hostsSpeedupActive
+        click("安全回退") // Header recovery button shows restore CDN button when hostsSpeedupActive
         precondition(findButton("一键还原 Apple CDN 临时加速", inside: app.overlay!.body) != nil)
         click("关闭")
         tiles[0].performClick(nil) // Apple Intelligence available modal offers CDN speedup management
@@ -737,7 +748,7 @@ import QuartzCore
 
         // Verify zero-sudo locale restore button surfaces in Recovery modal when AppleLocale backup exists
         prefs.set("ja_JP", forKey: "originalAppleLocaleBackup")
-        tiles[7].performClick(nil)
+        click("安全な復元")
         rootView.layoutSubtreeIfNeeded()
         precondition(findButton("システム地域のみ復元（パスワード不要）", inside: app.overlay!.body) != nil, "Recovery modal exposes zero-sudo region restore when backed up")
         click("閉じる")
@@ -943,19 +954,38 @@ import QuartzCore
         precondition(app.overlay != nil && findButton("复制释放命令", inside: app.overlay!.body) == nil, "generic portConflict modal must not show copy command button")
         click("好的")
 
-        // CH/A 27.3 Qwen-track Mac without bridge: Home screen shows prominent 1-click button AND ChatGPT modal elevates it to #1 primary choice tile
+        // Intel CH/A Mac on macOS 27.3 must NOT expose QwenBridge UI (Apple Intelligence is Apple Silicon only)
+        let intel273CH = makeSnapshot(region: .chinaMainland(code: "CH/A"), isArm64: false, eligibility: qwenCHLocked.eligibility)
+        precondition(!intel273CH.isEligibleForQwenBridgeUI, "Intel Mac must never expose QwenBridge UI")
+
+        // CH/A 27.3 Qwen-track Mac without bridge: Home screen shows prominent 1-click button AND Apple Intelligence modal elevates it to #1 primary choice tile
+        precondition(qwenCHLocked.isEligibleForQwenBridgeUI, "27.3 CH/A Qwen-track Apple Silicon Mac must expose QwenBridge UI")
         app.apply(snapshot: qwenCHLocked, confirmed: ["gpt.step2"])
         rootView.layoutSubtreeIfNeeded()
         let qbHomeBtn = findButton("免 SIP 换大模型", inside: rootView)
         precondition(qbHomeBtn != nil && !qbHomeBtn!.isHidden, "CH/A Qwen-track Mac must expose prominent 免 SIP 换大模型 button on home screen")
+        // Verify zero overlap and zero truncation across heading + all 3 header buttons in Chinese
+        let headingLabel = grid.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == "你要解锁什么？" }!
+        let zhHeadingW = ceil((headingLabel.stringValue as NSString).size(withAttributes: [.font: headingLabel.font!]).width)
+        precondition(zhHeadingW <= headingLabel.frame.width, "zh heading truncated: \(zhHeadingW) > \(headingLabel.frame.width)")
+        precondition(headingLabel.frame.maxX + 8 <= recoveryBtn.frame.minX, "zh heading overlaps recovery button")
+        precondition(recoveryBtn.frame.maxX + 4 <= qbHomeBtn!.frame.minX, "zh recovery button overlaps QwenBridge button")
+        precondition(qbHomeBtn!.frame.maxX + 4 <= batch.frame.minX && batch.frame.maxX == 672, "zh header buttons misaligned")
+        for hdrBtn in [recoveryBtn, qbHomeBtn!, batch] {
+            let font = hdrBtn.font ?? NSFont.systemFont(ofSize: 12.5, weight: .medium)
+            let textW = ceil((hdrBtn.title as NSString).size(withAttributes: [.font: font]).width)
+            let availW = hdrBtn.bounds.width - 20 - (hdrBtn.image?.size.width ?? 0) - 5
+            precondition(textW <= availW + 1, "zh header button truncated: '\(hdrBtn.title)' needs \(textW)px > \(availW)px")
+        }
+
         qbHomeBtn!.performClick(nil)
         precondition(app.overlay != nil && app.overlay!.body.frame.width == 560 && app.overlay!.body.frame.height == 356, "Home button must open 560x356 QwenBridge modal directly")
         click("关闭")
 
-        tiles[1].performClick(nil)
-        precondition(app.overlay != nil && app.overlay!.body.frame.width == 520 && app.overlay!.body.frame.height == 236, "ChatGPT tile modal should open in balanced 3-card 520x236 layout")
+        tiles[0].performClick(nil)
+        precondition(app.overlay != nil && app.overlay!.body.frame.width == 520 && app.overlay!.body.frame.height == 236, "27.3 Apple Intelligence tile modal should open in balanced 3-card 520x236 layout")
         let qbHeroTile = findButton("免 SIP 换大模型", inside: app.overlay!.body)
-        precondition(qbHeroTile != nil && findButton("一键交给 AI 全搞定", inside: app.overlay!.body) != nil && findButton("软件内直接搞定", inside: app.overlay!.body) != nil, "CH/A Qwen-track ChatGPT modal must expose 3 equal first-class choice tiles including 免 SIP 换大模型")
+        precondition(qbHeroTile != nil && findButton("一键交给 AI 全搞定", inside: app.overlay!.body) != nil && findButton("软件内直接搞定", inside: app.overlay!.body) != nil, "CH/A 27.3 Qwen-track Apple Intelligence modal must expose 3 equal first-class choice tiles including 免 SIP 换大模型")
         qbHeroTile!.performClick(nil)
         precondition(app.overlay != nil && app.overlay!.body.frame.width == 560 && app.overlay!.body.frame.height == 356, "QwenBridge modal should open at 560x356")
         precondition(findButton("启用免 SIP 千问桥接", inside: app.overlay!.body) != nil && findButton("测试连通（免密码）", inside: app.overlay!.body) != nil, "QwenBridge install modal buttons must be present")
@@ -1008,7 +1038,7 @@ import QuartzCore
         rootView.layoutSubtreeIfNeeded()
         let qbRunningHomeBtn = findButton("千问桥接 · 运行中", inside: rootView)
         precondition(qbRunningHomeBtn != nil && !qbRunningHomeBtn!.isHidden, "Active QwenBridge must show green 千问桥接 · 运行中 pill on home screen")
-        tiles[7].performClick(nil)
+        click("安全回退")
         precondition(app.overlay != nil && findButton("一键停用并清理千问桥接", inside: app.overlay!.body) != nil, "Recovery modal must expose 1-click QwenBridge uninstall button when installed")
         click("关闭")
 
@@ -1016,10 +1046,28 @@ import QuartzCore
         precondition(app.overlay != nil && findButton("保存并热更新", inside: app.overlay!.body) != nil && findButton("停用并彻底清理", inside: app.overlay!.body) != nil, "Installed QwenBridge modal must expose hot-reload & full uninstall buttons")
         click("关闭")
 
-        // Japanese localization for QwenBridge modal & Recovery card
+        // Japanese localization + worst-case 3-button header geometry check + QwenBridge modal & Recovery button
+        app.apply(snapshot: qwenCHLocked, confirmed: ["gpt.step2"])
         click("中/日")
         rootView.layoutSubtreeIfNeeded()
-        tiles[7].performClick(nil)
+        let jaHeadingLabel = grid.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == "何を有効にしますか？" }!
+        let jaHeadingW = ceil((jaHeadingLabel.stringValue as NSString).size(withAttributes: [.font: jaHeadingLabel.font!]).width)
+        let jaRecBtn = findButton("安全な復元", inside: rootView)!
+        let jaQBBtn = findButton("SIP 不要モデル切替", inside: rootView)!
+        let jaBatchBtn = findButton("AI におまかせ", inside: rootView)!
+        precondition(jaHeadingW <= jaHeadingLabel.frame.width, "ja heading truncated: \(jaHeadingW) > \(jaHeadingLabel.frame.width)")
+        precondition(jaHeadingLabel.frame.minX + jaHeadingW + 8 <= jaRecBtn.frame.minX, "ja heading overlaps recovery button")
+        precondition(jaRecBtn.frame.maxX + 4 <= jaQBBtn.frame.minX && jaQBBtn.frame.maxX + 4 <= jaBatchBtn.frame.minX && jaBatchBtn.frame.maxX == 672, "ja 3-button header layout overlaps")
+        for hdrBtn in [jaRecBtn, jaQBBtn, jaBatchBtn] {
+            let font = hdrBtn.font ?? NSFont.systemFont(ofSize: 12.5, weight: .medium)
+            let textW = ceil((hdrBtn.title as NSString).size(withAttributes: [.font: font]).width)
+            let availW = hdrBtn.bounds.width - 20 - (hdrBtn.image?.size.width ?? 0) - 5
+            precondition(textW <= availW + 1, "ja header button truncated: '\(hdrBtn.title)' needs \(textW)px > \(availW)px")
+        }
+
+        app.apply(snapshot: qwenBridgedSnap, confirmed: ["gpt.step2"])
+        rootView.layoutSubtreeIfNeeded()
+        click("安全な復元")
         precondition(app.overlay != nil && findButton("Qwen ブリッジを停止・削除", inside: app.overlay!.body) != nil, "Japanese Recovery modal must localize QwenBridge uninstall button")
         click("閉じる")
         app.showQwenBridgeModal()
@@ -1042,7 +1090,7 @@ import QuartzCore
         click("中/日")
         rootView.layoutSubtreeIfNeeded()
 
-        print("PASS: all-in-one SHA-256 verification, RegionSpoof parser, built-in location/CH-A flows, star milestone flows, Japanese i18n/layout checks, and 8-tile UI tests passed.")
+        print("PASS: all-in-one SHA-256 verification, RegionSpoof parser, built-in location/CH-A flows, star milestone flows, Japanese i18n/layout checks, and 6-tile 3x2 + header recovery UI tests passed.")
         print("PASS: centered transforms, loading states, immediate result visibility, modal replacement and synchronous hit testing.")
     }
 }

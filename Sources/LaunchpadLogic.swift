@@ -1,6 +1,18 @@
 import Foundation
 
 extension ScenarioID {
+    /// The 6 core unlock scenarios displayed in the home 3x2 Launchpad grid.
+    /// (`chatgptExtension` is unified into Apple Intelligence on overseas/15.2–26.x and promoted via
+    /// the dedicated 27.3+ zero-SIP QwenBridge action on China track; `devAndSafety` is a dedicated header button.)
+    static let launchpadTiles: [ScenarioID] = [
+        .appleIntelligence,
+        .appleNews,
+        .intlMaps,
+        .spotlightWeather,
+        .privateRelay,
+        .mediaSuite,
+    ]
+
     var tileCaption: String {
         switch self {
         case .appleIntelligence: return L("Apple 智能", ja: "Apple Intelligence")
@@ -115,7 +127,7 @@ struct LaunchpadState {
     }
 
     var pendingScenarios: [ScenarioID] {
-        ScenarioID.allCases.filter {
+        ScenarioID.launchpadTiles.filter {
             switch status(for: $0) {
             case .remaining, .confirm: return true
             default: return false
@@ -134,10 +146,19 @@ struct LaunchpadState {
         let betaNote = snapshot.isBetaOS
             ? L("（当前为测试版系统，每次 Beta 升级前建议先在「安全回退」还原定位，升级后如区码掉线再点一次刷新即可。）", ja: "（Beta 版 macOS です。Beta 更新前に「安全な復元」で位置を戻し、更新後に必要なら再更新してください。）")
             : ""
-        if scenario == .appleIntelligence && snapshot.eligibility.americiumLinwoodBlocked {
+        if scenario == .appleIntelligence {
+            let openAINote = (!snapshot.isChinaAITrackBlockingChatGPT && snapshot.supportsChatGPTExtensionOS && snapshot.probes.chatgpt.isFailure)
+                ? L(" 另：当前节点对 OpenAI 受限（\(snapshot.probes.chatgpt.shortText)），如需同时使用原生 ChatGPT 扩展请切换美/日/新等非香港节点并保持 TUN 开启。", ja: " なお現在のノードは OpenAI 非対応（\(snapshot.probes.chatgpt.shortText)）のため、ChatGPT 拡張も使う場合は米国・日本・シンガポール等（香港以外）のノード＋TUN に切り替えてください。")
+                : ""
+            if snapshot.eligibility.americiumLinwoodBlocked {
+                return L(
+                    "基础 Apple 智能已可用（写作工具 / 图乐园 / 照片消除）。新版 LLM Siri 灰度门由苹果服务端逐步开放。\(openAINote)\(betaNote)",
+                    ja: "基本の Apple Intelligence（作文ツール／Image Playground／写真クリーンアップ）が利用可能です。新版 LLM Siri は Apple 側で順次開放されます。\(openAINote)\(betaNote)"
+                )
+            }
             return L(
-                "基础 Apple 智能已可用（写作工具 / 图乐园 / 照片消除）。新版 LLM Siri 灰度门由苹果服务端逐步开放。\(betaNote)",
-                ja: "基本の Apple Intelligence（作文ツール／Image Playground／写真クリーンアップ）が利用可能です。新版 LLM Siri は Apple 側で順次開放されます。\(betaNote)"
+                "各项条件都已满足，直接打开就能用，无需重复配置。\(openAINote)\(betaNote)",
+                ja: "すべての条件を満たしています。そのまま利用できます（再設定不要）。\(openAINote)\(betaNote)"
             )
         }
         return L(
@@ -498,7 +519,12 @@ struct LaunchpadState {
     func relatedProxyScenarios(for scenes: [ScenarioID]) -> [ScenarioID] {
         var set = Set(scenes.filter { remainingSteps(for: $0).contains(where: \.relatedProxySection) })
         if set.contains(.chatgptExtension) { set.insert(.appleIntelligence) }
-        if set.contains(.appleIntelligence) { set.insert(.intlMaps) }
+        if set.contains(.appleIntelligence) {
+            set.insert(.intlMaps)
+            if snapshot.supportsChatGPTExtensionOS && !snapshot.isEligibleForQwenBridgeUI {
+                set.insert(.chatgptExtension)
+            }
+        }
         return ScenarioID.allCases.filter { set.contains($0) }
     }
 

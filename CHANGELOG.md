@@ -5,6 +5,10 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 ## [Unreleased] - 2026-12-18
 
 ### 更新内容
+- **精简首页为「6 大核心外区解锁场景」`3×2` 对称启动台，将「安全回退」独立为顶部操作按钮，并将「千问借壳换大模型」严格收敛为 macOS 27.3+ 专有按需展示（中/日双语）**：
+  - **首页瓷砖从 `4×2`（8 格）精简为 `3×2`（6 格 `204×122`，左右对称 `28px` 留白）**：仅保留 6 项真正的外区解锁场景（`Apple 智能`、`Apple News`、`国际版地图`、`聚焦与天气`、`私密代理`、`TV+ 与媒体`）；海外/旧系统（macOS 15.2–26.x）切外区后自带原生 ChatGPT 扩展，相关代理规则与 OpenAI 非香港节点提醒合并收归至「Apple 智能」，不再单独占一块常驻瓷砖。
+  - **「安全回退」独立为首页主操作栏按钮（`⌘0`）**：与 `交给 AI 全搞定`、按需出现的 `免 SIP 换大模型` 右对齐动态排布（同步保留顶部「功能」与「更多 (`…`)」菜单入口），不拥挤顶栏且在最坏日语 3 按钮并排状态下与主标题零重叠、零截断。
+  - **「免 SIP 换大模型（千问桥接）」严格收敛至 macOS 27.3+ 中国千问轨（或已安装）**：新增 `SystemEnvironmentSnapshot.isEligibleForQwenBridgeUI` 统一收口首页按钮、「Apple 智能」3 卡片弹窗与「更多 (`…`)」菜单，非 27.3 系统（macOS 15/26/27.2）、Intel 机型及海外 `RoW` Mac 零千问桥接干扰。
 - **修复免关 SIP 千问桥接透传 OAuth `POST` 重复 `Content-Length` 导致登录报 400（「无法登录」）及升级时自动替换 Helper 二进制**：
   - **修复 OAuth 换取 Token 被阿里网关拒成 `400 Bad Request`**：抽出 `QwenDirectPassthrough.buildUpstreamRequest(_:host:)`，透传上游时严格剥离 `Content-Length`、`Host`、`Connection`、`Keep-Alive`、`Expect`、`Transfer-Encoding` 等逐跳/帧头，规范输出单一 `Host` 与单一 `Content-Length`，彻底解决输入手机号验证码点登录后触发 `Anvil.SignInFailure.failedToFetchCredentials` 的 P0 缺陷。
   - **修复覆盖升级 App 后「保存并更新」未替换旧 Helper 二进制的问题**：`update-config` 比对当前打包 `MacQwenBridgeHelper` 与已安装二进制，版本变更时自动走保留原 CA 与密钥的原地升级替换并重启守护进程，二进制一致时保持零中断 `SIGHUP` 热重载。
@@ -30,6 +34,7 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 - **中/日文项目主页顶部新增 macOS 27.3 测试与即将发版提示**：在 `README.md` 与 `README.ja.md` 顶部醒目位置添加 GitHub `[!NOTE]` 公告横幅，说明作者正在测试 macOS 27.3 相关功能并即将发布新版本。
 
 ### 修改内容
+- `Sources/CompanionCore.swift`、`Sources/LaunchpadLogic.swift`、`Sources/main.swift`、`Tests/LaunchpadTests.swift`、`AGENTS.md`：新增 `isEligibleForQwenBridgeUI` 严格限定 macOS 27.3+ 中国千问轨（或已安装）与 Apple Silicon；新增 `ScenarioID.launchpadTiles`（6 格 `3×2`）并将海外/旧系统 ChatGPT 扩展代理规则与 OpenAI 非香港出口提示收归 `.appleIntelligence`；新增首页主操作栏「安全回退（`⌘0`）」按钮与 `layoutHeaderActions` 动态右对齐布局；更新 `Tests/LaunchpadTests.swift`（含 3×2 对称几何、非 27.3/海外/Intel 零千问桥接、27.3 三卡片弹窗及中/日文最坏 3 按钮零重叠零截断单测）并同步 `AGENTS.md` 产品定位。
 - `Helper/QwenBridgeServer.swift`、`Helper/QwenBridgeMain.swift`、`Tests/QwenBridgeTests.swift`：抽出 `QwenDirectPassthrough.buildUpstreamRequest(_:host:)` 剥离重复 `Content-Length`/`Host` 与逐跳请求头；`runUpdateConfig` 新增 `isInstalledBinaryUpToDate()` 检测并在二进制更新时自动就地升级守护进程；补齐 OAuth `POST`/空体 `GET` 透传序列化回归单测。
 - `Helper/QwenBridgeProtocol.swift`、`Helper/QwenBridgeMain.swift`、`Helper/QwenBridgeLLM.swift`、`Sources/CompanionCore.swift`、`Sources/BuiltInEngines.swift`、`Sources/main.swift`、`Tests/QwenBridgeTests.swift`、`Tests/LaunchpadTests.swift`：新增 `QwenBridgeTrustTool`（纯 Swift SHA-1 校验、`SecTrustSettingsCopyTrustSettings` / `SetTrustSettings` / `RemoveTrustSettings` 封装）与 `ca-public.crt`/`ca-public.sha1` 公开镜像，拆分 `--defer-trust` / `--skip-trust-remove` 避免 `osascript` 无头会话触发 `-60008`；修复 `extractUpstreamErrorObject` 过滤 `NSNull` 并新增 `/models` 自动拉取与分类；升级 `showQwenBridgeModal` 锁定官方 URL、新增「切换中转站」按钮与 `NSComboBox` 模型下拉/自动检测，并补齐回归单测。
 - `Helper/QwenBridgeProtocol.swift`、`Helper/QwenBridgeMain.swift`、`Sources/BuiltInEngines.swift`、`Sources/main.swift`、`Tests/QwenBridgeTests.swift`、`Tests/LaunchpadTests.swift`：新增共享 `QwenBridgePortConflict` / `QwenBridgePortInspector`（解析 `lsof -nP -F pcn`、macOS 14+ `netstat -anv` `process:pid` 与 macOS 13 数值 `pid`、排除本机自身 `MacQwenBridgeHelper` 与非回环 IP 监听、结构化错误编码回传），接入 `BuiltInQwenBridgeRunner.install` 零 `sudo` 前置预检与双语 `.portConflict` 弹窗（支持就地「复制释放命令」），并补齐对应单测与 UI 回归校验。
@@ -44,6 +49,7 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 - `README.md`、`README.ja.md`：顶部新增双语 `> [!NOTE]` 测试与发版预告横幅（待新版本发布后可直接移除）。
 
 ### 原因与踩坑
+- 实际使用中，macOS 15.2–26.x 及海外 Mac 切完外区后原生自带 ChatGPT 扩展，无需在首页单独常驻一块「ChatGPT 扩展」瓷砖（且该瓷砖内含唯一需手动确认的 `gpt.step2`，容易让普通用户长期停在“差 1 步”）；仅 macOS 27.3+ 国行千问轨需要专门提供「免 SIP 换大模型（千问桥接）」。同时「安全回退」属于操作工具而非解锁场景，移出瓷砖改为独立按钮后首页自然形成对称 `3×2`（6 格），且原 `isChinaAITrackBlockingChatGPT` 未过滤 `osMajorVersion/MinorVersion` 会让旧系统国行 `CH/A` 误显千问桥接，改用 `isEligibleForQwenBridgeUI` 后彻底消除误显。
 - 实机 macOS 27.3 登录千问时复现：输入手机号与验证码点登录后，系统 `Anvil` 向 `https://oauth2-open.qianwen.com` 发送带 body 的 `POST` 换取 Token 请求；旧版 `QwenDirectPassthrough.forwardRaw` 复制原始请求头时漏过滤 `content-length` 又追加一行 `Content-Length`，导致阿里 SLB（`alibaba-ga`）按防请求走私策略直接返回 `HTTP/1.1 400 Bad Request`（323 字节 HTML 错误页）；同时旧版 `update-config` 在守护进程存活时仅发 `SIGHUP` 而不检查二进制是否变更，导致升级新版 App 后仍运行旧 Helper。
 - 实机 macOS 27.3 发现两处关键真机坑：（1）`osascript do shell script ... with administrator privileges` 会剥离 Aqua 图形会话，导致 `security add-trusted-cert -d` 内部的 `SecTrustSettingsSetTrustSettings` 被 `com.apple.trust-settings.admin` 拒为 `no user interaction was possible`；且旧版 `ca.sha1` 藏在 `0700` 目录内，非 root 体检无法核验真实信任状态。改为 root 只写 `System.keychain` 与 `0644` 公开证书镜像、GUI 进程在 Aqua 会话中原生调用 `SecTrustSettingsSetTrustSettings` 后彻底根治。（2）OpenAI Responses API 每次成功返回均携带 `"error": null`，Swift `JSONSerialization` 将其解码为非 `nil` 的 `NSNull()`，导致 `if let err = json["error"]` 误报 `上游报错：<null>`。
 - 实机复现发现：Tailscale 即使处于停止状态，只要曾配置过 `tailscale serve`，其 macOS 系统网络扩展（root 权限 `io.tailscale.ipn.macsys.network-extension`）仍会持续监听 `*.443`；旧版仅在提权后执行默认表格格式 `lsof` 检测，既让用户白输一次密码，又把进程名截断成晦涩的 `io.tailsc`，且无法区分非回环网卡绑定与本机 `127.0.0.1`/`::1` 冲突。借助非 root 可见的 `netstat -anv -p tcp` 搭配 `ps -ww -p <pid> -o comm=` 即可在提权前精准定位并给出可复制的一键释放命令。

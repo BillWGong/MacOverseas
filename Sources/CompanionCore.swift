@@ -1357,6 +1357,16 @@ struct SystemEnvironmentSnapshot: Equatable {
             || isChinaBillingAndLocationTrack
     }
 
+    /// True when this Mac actually runs the macOS 27.3+ China Qwen AI track where zero-SIP QwenBridge applies
+    /// (or QwenBridge is already installed). Non-27.3 Macs (macOS 15 / 26 / 27.2), Intel Macs, and overseas
+    /// RoW Macs stay completely clean without QwenBridge UI.
+    var isEligibleForQwenBridgeUI: Bool {
+        if qwenBridge.installed { return true }
+        guard isAppleSilicon else { return false }
+        let onQwenOS = supportsChinaAITrackOS || eligibility.isChinaAITrackActive
+        return onQwenOS && isChinaAITrackBlockingChatGPT
+    }
+
     var aiRegionTrackReportCode: String {
         if isChinaAITrackBlockingChatGPT {
             return eligibility.hasStaleChinaGmsCacheAfterEligibilityCleared ? "CN_STALE_GMS(Qwen)" : "CN(Qwen)"
