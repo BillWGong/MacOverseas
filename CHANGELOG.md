@@ -6,7 +6,7 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 
 ### 更新内容
 - **重构首页为饱满 `4×2` 8 格启动台（新增斜切 GPT + Claude 官方双半标「桥接任何模型 27.3+」瓷砖 + 保留「ChatGPT 扩展」），将「安全回退（`⌘0`）」独立为顶部主操作栏按钮（中/日双语）**：
-  - **饱满 `4×2` 8 格启动台（`152×122`，左右对称 `28px` 留白）**：`Apple 智能`、`ChatGPT 扩展`、`桥接任何模型 27.3+`、`Apple News` / `国际版地图`、`聚焦与天气`、`私密代理`、`TV+ 与媒体`，既保留 `700×396` 窗口的紧凑视觉密度，又采用 45° 斜线切开官方 OpenAI（酷黑半边）+ Claude（陶土橘半边）融合而成的 `512×512` 极简高质感图标作为一级瓷砖入口（日语 `任意モデル橋 27.3+`）。
+  - **饱满 `4×2` 8 格启动台（`152×122`，左右对称 `28px` 留白）**：`Apple 智能`、`ChatGPT 扩展`、`桥接任何模型 27.3+`、`Apple News` / `国际版地图`、`聚焦与天气`、`私密代理`、`TV+ 与媒体`，既保留 `700×396` 窗口的紧凑视觉密度，又采用浅色系 45° 极细斜线切开纯白底黑色官方 OpenAI 半标 + 暖米白底陶土橘官方 Claude 半标的 `512×512` 极简图标作为一级瓷砖入口（日语 `任意モデル橋 27.3+`），与 macOS 原生图标体系视觉完全统一。
   - **「桥接任何模型 27.3+」状态清晰且严格区分系统版本**：新增 `SystemEnvironmentSnapshot.isEligibleForQwenBridgeUI`——27.3+ 中国千问轨显示 `免 SIP 可用` / `运行中` / `未运行` 且单击直达 `560×356` 配置弹窗；非 27.3 或 Intel 机显示 `27.3 专有`（不误触发配置）；27.3 海外轨显示 `外区无需`（不计入未完成待办），并同步移除首页顶部重复的「免 SIP 换大模型」按钮。
   - **「安全回退」独立为首页主操作栏按钮（`⌘0`）**：与「交给 AI 全搞定」动态右对齐排布（顶部仅 2 个按钮，中/日文标题与按钮留白充裕、零重叠零截断），同时保留「功能」与「更多 (`…`)」菜单入口。
 - **修复免关 SIP 千问桥接透传 OAuth `POST` 重复 `Content-Length` 导致登录报 400（「无法登录」）及升级时自动替换 Helper 二进制**：
@@ -49,7 +49,7 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 - `README.md`、`README.ja.md`：顶部新增双语 `> [!NOTE]` 测试与发版预告横幅（待新版本发布后可直接移除）。
 
 ### 原因与踩坑
-- 实机预览发现：`700×396` 窗口若只摆 6 格 `3×2` 瓷砖会显得空旷，而 5 色块拼接图标在 `70×70` 瓷砖尺寸下又偏花哨；将「安全回退」提为顶部独立按钮后，把「桥接任何模型 27.3+」（采用极简 45° 斜切官方 OpenAI 酷黑半标 + Claude 陶土橘半标图标）独立成第 3 格并与「ChatGPT 扩展」共同组成满排 `4×2`（8 格），既保持视觉饱满与苹果原生克制审美，又明确在瓷砖标题标出 `27.3+` 适用门槛。
+- 实机预览发现：`700×396` 窗口若只摆 6 格 `3×2` 瓷砖会显得空旷，而多色块或重色底图标在 `70×70` 瓷砖尺寸下又容易与旁边清透的 macOS 浅色图标割裂；将「安全回退」提为顶部独立按钮后，把「桥接任何模型 27.3+」（采用纯白/极浅暖米底 45° 极细斜切官方 OpenAI 黑半标 + Claude 陶土橘半标图标）独立成第 3 格并与「ChatGPT 扩展」共同组成满排 `4×2`（8 格），视觉饱满且与原生系统图标无缝融合。
 - 实机 macOS 27.3 登录千问时复现：输入手机号与验证码点登录后，系统 `Anvil` 向 `https://oauth2-open.qianwen.com` 发送带 body 的 `POST` 换取 Token 请求；旧版 `QwenDirectPassthrough.forwardRaw` 复制原始请求头时漏过滤 `content-length` 又追加一行 `Content-Length`，导致阿里 SLB（`alibaba-ga`）按防请求走私策略直接返回 `HTTP/1.1 400 Bad Request`（323 字节 HTML 错误页）；同时旧版 `update-config` 在守护进程存活时仅发 `SIGHUP` 而不检查二进制是否变更，导致升级新版 App 后仍运行旧 Helper。
 - 实机 macOS 27.3 发现两处关键真机坑：（1）`osascript do shell script ... with administrator privileges` 会剥离 Aqua 图形会话，导致 `security add-trusted-cert -d` 内部的 `SecTrustSettingsSetTrustSettings` 被 `com.apple.trust-settings.admin` 拒为 `no user interaction was possible`；且旧版 `ca.sha1` 藏在 `0700` 目录内，非 root 体检无法核验真实信任状态。改为 root 只写 `System.keychain` 与 `0644` 公开证书镜像、GUI 进程在 Aqua 会话中原生调用 `SecTrustSettingsSetTrustSettings` 后彻底根治。（2）OpenAI Responses API 每次成功返回均携带 `"error": null`，Swift `JSONSerialization` 将其解码为非 `nil` 的 `NSNull()`，导致 `if let err = json["error"]` 误报 `上游报错：<null>`。
 - 实机复现发现：Tailscale 即使处于停止状态，只要曾配置过 `tailscale serve`，其 macOS 系统网络扩展（root 权限 `io.tailscale.ipn.macsys.network-extension`）仍会持续监听 `*.443`；旧版仅在提权后执行默认表格格式 `lsof` 检测，既让用户白输一次密码，又把进程名截断成晦涩的 `io.tailsc`，且无法区分非回环网卡绑定与本机 `127.0.0.1`/`::1` 冲突。借助非 root 可见的 `netstat -anv -p tcp` 搭配 `ps -ww -p <pid> -o comm=` 即可在提权前精准定位并给出可复制的一键释放命令。
