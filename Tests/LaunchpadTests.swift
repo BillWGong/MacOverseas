@@ -77,6 +77,39 @@ import QuartzCore
         let uchgState = LaunchpadState(snapshot: uchgSnap, manualConfirmed: [])
         let uchgFirstStep = uchgState.remainingSteps(for: .appleIntelligence).first!
         precondition(uchgState.nextAction(for: uchgFirstStep).destination == .builtInRegionSpoofUnlockAndRefresh, "uchg lock must route ai.step1 to one-click unlock-refresh")
+        let extRefreshLog = "! 当前 GREYMATTER 拦截项:\n  OS_ELIGIBILITY_INPUT_EXTERNAL_BOOT_DRIVE = 2\n! 资格已重新计算，但尚未通过"
+        if case .failed(let msg, _) = RegionSpoofParser.classify(command: .refresh, exitCode: 2, rawOutput: extRefreshLog),
+           msg.contains("外置硬盘启动") && msg.contains("EXTERNAL_BOOT_DRIVE") {} else {
+            fatalError("expected clear zh-Hans external boot drive message from RegionSpoofParser")
+        }
+        AppLanguageManager.withLanguage(.ja) {
+            if case .failed(let jaMsg, _) = RegionSpoofParser.classify(command: .refresh, exitCode: 2, rawOutput: extRefreshLog),
+               jaMsg.contains("外付けディスク") && jaMsg.contains("EXTERNAL_BOOT_DRIVE") {} else {
+                fatalError("expected clear Japanese external boot drive message from RegionSpoofParser")
+            }
+        }
+        let extBootElig = EligibilitySnapshot(
+            greymatter: EligibilityDomainInfo(
+                domain: "OS_ELIGIBILITY_DOMAIN_GREYMATTER",
+                answer: 2,
+                status: ["OS_ELIGIBILITY_INPUT_EXTERNAL_BOOT_DRIVE": 2, "OS_ELIGIBILITY_INPUT_DEVICE_REGION_CODE": 3],
+                eligibleSiriLanguage: nil,
+                linwoodAvailability: nil
+            ),
+            americium: nil, foundationModels: nil, siriWithAppIntents: nil, personalQA: nil,
+            countryLocationCodes: ["US"], countryLocationSetter: "countryd(1)",
+            iCloudCountryCode: "US", appStoreCountryCode: "US", billingCountryCode: "US",
+            deviceLocaleInput: "US", linwoodAvailabilityInput: nil
+        )
+        let extBootSnap = makeSnapshot(region: .spoofedByKext(code: "LL/A"), hasSpoofKext: true, eligibility: extBootElig)
+        let extBootState = LaunchpadState(snapshot: extBootSnap, manualConfirmed: [])
+        precondition(extBootState.status(for: .appleIntelligence) == .unsupported, "external boot drive must mark Apple Intelligence unsupported")
+        precondition(extBootState.status(for: .chatgptExtension) == .unsupported, "external boot drive must mark ChatGPT extension unsupported")
+        precondition(extBootState.unsupportedReason(for: .appleIntelligence).contains("外置硬盘启动"), "zh-Hans unsupportedReason explains EXTERNAL_BOOT_DRIVE")
+        AppLanguageManager.withLanguage(.ja) {
+            precondition(extBootState.unsupportedReason(for: .appleIntelligence).contains("外付けディスク"), "Japanese unsupportedReason explains EXTERNAL_BOOT_DRIVE")
+        }
+        precondition(extBootState.status(for: .appleNews) != .unsupported, "Apple News remains unlockable on external boot drive")
         precondition(RegionSpoofParser.classify(command: .install, exitCode: 1, rawOutput: "execution error: User canceled. (-128)") == .cancelled)
         precondition(BuiltInLocaleHelper.targetLocale(currentLocale: "zh-Hans_CN", targetRegion: "US") == "zh-Hans_US")
         precondition(BuiltInLocaleHelper.targetLocale(currentLocale: "zh_Hans_CN", targetRegion: "US") == "zh_Hans_US")

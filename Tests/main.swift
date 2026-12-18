@@ -840,4 +840,52 @@ test("Eligibility uchg lock detection, command allowlisting, and bilingual step-
     expect(report.contains("EligibilityLocks: /private/var/db/eligibilityd/eligibility.plist (uchg)"), "diagnostic report surfaces EligibilityLocks")
 }
 
+test("EXTERNAL_BOOT_DRIVE eligibility block is humanized and flagged in both zh-Hans and ja") {
+    let extElig = EligibilitySnapshot(
+        greymatter: EligibilityDomainInfo(
+            domain: "OS_ELIGIBILITY_DOMAIN_GREYMATTER",
+            answer: 2,
+            status: [
+                "OS_ELIGIBILITY_INPUT_DEVICE_REGION_CODE": 3,
+                "OS_ELIGIBILITY_INPUT_EXTERNAL_BOOT_DRIVE": 2,
+                "OS_ELIGIBILITY_INPUT_DEVICE_LANGUAGE": 3,
+                "OS_ELIGIBILITY_INPUT_SIRI_LANGUAGE": 3,
+            ],
+            eligibleSiriLanguage: "yue-Hant-US",
+            linwoodAvailability: nil
+        ),
+        americium: EligibilityDomainInfo(
+            domain: "OS_ELIGIBILITY_DOMAIN_AMERICIUM",
+            answer: 2,
+            status: [
+                "OS_ELIGIBILITY_INPUT_EXTERNAL_BOOT_DRIVE": 2,
+                "OS_ELIGIBILITY_INPUT_HAS_LINWOOD": 2,
+            ],
+            eligibleSiriLanguage: nil,
+            linwoodAvailability: 0
+        ),
+        foundationModels: nil, siriWithAppIntents: nil, personalQA: nil,
+        countryLocationCodes: ["HK"], countryLocationSetter: "countryd(9246)",
+        iCloudCountryCode: "HK", appStoreCountryCode: "HK", billingCountryCode: "HK",
+        deviceLocaleInput: "US", linwoodAvailabilityInput: 0
+    )
+    expect(extElig.isExternalBootDriveBlocked, "isExternalBootDriveBlocked detects EXTERNAL_BOOT_DRIVE == 2")
+    let snap = makeSnapshot(region: .spoofedByKext(code: "LL/A"), hasSpoofKext: true, eligibility: extElig)
+
+    AppLanguageManager.withLanguage(.zhHans) {
+        let summary = CompanionParsers.classifyEligibilitySummary(extElig)
+        expect(summary.contains("外置硬盘启动"), "zh-Hans summary explains EXTERNAL_BOOT_DRIVE: \(summary)")
+        let eval = ScenarioEvaluator.evaluate(.appleIntelligence, snapshot: snap, probesLoading: false)
+        expect(eval.steps[0].completed == false && (eval.steps[0].blockerReason?.contains("外置硬盘启动") == true), "zh-Hans step 1 explains external boot drive")
+        expect(eval.checks.contains(where: { $0.title == "启动磁盘位置" && $0.status == .fail }), "zh-Hans checks include boot drive failure")
+    }
+    AppLanguageManager.withLanguage(.ja) {
+        let summary = CompanionParsers.classifyEligibilitySummary(extElig)
+        expect(summary.contains("外付け起動ディスク"), "ja summary explains EXTERNAL_BOOT_DRIVE: \(summary)")
+        let eval = ScenarioEvaluator.evaluate(.appleIntelligence, snapshot: snap, probesLoading: false)
+        expect(eval.steps[0].completed == false && (eval.steps[0].blockerReason?.contains("外付けディスク") == true), "ja step 1 explains external boot drive")
+        expect(eval.checks.contains(where: { $0.title == "起動ディスク" && $0.status == .fail }), "ja checks include boot drive failure")
+    }
+}
+
 print("\(passed) CompanionCore & Swift<->JS parity tests passed.")

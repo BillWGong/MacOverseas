@@ -315,6 +315,12 @@ struct EligibilitySnapshot: Equatable {
         return domains.contains { $0.status["OS_ELIGIBILITY_INPUT_DEVICE_REGION_CODE"] == 2 }
     }
 
+    var isExternalBootDriveBlocked: Bool {
+        if let gm = greymatter, gm.status["OS_ELIGIBILITY_INPUT_EXTERNAL_BOOT_DRIVE"] == 2 { return true }
+        if let am = americium, am.status["OS_ELIGIBILITY_INPUT_EXTERNAL_BOOT_DRIVE"] == 2 { return true }
+        return false
+    }
+
     /// True when `eligibilityd` records `CN` / status=2 for `OS_ELIGIBILITY_INPUT_COUNTRY_LOCATION`.
     /// Note: On macOS in China, `countryd` still scans physical Wi-Fi 802.11d beacons (`CN`) in memory after
     /// reboot and writes `CN` into `eligibility_inputs.plist` even when `countryCodeCache.plist` is `US` and
@@ -1789,6 +1795,7 @@ enum CompanionParsers {
         case "OS_ELIGIBILITY_INPUT_SIRI_LANGUAGE": return L("Siri 语言", ja: "Siri 言語")
         case "OS_ELIGIBILITY_INPUT_HAS_LINWOOD": return L("Apple 新 Siri 灰度门(Linwood=0)", ja: "Apple 新 Siri 段階開放ゲート(Linwood=0)")
         case "OS_ELIGIBILITY_INPUT_DEVICE_AND_SIRI_LANGUAGE_MATCH": return L("系统与 Siri 语言不一致", ja: "システム言語と Siri 言語が不一致")
+        case "OS_ELIGIBILITY_INPUT_EXTERNAL_BOOT_DRIVE": return L("外置硬盘启动（Apple 官方不支持外接启动盘开启 Apple 智能）", ja: "外付け起動ディスク（Apple 公式仕様により外付け SSD 起動では Apple Intelligence 非対応）")
         default: return raw.replacingOccurrences(of: "OS_ELIGIBILITY_INPUT_", with: "")
         }
     }
@@ -2379,8 +2386,9 @@ enum ScenarioEvaluator {
         let osOK = s.supportsAppleIntelligenceOS
         let regionOK = s.regionClass.isHardwareRegionReady && !s.eligibility.isDeviceRegionBlockedByEligibility
         let eligLocksClear = s.eligibilityLockedFiles.isEmpty
+        let externalBootBlocked = s.eligibility.isExternalBootDriveBlocked
         let gmReadyOrAbsent = s.eligibility.greymatter?.isEligible ?? true
-        let step1OK = hardwareOK && osOK && regionOK && eligLocksClear && !s.amfiBypassDetected
+        let step1OK = hardwareOK && osOK && regionOK && eligLocksClear && !externalBootBlocked && !s.amfiBypassDetected
 
         // Step 2: Outer App Store/Billing account + language
         // Live eligibility.plist truth: GREYMATTER (Apple Intelligence core) accepts Chinese, Japanese, etc. on macOS 15.4+ (status==3),
@@ -2444,6 +2452,14 @@ enum ScenarioEvaluator {
                 hint: regionOK ? nil : L("国行 CH/A 被系统资格门拦截（DEVICE_REGION_CODE），需通过内置区码解锁伪装为 LL/A。", ja: "中国本土版 CH/A はシステム資格チェック（DEVICE_REGION_CODE）で制限されるため、内蔵コンポーネントで LL/A へ偽装する必要があります。")
             ),
         ]
+        if externalBootBlocked {
+            step1Checks.append(ScenarioCheckItem(
+                title: L("启动磁盘位置", ja: "起動ディスク"),
+                value: L("外置硬盘启动（EXTERNAL_BOOT_DRIVE）", ja: "外付けディスクから起動中（EXTERNAL_BOOT_DRIVE）"),
+                status: .fail,
+                hint: L("Apple 官方策略禁止从外置硬盘启动的 macOS 开启 Apple 智能（即便原生美版 Mac 也会被拦截，与区码 kext 无关）；请从 Mac 内置硬盘启动系统后再解锁。", ja: "Apple の公式制限により、外付け SSD から起動した macOS では Apple Intelligence を有効化できません（純正米国版 Mac でも同様・kext とは無関係）。内蔵 SSD から起動してお試しください。")
+            ))
+        }
         if s.amfiBypassDetected {
             step1Checks.append(ScenarioCheckItem(
                 title: L("AMFI 启动参数", ja: "AMFI 起動引数"),
@@ -2596,6 +2612,7 @@ enum ScenarioEvaluator {
         let step1Blocker: String? = {
             if !hardwareOK { return L("当前为 Intel 机型，Apple 智能仅支持 Apple Silicon（M1+）", ja: "Intel Mac のため、Apple Intelligence は Apple シリコン（M1 以降）専用です") }
             if !osOK { return L("当前系统为 macOS \(s.osMajorVersion).\(s.osMinorVersion)，低于 Apple 智能最低要求（macOS 15.1+）", ja: "現在の macOS \(s.osMajorVersion).\(s.osMinorVersion) は Apple Intelligence の最低要件（macOS 15.1 以降）を満たしていません") }
+            if externalBootBlocked { return L("当前 macOS 从外置硬盘启动（EXTERNAL_BOOT_DRIVE），Apple 官方不支持外接启动盘开启 Apple 智能（与 kext 无关），请从内置硬盘启动系统", ja: "現在 macOS が外付けディスクから起動しています（EXTERNAL_BOOT_DRIVE）。Apple 公式制限により外付け起動ディスクでは Apple Intelligence を有効化できません（kext とは無関係）。内蔵ディスクから起動してください") }
             if s.amfiBypassDetected { return L("启动参数含 AMFI 绕过项，会直接破坏云端 PCC", ja: "起動引数に AMFI 回避フラグが含まれており、クラウド PCC が動作しません") }
             if !eligLocksClear {
                 let hasSchg = s.eligibilityLockedFiles.contains(where: \.isSystemImmutable)

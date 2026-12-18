@@ -193,6 +193,15 @@ unlock_elig_files(){
   fi
 }
 
+print_greymatter_blockers(){
+  local failing_inputs
+  failing_inputs="$(/usr/libexec/PlistBuddy -c 'Print :OS_ELIGIBILITY_DOMAIN_GREYMATTER:status' "$ELIG" 2>/dev/null | grep '= 2$' | sed 's/^ *//' || true)"
+  if [ -n "$failing_inputs" ]; then
+    warn "当前 GREYMATTER 拦截项:"
+    printf '%s\n' "$failing_inputs" | sed 's/^/  /'
+  fi
+}
+
 do_unlock_refresh(){
   banner
   unlock_elig_files || return 1
@@ -201,13 +210,21 @@ do_unlock_refresh(){
     refresh_ai || rc=$?
     do_status quiet
     [ "$rc" = 0 ] || { err "本次资格刷新未验证成功，请检查上面的原始错误。"; return "$rc"; }
-    [ "$(greymatter)" = 4 ] || { warn "资格已重新计算，但尚未通过；请检查 diagnose 的逐项输入。"; return 2; }
+    if [ "$(greymatter)" != 4 ]; then
+      print_greymatter_blockers
+      warn "资格已重新计算，但尚未通过；请检查上面的拦截项或 diagnose 报告。"
+      return 2
+    fi
     ok "GREYMATTER=4，资格已通过（PCC 需单独验证）"
   else
     local rc=0
     refresh_ai || rc=$?
     [ "$rc" = 0 ] || { err "本次资格刷新未验证成功，请检查上面的原始错误。"; return "$rc"; }
-    [ "$(greymatter)" = 4 ] || { warn "资格已重新计算，但尚未通过（region=$(region_label)）；如为国行机型请先安装 RegionSpoof。"; return 2; }
+    if [ "$(greymatter)" != 4 ]; then
+      print_greymatter_blockers
+      warn "资格已重新计算，但尚未通过（region=$(region_label)）；如为国行机型请先安装 RegionSpoof。"
+      return 2
+    fi
     ok "GREYMATTER=4，资格已通过"
   fi
 }
@@ -219,7 +236,11 @@ do_refresh(){
   refresh_ai || rc=$?
   do_status quiet
   [ "$rc" = 0 ] || { err "本次资格刷新未验证成功，请检查上面的原始错误。"; return "$rc"; }
-  [ "$(greymatter)" = 4 ] || { warn "资格已重新计算，但尚未通过；请检查 diagnose 的逐项输入。"; return 2; }
+  if [ "$(greymatter)" != 4 ]; then
+    print_greymatter_blockers
+    warn "资格已重新计算，但尚未通过；请检查上面的拦截项或 diagnose 报告。"
+    return 2
+  fi
   ok "GREYMATTER=4，资格已通过（PCC 需单独验证）"
 }
 
@@ -470,6 +491,8 @@ do_status(){
   fi
   if [ -f "$PLIST_DST" ] && [ -x "$LOADER_DST" ]; then
     printf '  %-14s %s\n' "开机自启:"      "${G}已装${N}"
+  elif [ -f "$PLIST_DST" ] && [ -x "$LEGACY_LOADER_DST" ] && grep -q "$LEGACY_LOADER_DST" "$PLIST_DST" 2>/dev/null; then
+    printf '  %-14s %s\n' "开机自启:"      "${Y}已装（旧版 /usr/local/bin 路径；重跑一次一键安装可迁移至 root 专属目录）${N}"
   elif [ -f "$PLIST_DST" ]; then
     printf '  %-14s %s\n' "开机自启:"      "${R}LaunchDaemon 在,但加载脚本 $LOADER_DST 缺失(重跑 sudo ./install.sh)${N}"
   else

@@ -82,10 +82,10 @@ struct LaunchpadState {
 
     func status(for scenario: ScenarioID) -> LaunchTileStatus {
         if scenario == .devAndSafety { return .recovery }
-        if scenario == .appleIntelligence && (!snapshot.isAppleSilicon || !snapshot.supportsAppleIntelligenceOS) {
+        if scenario == .appleIntelligence && (!snapshot.isAppleSilicon || !snapshot.supportsAppleIntelligenceOS || snapshot.eligibility.isExternalBootDriveBlocked) {
             return .unsupported
         }
-        if scenario == .chatgptExtension && (!snapshot.isAppleSilicon || !snapshot.supportsChatGPTExtensionOS) {
+        if scenario == .chatgptExtension && (!snapshot.isAppleSilicon || !snapshot.supportsChatGPTExtensionOS || snapshot.eligibility.isExternalBootDriveBlocked) {
             return .unsupported
         }
         let todo = remainingSteps(for: scenario)
@@ -99,6 +99,12 @@ struct LaunchpadState {
             return L(
                 "当前为 Intel 芯片 Mac，硬件不支持端侧 Apple 智能（Apple News、国际版地图等仍可在本软件内免 SIP 一键解锁）。",
                 ja: "Intel Mac のためオンデバイス Apple Intelligence には非対応です（Apple News・海外版マップ等は SIP 無効化なしでそのまま利用できます）。"
+            )
+        }
+        if snapshot.eligibility.isExternalBootDriveBlocked {
+            return L(
+                "检测到当前 macOS 从外置硬盘启动（EXTERNAL_BOOT_DRIVE）。Apple 官方策略明确禁止外接启动盘开启 Apple 智能与 Siri ChatGPT 扩展（即便原生美版 Mac 也会被拦截，与区码 kext 无关）；如需开启，请从 Mac 内置硬盘启动系统（Apple News、国际版地图等仍可免 SIP 正常解锁）。",
+                ja: "現在 macOS が外付けディスクから起動しています（EXTERNAL_BOOT_DRIVE）。Apple の公式仕様により外付け起動ディスクでは Apple Intelligence および Siri ChatGPT 拡張を利用できません（純正米国版 Mac でも同様・kext とは無関係）。Mac の内蔵ディスクから起動してください（Apple News・海外版マップ等は SIP 無効化なしでそのまま利用できます）。"
             )
         }
         let minOS = (scenario == .chatgptExtension) ? "macOS 15.2" : "macOS 15.1"
@@ -146,6 +152,15 @@ struct LaunchpadState {
 
         switch step.id {
         case "ai.step1":
+            if snapshot.eligibility.isExternalBootDriveBlocked {
+                return LaunchNextAction(
+                    summary: L("当前 macOS 从外置硬盘启动（EXTERNAL_BOOT_DRIVE），Apple 官方不支持外接启动盘开启 Apple 智能（与 kext 无关，刷新资格不会生效）；请从内置硬盘启动系统后再解锁。", ja: "外付けディスク起動（EXTERNAL_BOOT_DRIVE）のため Apple Intelligence は Apple 側仕様で無効化されます（kext とは無関係）。内蔵ディスクから起動してください。"),
+                    buttonLabel: L("打开 Apple 智能与 Siri 设置", ja: "Apple Intelligence と Siri 設定を開く"),
+                    destination: .settings(url: siriURL),
+                    canRefreshPCC: false,
+                    canCopyProxyAI: false
+                )
+            }
             if snapshot.amfiBypassDetected {
                 if snapshot.regionClass.isChinaMainland || snapshot.hasRegionSpoofKext {
                     return LaunchNextAction(
