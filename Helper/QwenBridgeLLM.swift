@@ -26,7 +26,28 @@ struct QwenLLMReply {
 struct QwenUpstreamError: LocalizedError {
     let statusCode: Int?
     let message: String
+    let isTransientTransport: Bool
     var errorDescription: String? { message }
+
+    init(statusCode: Int?, message: String, isTransientTransport: Bool = false) {
+        self.statusCode = statusCode
+        self.message = message
+        self.isTransientTransport = isTransientTransport
+    }
+
+    var isTransientRetryable: Bool {
+        if let s = statusCode {
+            return QwenBridgeLLMClient.isTransientRetryableStatus(s)
+        }
+        if isTransientTransport { return true }
+        let lower = message.lowercased()
+        return lower.contains("connection reset")
+            || lower.contains("eof")
+            || lower.contains("network connection was lost")
+            || lower.contains("broken pipe")
+            || message.contains("网络连接已中断")
+            || message.contains("连接已重置")
+    }
 
     var isToolsRejected: Bool {
         guard let s = statusCode, [400, 404, 422].contains(s) else { return false }
@@ -326,7 +347,7 @@ enum QwenBridgeLLMClient {
     static func parseChatResponse(statusCode: Int, data: Data) throws -> QwenLLMReply {
         let rawText = String(decoding: data, as: UTF8.self)
         guard (200..<300).contains(statusCode) else {
-            throw QwenUpstreamError(statusCode: statusCode, message: "上游返回 HTTP \(statusCode)：\(extractErrorMessage(rawText))")
+            throw QwenUpstreamError(statusCode: statusCode, message: formatHTTPError(prefix: "上游返回", statusCode: statusCode, body: rawText))
         }
         let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         // Some OpenAI Chat or Responses relays ignore stream:false and return SSE anyway.
@@ -391,7 +412,7 @@ enum QwenBridgeLLMClient {
         }
 
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw QwenUpstreamError(statusCode: statusCode, message: "上游返回非 JSON 内容：\(String(trimmed.prefix(120)))")
+            throw QwenUpstreamError(statusCode: statusCode, message: "上游返回非 JSON 内容：\(extractErrorMessage(trimmed))")
         }
         if let errText = extractUpstreamErrorObject(json["error"]) {
             throw QwenUpstreamError(statusCode: statusCode, message: "上游报错：\(errText)")
@@ -524,7 +545,8 @@ enum QwenBridgeLLMClient {
         messages: [QwenMessage],
         allowImageTool: Bool,
         allowWebSearch: Bool,
-        maxTokens: Int? = nil
+        maxTokens: Int? = nil,
+        retryDelay: TimeInterval = 0.8
     ) throws -> QwenLLMReply {
         let nowNote = formattedCurrentTimeNote()
         let fullSystem = systemPrompt + "\n\n" + nowNote
@@ -545,7 +567,7 @@ enum QwenBridgeLLMClient {
                     includeWebSearch: step.web,
                     maxTokens: maxTokens
                 )
-                let (status, data) = try executeWithRetry(request: req, timeout: config.effectiveTimeout)
+                let (status, data) = try executeWithRetry(request: req, timeout: config.effectiveTimeout, retryDelay: retryDelay)
                 return try parseChatResponse(statusCode: status, data: data)
             } catch let err as QwenUpstreamError {
                 lastError = err
@@ -686,14 +708,18 @@ enum QwenBridgeLLMClient {
         func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
             lock.lock()
             defer { lock.unlock() }
-            rawBuffer.append(data)
-            guard (200..<300).contains(statusCode) else { return }
-            lineBuffer.append(data)
-            while let nl = lineBuffer.firstIndex(of: 0x0A) {
-                let lineData = lineBuffer[..<nl]
-                lineBuffer.removeSubrange(...nl)
-                let line = String(decoding: lineData, as: UTF8.self).trimmingCharacters(in: CharacterSet(charactersIn: "\r"))
-                processLine(line)
+            if (200..<300).contains(statusCode) {
+                rawBuffer.append(data)
+                lineBuffer.append(data)
+                while let nl = lineBuffer.firstIndex(of: 0x0A) {
+                    let lineData = lineBuffer[..<nl]
+                    lineBuffer.removeSubrange(...nl)
+                    let line = String(decoding: lineData, as: UTF8.self).trimmingCharacters(in: CharacterSet(charactersIn: "\r"))
+                    processLine(line)
+                }
+            } else if rawBuffer.count < 65536 {
+                let remaining = 65536 - rawBuffer.count
+                rawBuffer.append(data.prefix(remaining))
             }
         }
 
@@ -852,11 +878,18 @@ enum QwenBridgeLLMClient {
             lock.lock()
             defer { lock.unlock() }
             if let transportError {
-                throw QwenUpstreamError(statusCode: nil, message: "无法连接模型服务：\(transportError.localizedDescription)")
+                throw QwenUpstreamError(
+                    statusCode: nil,
+                    message: "无法连接模型服务：\(transportError.localizedDescription)",
+                    isTransientTransport: QwenBridgeLLMClient.isTransientTransportError(transportError)
+                )
             }
             guard (200..<300).contains(statusCode) else {
                 let rawText = String(decoding: rawBuffer, as: UTF8.self)
-                throw QwenUpstreamError(statusCode: statusCode, message: "上游返回 HTTP \(statusCode)：\(QwenBridgeLLMClient.extractErrorMessage(rawText))")
+                throw QwenUpstreamError(
+                    statusCode: statusCode,
+                    message: QwenBridgeLLMClient.formatHTTPError(prefix: "上游返回", statusCode: statusCode, body: rawText)
+                )
             }
             if let upstreamError { throw upstreamError }
             // Upstream ignored `stream: true` and returned normal JSON -> parse seamlessly!
@@ -892,6 +925,7 @@ enum QwenBridgeLLMClient {
         allowImageTool: Bool,
         allowWebSearch: Bool,
         maxTokens: Int? = nil,
+        retryDelay: TimeInterval = 0.8,
         onTextDelta: @escaping (String) -> Void
     ) throws -> QwenLLMReply {
         let nowNote = formattedCurrentTimeNote()
@@ -901,49 +935,62 @@ enum QwenBridgeLLMClient {
         if allowImageTool && allowWebSearch { attempts.append((true, false)) }
         if allowImageTool || allowWebSearch { attempts.append((false, false)) }
 
+        let timeout = config.effectiveTimeout
+        let retryBudget = min(timeout * 0.6, 20.0)
+
         var lastError: Error?
         for (idx, step) in attempts.enumerated() {
             var emitted = false
-            do {
-                let req = try buildChatRequest(
-                    config: config,
-                    systemPrompt: fullSystem,
-                    messages: messages,
-                    includeImageTool: step.img,
-                    includeWebSearch: step.web,
-                    maxTokens: maxTokens,
-                    stream: true
-                )
-                let delegate = StreamingSSEDelegate { delta in
-                    emitted = true
-                    onTextDelta(delta)
+            let req = try buildChatRequest(
+                config: config,
+                systemPrompt: fullSystem,
+                messages: messages,
+                includeImageTool: step.img,
+                includeWebSearch: step.web,
+                maxTokens: maxTokens,
+                stream: true
+            )
+
+            for retry in 0...1 {
+                let attemptStart = Date()
+                do {
+                    let delegate = StreamingSSEDelegate { delta in
+                        emitted = true
+                        onTextDelta(delta)
+                    }
+                    let session = makeSession(timeout: timeout, delegate: delegate)
+                    defer { session.finishTasksAndInvalidate() }
+                    let task = session.dataTask(with: req)
+                    task.resume()
+                    if delegate.sem.wait(timeout: .now() + timeout + 2) == .timedOut {
+                        task.cancel()
+                        throw QwenUpstreamError(statusCode: nil, message: "请求超时（\(Int(timeout)) 秒），请检查代理节点或 API 地址。")
+                    }
+                    return try delegate.finalizeReply()
+                } catch let err as QwenUpstreamError {
+                    lastError = err
+                    if !emitted && retry == 0 && err.isTransientRetryable && Date().timeIntervalSince(attemptStart) < retryBudget {
+                        if retryDelay > 0 { Thread.sleep(forTimeInterval: retryDelay) }
+                        continue
+                    }
+                    if !emitted && err.isStreamRejected {
+                        return try callChat(
+                            config: config,
+                            systemPrompt: systemPrompt,
+                            messages: messages,
+                            allowImageTool: step.img,
+                            allowWebSearch: step.web,
+                            maxTokens: maxTokens,
+                            retryDelay: retryDelay
+                        )
+                    }
+                    if !emitted && idx < attempts.count - 1 && err.isToolsRejected {
+                        break
+                    }
+                    throw err
+                } catch {
+                    throw error
                 }
-                let timeout = config.effectiveTimeout
-                let session = makeSession(timeout: timeout, delegate: delegate)
-                defer { session.finishTasksAndInvalidate() }
-                let task = session.dataTask(with: req)
-                task.resume()
-                if delegate.sem.wait(timeout: .now() + timeout + 2) == .timedOut {
-                    task.cancel()
-                    throw QwenUpstreamError(statusCode: nil, message: "请求超时（\(Int(timeout)) 秒），请检查代理节点或 API 地址。")
-                }
-                return try delegate.finalizeReply()
-            } catch let err as QwenUpstreamError {
-                lastError = err
-                if !emitted && err.isStreamRejected {
-                    return try callChat(
-                        config: config,
-                        systemPrompt: systemPrompt,
-                        messages: messages,
-                        allowImageTool: step.img,
-                        allowWebSearch: step.web,
-                        maxTokens: maxTokens
-                    )
-                }
-                if !emitted && idx < attempts.count - 1 && err.isToolsRejected { continue }
-                throw err
-            } catch {
-                throw error
             }
         }
         throw lastError ?? QwenUpstreamError(statusCode: nil, message: "模型请求失败")
@@ -1013,7 +1060,7 @@ enum QwenBridgeLLMClient {
     static func parseImageResponse(statusCode: Int, data: Data) throws -> (base64: String?, url: String?) {
         let raw = String(decoding: data, as: UTF8.self)
         guard (200..<300).contains(statusCode) else {
-            throw QwenUpstreamError(statusCode: statusCode, message: "绘图接口返回 HTTP \(statusCode)：\(extractErrorMessage(raw))")
+            throw QwenUpstreamError(statusCode: statusCode, message: formatHTTPError(prefix: "绘图接口返回", statusCode: statusCode, body: raw))
         }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw QwenUpstreamError(statusCode: statusCode, message: "绘图接口返回非 JSON 数据")
@@ -1150,7 +1197,7 @@ enum QwenBridgeLLMClient {
     ) throws -> (chatModels: [String], imageModels: [String]) {
         let raw = String(decoding: data, as: UTF8.self)
         guard (200..<300).contains(statusCode) else {
-            throw QwenUpstreamError(statusCode: statusCode, message: "拉取模型返回 HTTP \(statusCode)：\(extractErrorMessage(raw))")
+            throw QwenUpstreamError(statusCode: statusCode, message: formatHTTPError(prefix: "拉取模型返回", statusCode: statusCode, body: raw))
         }
         let parsedObj = try? JSONSerialization.jsonObject(with: data)
         var rawIDs: [String] = []
@@ -1246,7 +1293,35 @@ enum QwenBridgeLLMClient {
 
     // MARK: - HTTP Transport & Helpers
 
-    private static func executeWithRetry(request: URLRequest, timeout: TimeInterval) throws -> (Int, Data) {
+    static func isTransientRetryableStatus(_ statusCode: Int) -> Bool {
+        [502, 503, 504, 520, 521, 522, 523].contains(statusCode)
+    }
+
+    static func isTransientTransportError(_ error: Error) -> Bool {
+        let ns = error as NSError
+        if ns.domain == NSURLErrorDomain {
+            switch ns.code {
+            case NSURLErrorNetworkConnectionLost, NSURLErrorCannotConnectToHost:
+                return true
+            default:
+                break
+            }
+        }
+        if ns.domain == NSPOSIXErrorDomain
+            && (ns.code == Int(POSIXErrorCode.ECONNRESET.rawValue) || ns.code == Int(POSIXErrorCode.EPIPE.rawValue)) {
+            return true
+        }
+        let desc = ns.localizedDescription
+        let lower = desc.lowercased()
+        return lower.contains("connection reset")
+            || lower.contains("eof")
+            || lower.contains("network connection was lost")
+            || lower.contains("broken pipe")
+            || desc.contains("网络连接已中断")
+            || desc.contains("连接已重置")
+    }
+
+    private static func executeWithRetry(request: URLRequest, timeout: TimeInterval, retryDelay: TimeInterval = 0.8) throws -> (Int, Data) {
         let session = pooledSession()
         var timedRequest = request
         timedRequest.timeoutInterval = timeout
@@ -1268,21 +1343,27 @@ enum QwenBridgeLLMClient {
                 throw QwenUpstreamError(statusCode: nil, message: "请求超时（\(Int(timeout)) 秒），请检查代理节点或 API 地址。")
             }
             if let resultError {
-                throw QwenUpstreamError(statusCode: nil, message: "无法连接模型服务：\(resultError.localizedDescription)")
+                throw QwenUpstreamError(
+                    statusCode: nil,
+                    message: "无法连接模型服务：\(resultError.localizedDescription)",
+                    isTransientTransport: isTransientTransportError(resultError)
+                )
             }
             return (resultStatus, resultData)
         }
 
+        let startedAt = Date()
+        let retryBudget = min(timeout * 0.6, 20.0)
         do {
             let (status, data) = try once()
-            if status == 503 {
-                Thread.sleep(forTimeInterval: 1.0)
+            if isTransientRetryableStatus(status), Date().timeIntervalSince(startedAt) < retryBudget {
+                if retryDelay > 0 { Thread.sleep(forTimeInterval: retryDelay) }
                 return try once()
             }
             return (status, data)
         } catch let err as QwenUpstreamError {
-            let lower = err.message.lowercased()
-            if lower.contains("connection reset") || lower.contains("eof") || lower.contains("network connection was lost") {
+            if err.isTransientRetryable, Date().timeIntervalSince(startedAt) < retryBudget {
+                if retryDelay > 0 { Thread.sleep(forTimeInterval: min(retryDelay, 0.5)) }
                 return try once()
             }
             throw err
@@ -1332,17 +1413,169 @@ enum QwenBridgeLLMClient {
         return String("\(raw)".prefix(220))
     }
 
-    private static func extractErrorMessage(_ body: String) -> String {
-        if let data = body.data(using: .utf8),
+    static func formatHTTPError(prefix: String, statusCode: Int, body: String) -> String {
+        let extracted = extractErrorMessage(body)
+        if let hint = gatewayHint(for: statusCode) {
+            if isGenericGatewayMessage(extracted, statusCode: statusCode) {
+                return "\(prefix) HTTP \(statusCode)（\(hint)）"
+            }
+            return "\(prefix) HTTP \(statusCode)（\(hint)）：\(extracted)"
+        }
+        return "\(prefix) HTTP \(statusCode)：\(extracted)"
+    }
+
+    private static func gatewayHint(for statusCode: Int) -> String? {
+        switch statusCode {
+        case 502: return "中转站或源站暂时不可用，请稍后重试"
+        case 503: return "上游服务暂时过载或维护，请稍后重试"
+        case 504, 524: return "上游源站响应超时，请稍后重试"
+        case 520, 521, 522, 523: return "上游源站连接异常，请稍后重试"
+        default: return nil
+        }
+    }
+
+    private static func isGenericGatewayMessage(_ extracted: String, statusCode: Int) -> Bool {
+        let normalized = extracted
+            .lowercased()
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".:-")))
+        let generic: Set<String> = [
+            "无响应正文",
+            "bad gateway",
+            "service unavailable",
+            "service temporarily unavailable",
+            "gateway timeout",
+            "gateway time-out",
+            "\(statusCode) bad gateway",
+            "\(statusCode) service unavailable",
+            "\(statusCode) service temporarily unavailable",
+            "\(statusCode) gateway timeout",
+            "\(statusCode) gateway time-out",
+            "error \(statusCode): bad gateway",
+            "error \(statusCode): service unavailable",
+            "error \(statusCode): gateway timeout",
+            "error \(statusCode): gateway time-out",
+            "\(statusCode): bad gateway",
+            "\(statusCode): service unavailable",
+            "\(statusCode): gateway timeout",
+        ]
+        return generic.contains(normalized)
+    }
+
+    private static func isStatusOnlyTitle(_ title: String) -> Bool {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.range(of: #"^(?i)error\s+\d{3}\b"#, options: .regularExpression) != nil {
+            return true
+        }
+        if trimmed.range(of: #"^\d{3}\s*[:\-]?\s*[A-Za-z][A-Za-z\s\-]{2,40}$"#, options: .regularExpression) != nil {
+            return true
+        }
+        return false
+    }
+
+    private static func extractDetailField(_ raw: Any?) -> String? {
+        guard let raw, !(raw is NSNull) else { return nil }
+        if let s = raw as? String {
+            let t = s.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return t.isEmpty ? nil : t
+        }
+        if let dict = raw as? [String: Any] {
+            return extractUpstreamErrorObject(dict)
+        }
+        if let arr = raw as? [Any] {
+            for item in arr {
+                if let s = item as? String {
+                    let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !t.isEmpty { return t }
+                } else if let dict = item as? [String: Any] {
+                    for k in ["msg", "message", "detail"] {
+                        if let s = (dict[k] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty {
+                            return s
+                        }
+                    }
+                }
+            }
+        }
+        return nil
+    }
+
+    private static func decodeBasicHTMLEntities(_ text: String) -> String {
+        text
+            .replacingOccurrences(of: "&amp;", with: "&")
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&#39;", with: "'")
+            .replacingOccurrences(of: "&apos;", with: "'")
+            .replacingOccurrences(of: "&nbsp;", with: " ")
+    }
+
+    private static func extractHTMLTitleOrText(_ trimmed: String) -> String? {
+        guard trimmed.hasPrefix("<") else { return nil }
+        let lower = trimmed.lowercased()
+        let looksHTML = lower.contains("<!doctype") || lower.contains("<html")
+            || lower.contains("<head") || lower.contains("<body") || lower.contains("<title")
+        guard looksHTML else { return nil }
+
+        let ns = trimmed as NSString
+        let fullRange = NSRange(location: 0, length: ns.length)
+        for tag in ["title", "h1"] {
+            if let regex = try? NSRegularExpression(pattern: "<\(tag)[^>]*>([\\s\\S]*?)</\(tag)>", options: [.caseInsensitive]),
+               let match = regex.firstMatch(in: trimmed, range: fullRange),
+               match.numberOfRanges > 1 {
+                let rawInner = ns.substring(with: match.range(at: 1))
+                let stripped = decodeBasicHTMLEntities(
+                    rawInner.replacingOccurrences(of: #"<[^>]+>"#, with: " ", options: .regularExpression)
+                )
+                    .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if !stripped.isEmpty {
+                    return String(stripped.prefix(180))
+                }
+            }
+        }
+
+        let noScripts = trimmed
+            .replacingOccurrences(of: #"(?is)<script\b[^>]*>[\s\S]*?</script>"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"(?is)<style\b[^>]*>[\s\S]*?</style>"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"<[^>]+>"#, with: " ", options: .regularExpression)
+        let plain = decodeBasicHTMLEntities(noScripts)
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return plain.isEmpty ? "无响应正文" : String(plain.prefix(180))
+    }
+
+    static func extractErrorMessage(_ body: String) -> String {
+        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let data = trimmed.data(using: .utf8),
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             if let msg = extractUpstreamErrorObject(json["error"]) {
                 return String(msg.prefix(200))
             }
-            if let msg = json["message"] as? String, !msg.isEmpty {
-                return String(msg.prefix(200))
+            for key in ["message", "msg"] {
+                if let msg = (json[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !msg.isEmpty {
+                    return String(msg.prefix(200))
+                }
+            }
+            let detailText = extractDetailField(json["detail"])
+            let titleText = (json["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if let detail = detailText, !detail.isEmpty {
+                if !titleText.isEmpty,
+                   !detail.lowercased().contains(titleText.lowercased()),
+                   !isStatusOnlyTitle(titleText) {
+                    return String("\(titleText) — \(detail)".prefix(200))
+                }
+                return String(detail.prefix(200))
+            }
+            if !titleText.isEmpty {
+                return String(titleText.prefix(200))
             }
         }
-        let clean = body.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+        if let htmlSummary = extractHTMLTitleOrText(trimmed) {
+            return htmlSummary
+        }
+        let clean = trimmed.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
         return clean.isEmpty ? "无响应正文" : String(clean.prefix(180))
     }
 

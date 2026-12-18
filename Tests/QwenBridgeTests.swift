@@ -861,6 +861,219 @@ qTest("7. Real-time streaming SSE, LiveTextFilter <think> stripping, tool-call d
     qExpect(dRes.statusCode == 200 && dSSE.contains("image_generator_image") && dSSE.contains("已画好蓝天"), "streaming orchestrator must still handle generate_image tool calls cleanly when 0 text deltas flushed")
 }
 
+// MARK: - 8. Cloudflare RFC 7807 / HTML Error Formatting & Transient 502/503/504 Auto-Retry
+
+qTest("8. RFC 7807 Cloudflare 502 / HTML error extraction & live loopback transient 502 auto-retry (streaming & batch)") {
+    // (a) Cloudflare RFC 7807 502 JSON must strip docs URL and format concisely
+    let cf502JSON = #"{"type":"https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-502/","title":"Error 502: Bad gateway","status":502,"detail":"The origin web server reported a bad gateway error."}"#
+    let cf502Msg = QwenBridgeLLMClient.formatHTTPError(prefix: "上游返回", statusCode: 502, body: cf502JSON)
+    qExpect(cf502Msg.contains("HTTP 502") && cf502Msg.contains("中转站或源站暂时不可用"), "CF 502 must include actionable gateway hint: \(cf502Msg)")
+    qExpect(cf502Msg.contains("The origin web server reported a bad gateway error."), "CF 502 must preserve RFC 7807 detail: \(cf502Msg)")
+    qExpect(!cf502Msg.contains("https://") && !cf502Msg.contains("cloudflare.com") && !cf502Msg.contains("{\"type\""), "CF 502 must never leak raw JSON or docs URL: \(cf502Msg)")
+
+    // (b) RFC 7807 without detail & with meaningful non-status title, plus FastAPI detail[] & relay msg
+    let cfTitleOnly = QwenBridgeLLMClient.formatHTTPError(prefix: "上游返回", statusCode: 502, body: #"{"type":"https://cf.test/502","title":"Error 502: Bad gateway","status":502}"#)
+    qExpect(cfTitleOnly == "上游返回 HTTP 502（中转站或源站暂时不可用，请稍后重试）", "Generic title-only 502 should collapse cleanly without duplication: \(cfTitleOnly)")
+
+    let customProblem = QwenBridgeLLMClient.formatHTTPError(prefix: "上游返回", statusCode: 402, body: #"{"title":"Quota Exceeded","detail":"Monthly budget reached."}"#)
+    qExpect(customProblem == "上游返回 HTTP 402：Quota Exceeded — Monthly budget reached.", "Custom RFC 7807 title+detail mismatch: \(customProblem)")
+
+    let fastAPIArr = QwenBridgeLLMClient.formatHTTPError(prefix: "上游返回", statusCode: 422, body: #"{"detail":[{"loc":["body","model"],"msg":"field required"}]}"#)
+    qExpect(fastAPIArr == "上游返回 HTTP 422：field required", "FastAPI detail[] extraction mismatch: \(fastAPIArr)")
+
+    let relayMsg = QwenBridgeLLMClient.formatHTTPError(prefix: "上游返回", statusCode: 500, body: #"{"msg":"渠道暂时不可用"}"#)
+    qExpect(relayMsg == "上游返回 HTTP 500：渠道暂时不可用", "Relay msg extraction mismatch: \(relayMsg)")
+
+    // (c) HTML 502 / 403 error pages must never dump raw HTML tags into Siri
+    let nginx502HTML = "<!DOCTYPE html><html><head><title>502 Bad Gateway</title></head><body><center><h1>502 Bad Gateway</h1></center></body></html>"
+    let nginx502Msg = QwenBridgeLLMClient.formatHTTPError(prefix: "上游返回", statusCode: 502, body: nginx502HTML)
+    qExpect(nginx502Msg == "上游返回 HTTP 502（中转站或源站暂时不可用，请稍后重试）", "Nginx HTML 502 must collapse cleanly: \(nginx502Msg)")
+
+    let cf403HTML = "<!DOCTYPE html><html><head><title>Access denied &amp; blocked</title></head><body>Blocked</body></html>"
+    let cf403Msg = QwenBridgeLLMClient.formatHTTPError(prefix: "上游返回", statusCode: 403, body: cf403HTML)
+    qExpect(cf403Msg == "上游返回 HTTP 403：Access denied & blocked", "HTML 403 title + entity decode mismatch: \(cf403Msg)")
+
+    // (d) Locale-independent transient transport error classification
+    qExpect(QwenBridgeLLMClient.isTransientTransportError(URLError(.networkConnectionLost)), "NSURLErrorNetworkConnectionLost must be retryable")
+    qExpect(QwenBridgeLLMClient.isTransientTransportError(NSError(domain: NSPOSIXErrorDomain, code: Int(POSIXErrorCode.ECONNRESET.rawValue))), "POSIX ECONNRESET must be retryable")
+    qExpect(!QwenBridgeLLMClient.isTransientTransportError(URLError(.badURL)), "URLError.badURL must NOT be retryable")
+
+    // (e) Live loopback plain HTTP server verifying automatic 1-time 502 retry for BOTH streaming & batch paths
+    final class LoopbackMockHTTPServer {
+        private let listener: NWListener
+        private let queue = DispatchQueue(label: "MacOverseas.MockUpstream.\(UUID().uuidString)")
+        private let lock = NSLock()
+        private var responses: [Data]
+        private(set) var hitCount = 0
+        private(set) var port: UInt16 = 0
+
+        init(responses: [Data]) throws {
+            self.responses = responses
+            let params = NWParameters.tcp
+            params.allowLocalEndpointReuse = true
+            params.requiredLocalEndpoint = NWEndpoint.hostPort(host: NWEndpoint.Host("127.0.0.1"), port: .any)
+            let createdListener = try NWListener(using: params)
+            self.listener = createdListener
+
+            let readySem = DispatchSemaphore(value: 0)
+            var resolvedPort: UInt16 = 0
+            var startErr: Error?
+            var signaled = false
+            let stateLock = NSLock()
+            createdListener.stateUpdateHandler = { state in
+                stateLock.lock()
+                let already = signaled
+                switch state {
+                case .ready:
+                    resolvedPort = createdListener.port?.rawValue ?? 0
+                    signaled = true
+                    stateLock.unlock()
+                    if !already { readySem.signal() }
+                case .failed(let err):
+                    startErr = err
+                    signaled = true
+                    stateLock.unlock()
+                    if !already { readySem.signal() }
+                default:
+                    stateLock.unlock()
+                }
+            }
+            createdListener.newConnectionHandler = { [weak self] conn in
+                self?.serve(conn)
+            }
+            createdListener.start(queue: queue)
+            if readySem.wait(timeout: .now() + 5) == .timedOut {
+                createdListener.cancel()
+                throw QwenBridgeCertError.commandFailed("Mock HTTP listener timed out")
+            }
+            if let startErr {
+                createdListener.cancel()
+                throw startErr
+            }
+            self.port = resolvedPort
+        }
+
+        private func serve(_ conn: NWConnection) {
+            conn.start(queue: queue)
+            var buf = Data()
+            func readLoop() {
+                conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, err in
+                    guard let self else { conn.cancel(); return }
+                    if let data, !data.isEmpty { buf.append(data) }
+                    switch QwenHTTPParser.tryParse(buf) {
+                    case .complete:
+                        self.lock.lock()
+                        self.hitCount += 1
+                        let reply = self.responses.isEmpty
+                            ? QwenHTTPResponse.plain("No mock response left", statusCode: 500, reason: "Internal Server Error").serialize()
+                            : self.responses.removeFirst()
+                        self.lock.unlock()
+                        conn.send(content: reply, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in
+                            conn.cancel()
+                        })
+                    case .invalid:
+                        conn.cancel()
+                    case .incomplete:
+                        if isComplete || err != nil { conn.cancel() } else { readLoop() }
+                    }
+                }
+            }
+            readLoop()
+        }
+
+        func stop() { listener.cancel() }
+    }
+
+    let mock502 = QwenHTTPResponse(
+        statusCode: 502,
+        reason: "Bad Gateway",
+        headers: [("Content-Type", "application/problem+json")],
+        body: Data(cf502JSON.utf8)
+    ).serialize()
+    let mockSSE200 = QwenHTTPResponse.sse("data: {\"choices\":[{\"delta\":{\"content\":\"重试成功\"}}]}\n\ndata: [DONE]\n\n").serialize()
+    let mockJSON200 = QwenHTTPResponse.json(["choices": [["message": ["content": "OK"]]]]).serialize()
+    let mock401 = QwenHTTPResponse(
+        statusCode: 401,
+        reason: "Unauthorized",
+        headers: [("Content-Type", "application/json")],
+        body: Data(#"{"code":"API_KEY_REQUIRED","message":"API key is required"}"#.utf8)
+    ).serialize()
+
+    // (e1) callChatStreaming recovers transparently from transient 502 -> 200 SSE
+    let sRecover = try LoopbackMockHTTPServer(responses: [mock502, mockSSE200])
+    defer { sRecover.stop() }
+    var mockCfg = QwenBridgeConfig.defaultConfig
+    mockCfg.provider = .custom
+    mockCfg.apiFormat = .openaiChat
+    mockCfg.baseURL = "http://127.0.0.1:\(sRecover.port)/v1"
+    mockCfg.model = "gpt-6.1-terra"
+    mockCfg.apiKey = "sk-mock"
+    mockCfg.timeoutSeconds = 15
+    var deltas: [String] = []
+    let recoveredReply = try QwenBridgeLLMClient.callChatStreaming(
+        config: mockCfg,
+        systemPrompt: "sys",
+        messages: [QwenMessage(role: "user", parts: [.text("hi")])],
+        allowImageTool: false,
+        allowWebSearch: false,
+        retryDelay: 0.05
+    ) { deltas.append($0) }
+    qExpect(sRecover.hitCount == 2 && recoveredReply.text == "重试成功" && deltas == ["重试成功"], "callChatStreaming must retry transient 502 once and stream recovered answer (hits=\(sRecover.hitCount), text=\(recoveredReply.text))")
+
+    // (e2) callChatStreaming fails cleanly after 1 retry on persistent 502 (no raw JSON / no CF docs URL)
+    let sPersist = try LoopbackMockHTTPServer(responses: [mock502, mock502])
+    defer { sPersist.stop() }
+    mockCfg.baseURL = "http://127.0.0.1:\(sPersist.port)/v1"
+    var persistErrText = ""
+    do {
+        _ = try QwenBridgeLLMClient.callChatStreaming(
+            config: mockCfg,
+            systemPrompt: "sys",
+            messages: [QwenMessage(role: "user", parts: [.text("hi")])],
+            allowImageTool: false,
+            allowWebSearch: false,
+            retryDelay: 0.05
+        ) { _ in }
+    } catch {
+        persistErrText = error.localizedDescription
+    }
+    qExpect(sPersist.hitCount == 2, "Persistent 502 must try exactly twice (hits=\(sPersist.hitCount))")
+    qExpect(persistErrText.contains("HTTP 502") && persistErrText.contains("中转站或源站暂时不可用") && !persistErrText.contains("https://"), "Persistent 502 error must be clean and URL-free: \(persistErrText)")
+
+    // (e3) callChat (batch executeWithRetry) also retries 502 once and recovers
+    let sBatch = try LoopbackMockHTTPServer(responses: [mock502, mockJSON200])
+    defer { sBatch.stop() }
+    mockCfg.baseURL = "http://127.0.0.1:\(sBatch.port)/v1"
+    let batchReply = try QwenBridgeLLMClient.callChat(
+        config: mockCfg,
+        systemPrompt: "sys",
+        messages: [QwenMessage(role: "user", parts: [.text("hi")])],
+        allowImageTool: false,
+        allowWebSearch: false,
+        retryDelay: 0.05
+    )
+    qExpect(sBatch.hitCount == 2 && batchReply.text == "OK", "callChat batch executeWithRetry must retry 502 once and succeed (hits=\(sBatch.hitCount), text=\(batchReply.text))")
+
+    // (e4) Non-retryable 401 fails immediately without pointless retry
+    let s401 = try LoopbackMockHTTPServer(responses: [mock401, mockSSE200])
+    defer { s401.stop() }
+    mockCfg.baseURL = "http://127.0.0.1:\(s401.port)/v1"
+    var authErrText = ""
+    do {
+        _ = try QwenBridgeLLMClient.callChatStreaming(
+            config: mockCfg,
+            systemPrompt: "sys",
+            messages: [QwenMessage(role: "user", parts: [.text("hi")])],
+            allowImageTool: false,
+            allowWebSearch: false,
+            retryDelay: 0.05
+        ) { _ in }
+    } catch {
+        authErrText = error.localizedDescription
+    }
+    qExpect(s401.hitCount == 1 && authErrText == "上游返回 HTTP 401：API key is required", "401 must NOT retry and must preserve message (hits=\(s401.hitCount), err=\(authErrText))")
+}
+
         print("ALL \(qwenPassed) QWENBRIDGE UNIT & LIVE LOOPBACK TLS TESTS PASSED.")
     }
 }

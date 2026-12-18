@@ -5,6 +5,9 @@ All notable changes to **Mac解锁助手（MacOverseas）** are documented in th
 ## [Unreleased] - 2026-12-18
 
 ### 更新内容
+- **加固千问桥接上游瞬时 `502 / 503 / 504` 自动重试与 Cloudflare RFC 7807 / HTML 报错解析（修复 Siri 卡片吐出截断原始 JSON 与长链接）**：
+  - **流式与非流式双路径自动兜底重试**：为 `QwenBridgeLLMClient.callChatStreaming`（首字尚未流出前）与 `executeWithRetry` 统一补齐对 `HTTP 502 / 503 / 504 / 520–523` 及语言无关底层断连（`NSURLErrorNetworkConnectionLost` / `CannotConnectToHost` / POSIX `ECONNRESET` / `EPIPE`）的 1 次短退避自动重试（带耗时预算保护，不拖垮 Siri 超时），大幅吸收 Cloudflare / 中转站瞬时源站抖动。
+  - **RFC 7807 Problem Details JSON 与 HTML 错误页清爽解析**：升级 `extractErrorMessage` 与新增 `formatHTTPError`，精准提取 Cloudflare 等上游返回的 `detail` / `title` / `msg` / FastAPI `detail[]` 及 Nginx/Cloudflare HTML `<title>`/`<h1>`，彻底剥离 `https://developers.cloudflare.com/...` 长文档 URL 与原始 HTML/JSON 碎片，并为 `502 / 503 / 504 / 520–524` 给出简明中文网关提示；同时对 `StreamingSSEDelegate` 非 2xx 错误响应正文增加 64KB 缓冲上限防止大体积错误页占内存。
 - **整合优化全球英文文档/校验、Issue #10 `uchg` 解锁失败三语修复、中/日/英 FAQ 对齐与 Loop PR 来源防伪识别（合并替代原 PR #11 / #12 / #15 / #16）**：
   - **全球英文文档、最新三语 `4×2` 预览图、Apple News 严格四国出口校验与 `rules.json` `titleEn` SSOT**：新增完整英文版 `README.en.md`（涵盖 Apple News 仅开放 `US / GB / CA / AU` 四国免 SIP 解锁、macOS 27.3+ `Any AI for Siri` 国区千问轨取舍说明、ChatGPT 扩展登录排障、非国行零 SIP/零 kext 安全承诺与 `uchg` 解锁失败排障），同步 `README.md` / `README.ja.md` 为三语入口、8 格 `4×2` 含「Siri 使用任何模型」与顶栏「安全回退（`⌘0`）」及 Intel 5 项免 SIP 准确表述，重渲三张 2× Retina 首页预览图（`assets/preview-home{,-en,-ja}.png`）；`ScenarioEvaluator.evaluateAppleNews` 将 `pepOK` 收紧为严格校验 `US / GB / CA / AU` 杜绝日本/欧盟/新加坡等非支持国误报绿灯；`LocalSystemInspector.localizedWebGuideURL` 英文模式改跳 `README.en.md`；在 `rules.json` 与 `Tools/sync-rules.py` 补齐 `titleEn` SSOT 同步生成至 Swift 与 JS。
   - **修复 Issue #10 `chflags nouchg` 被 macOS 系统策略拦截时吐出原始 AppleScript 报错的问题（三语支持 + 防截断）**：`Vendor/enableMacosAI/install.sh` 的 `unlock_elig_files()` 保留 `chflags` `stderr` 并在命中 `Operation not permitted` 时输出 SIP 文件保护 / 终端完全磁盘访问权限提示（白名单路径与符号链接校验不变）；`RegionSpoofParser.classify` 识别 `解除 uchg 锁失败`、跳过尝试公告行避免部分解锁误报已成功路径，并为 `zh-Hans / ja / en` 三语提供单段紧凑提示与 3～6 文件弹窗防截断摘要（三语均实测 `<=120px`）。
@@ -58,6 +61,7 @@ All notable changes to **Mac解锁助手（MacOverseas）** are documented in th
 - **中/日文项目主页顶部新增 macOS 27.3 测试与即将发版提示**：在 `README.md` 与 `README.ja.md` 顶部醒目位置添加 GitHub `[!NOTE]` 公告横幅，说明作者正在测试 macOS 27.3 相关功能并即将发布新版本。
 
 ### 修改内容
+- `Helper/QwenBridgeLLM.swift`、`Tests/QwenBridgeTests.swift`（`HIGH-RISK`）：扩展 `QwenUpstreamError` 的 `isTransientTransport` / `isTransientRetryable` 与 `isTransientRetryableStatus` / `isTransientTransportError`（兼容中文系统本地化 `URLError` 描述），为 `callChatStreaming` 与 `executeWithRetry` 接入受耗时预算约束的瞬时 5xx/断连 1 次自动重试；新增 `formatHTTPError`、`extractDetailField`、`extractHTMLTitleOrText` 与 64KB 非 2xx 错误缓冲上限；在 `Tests/QwenBridgeTests.swift` 新增第 8 项 RFC 7807 Cloudflare 502 / HTML 错误解析与回环 HTTP 502→200 自动重试/401 不重试单测。
 - `README.en.md`、`README.md`、`README.ja.md`、`assets/preview-home{,-en,-ja}.png`：新增完整英文文档与三语 `4×2` 首页预览图，统一三语入口、8 格场景表（含 macOS 27.3+ `Siri 使用任何模型` 与顶栏 `安全回退（⌘0）`）、Intel 5 项免 SIP 准确表述，以及 ChatGPT 登录失败 / 海外版零 SIP 安全边界 / `uchg` 解锁失败三语折叠 FAQ。
 - `Sources/CompanionCore.swift`、`rules.json`、`Tools/sync-rules.py`、`Sources/GeneratedRules.swift`、`docs/rules.generated.js`、`Tests/main.swift`：收紧 Apple News `pepOK` 严格校验 `US / GB / CA / AU`、新增 `webGuideURLEn` 英文指南路由、补齐 `rules.json` `titleEn` SSOT 与对应核心回归单测。
 - `Vendor/enableMacosAI/install.sh`、`Vendor/enableMacosAI/NOTICE.txt`、`Sources/BuiltInEngines.swift`、`Sources/main.swift`、`Tests/LaunchpadTests.swift`（`HIGH-RISK`）：保留 `chflags` 失败 `stderr` 与系统策略提示、`RegionSpoofParser` 识别 `解除 uchg 锁失败` 并升级为全三语紧凑防截断弹窗（含 `zh-Hans / ja / en` `<=120px` 与部分解锁失败回归单测）。
@@ -85,6 +89,7 @@ All notable changes to **Mac解锁助手（MacOverseas）** are documented in th
 - `README.md`、`README.ja.md`：顶部新增双语 `> [!NOTE]` 测试与发版预告横幅（待新版本发布后可直接移除）。
 
 ### 原因与踩坑
+- 真机使用「Siri 使用任何模型」接入 Cloudflare 代理中转站时复现两处叠加短板：（1）Cloudflare 回源瞬时异常返回 `HTTP 502` 的 RFC 7807 `application/problem+json`（含超长 `type` 文档链接与 `title`/`detail`，不含 `error`/`message`），旧版 `extractErrorMessage` 未识别该结构而直接把原始 JSON 截断至 180 字符甩给 Siri，导致 4 行下划线长链接占满卡片且关键 `detail` 被腰斩为 `"The o`；（2）旧版流式路径 `callChatStreaming` 对首字前 `502 / 503 / 504` 与断连完全不重试，`executeWithRetry` 也只重试 `503` 且仅匹配英文 `"network connection was lost"`（漏掉中文系统下的 `"网络连接已中断。"`），使偶发网关抖动直接暴露为报错弹窗。
 - 整合审计原 PR #11 / #12 / #15 / #16 时排除了 3 处隐患：（1）原 PR #11 切出于三语合入之前，新增代码仍调用旧双参数 `L(_:ja:)` 会在 `main` 直接编译失败，且 6 文件路径弹窗未验证英文高度；整合时已全量补齐 `en:` 三语与 `<=120px` 回归单测；（2）原 PR #16 仅凭 git commit 邮箱/主机名就能将 PR 标为内部并免除黑名单，存在外部 fork 伪造作者邮箱绕过黑名单的风险，现已收紧为必须先命中 GitHub 内部身份或同仓分支锚点；（3）`README.md` / `README.ja.md` 此前仍残余旧版 `其余 6 项` 与 `第 8 格「安全回退（⌘8）」` 表述，与新渲染的 `4×2` 含「Siri 使用任何模型」首页截图及 `README.en.md` 不一致，已同步修正。
 - 改名评估确认：将中文名从「Mac外区伴侣」升级为更直白、能覆盖「Siri 接任何模型」等非外区场景的「Mac解锁助手」，同时坚持**展示层与底层标识解耦**——不改动 `com.chuupiaye.macoverseas`、`/Library/Application Support/MacOverseas/`、`com.chuupiaye.macoverseas.qwenbridge`、受信任 CA 名称、`/etc/hosts` 标记及 GitHub 仓库 slug，彻底规避老用户升级丢失 `originalAppleLocaleBackup` 地区备份、443 端口冲突、旧残留无法回退及 GitHub Pages 404 问题；同时保留 `MacOverseas` 英文名避开 `UnlockMaster` 在海外语境的破解/激活锁歧义，并通过 README/Pages 英文摘要自然承接 `unlock` 搜索流量。
 - 实机与代码联合审计发现 6 处真实痛点：（1）`API Key` 仅存 root `0600` 导致每次回弹窗点拉取模型或测连都要重新找 Key 粘贴，极度打断心流；（2）覆盖升级 App 后若未重点保存，后台会静默继续运行旧版 Helper 二进制；（3）非流式转发在慢模型/推理模型下让 Siri 长时间卡在「正在处理...」，且每轮新建销毁 `URLSession` 增加额外 TLS 握手耗时；（4）阿里 OAuth 302 跳转返回明文 `http://oauth2-open.qianwen.com/...`，Safari 等非 HTTPS-First 浏览器会撞上未监听的 80 端口；（5）弹窗内「自定义兼容」画图模式无独立地址/Key 输入且与「AI 画图与改图」复选框语义重叠；（6）`LiveTextFilter` 初版在 `</think>` 闭合后调用 `trimmingCharacters` 误裁尾部空格，被单测直接拦截并改为仅裁剪前导空白 `drop(while: \.isWhitespace)`。
@@ -99,6 +104,11 @@ All notable changes to **Mac解锁助手（MacOverseas）** are documented in th
 - 放在 `<div align="center">` 首屏主视觉之前采用 GitHub 原生 `[!NOTE]` 提示框，确保桌面端与移动端均首屏直见、兼容深浅色模式，且不破坏居中头图排版结构。
 
 ### 验证方式
+- 运行全量 `bash build.sh /tmp/MacOverseas-verify.app`（全程零 `sudo`，未修改宿主机系统配置）：
+  - `rules.json` 同步无漂移，23/23 `CompanionCore` 与 Swift↔JS 一致性单测通过；
+  - 8/8 `QwenBridge` 零 `sudo` 单测全部通过（含新增第 8 项：Cloudflare RFC 7807 `502` / HTML 错误页解析、语言无关断连分类、回环 HTTP 服务器实测流式与非流式 `502 → 200` 自动重试恢复、持续 `502` 清爽报错以及 `401` 绝不误重试校验）；
+  - 全套 Launchpad 三语 UI 与引擎回归单测通过；
+  - Universal 2（`x86_64` + `arm64`）编译、`MacQwenBridgeHelper` SHA-256 重新固化与 `codesign --verify --deep --strict --all-architectures` 全部通过。
 - 运行 `python3 Tools/sync-rules.py`、`sh -n Vendor/enableMacosAI/install.sh`、`python3 -m py_compile Tools/loop/fetch_github_delta.py`（加 `classify_origin` 防外部 fork 伪造与内部归属单测）及全量 `bash build.sh /tmp/MacOverseas-verify.app`（全程零 `sudo`，未修改宿主机系统配置）：
   - `rules.json` 同步无漂移，23/23 `CompanionCore` 与 Swift↔JS 一致性单测通过（含 Apple News `JP/DE/HK/TW/KR/SG` 拦截与 `US/GB/CA/AU` 放行、`localizedWebGuideURL` 三语路由、`titleEn` SSOT）；
   - 7/7 `QwenBridge` 零 `sudo` 单测通过；
