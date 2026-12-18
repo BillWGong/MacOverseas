@@ -2,63 +2,45 @@
 
 All notable changes to **Mac外区伴侣（MacOverseas）** are documented in this file.
 
-## [Unreleased] - 2026-12-18
-
-### 更新内容
-- **顶栏新增独立「中/日」一键语言切换胶囊（不再藏在二级菜单中）**：
-  - 在主窗口顶栏「给作者鼓励」与「更多 (`…`)」之间新增原生 Liquid Glass **「中/日」** 胶囊按钮（带 `globe` 地球图标）：**左键单击即刻免重启热切简体中文 ↔ 日本語** 并弹出 HUD 反馈；**右键单击**弹出完整三项语言菜单（跟随系统 / 简体中文 / 日本語），原「更多 (`…`)」与菜单栏「操作」入口同步保留。
-  - 主窗口宽度由 `632×396` 微扩至 `700×396`，同步对称重排 6 枚顶栏胶囊（统一 `6px` 间距、左侧 `88px` 红绿灯安全区、右侧 `14px` 留白，顺手为 `纯净度 100 · 极纯净` 放宽至 `150px` 零截断）与 8 枚功能瓷砖（`28px` 左右对称边距、单砖宽 `152px`）。
-
-### 修改内容
-- `Sources/LaunchpadViews.swift`：为 `LaunchActionButton` 新增 `contextMenuBuilder` 与 `menu(for:)` 右键菜单支持。
-- `Sources/main.swift`：新增 `languageButton`（「中/日」）、`toggleLanguageQuickly()`、`updateLanguageButtonMetadata()`，接入入场动效与弹窗禁用态同步，窗口与顶栏/瓷砖按 `700×396` 对称排布。
-- `Tests/LaunchpadTests.swift`：新增顶栏「中/日」一键双向点击热切、右键 3 项语言菜单断言，以及中/日双语全部 6 枚顶栏胶囊零重叠与像素级零截断（含 `纯净度 100 · 极纯净` / `清浄度 100 · 優秀`）回归测试。
-- `README.md`、`README.ja.md`、`CHANGELOG.md`：同步更新中/日文主页语言切换说明与变更记录。
-
-### 原因与踩坑
-- 此前 `632px` 顶栏 5 枚胶囊净宽已达 `489px`，直接塞入第 6 枚胶囊会挤压间距并触发截断；将窗口宽度微扩 `68px` 至 `700px` 后，6 枚顶栏胶囊与下方 4×2 瓷砖网格同步实现左右对称留白与零截断，且现有 `GlassModalOverlay` 全量采用 Auto Layout 居中，零弹窗错位。
-
-### 验证方式
-- `bash build.sh /tmp/MacOverseas-langpill-verify.app`：0 警告通过，19/19 `CompanionCore` 与 Swift↔JS 逐字节一致性单测、Launchpad UI 顶栏「中/日」一键热切/右键菜单/双语 6 胶囊零重叠零截断回归测试、Universal 2（`x86_64` + `arm64`）编译及严格 Ad-hoc 验签全部通过；离线渲染中/日文主界面截图（就绪态 & 待办态）人工逐像素核验无误。
-
 ## [v1.2.0] - 2026-12-18
 
 ### 更新内容
-- **正式发布 `v1.2.0`（Universal 2 DMG + ZIP + SHA-256，聚合全套原生日语支持与 Issue #1 / #2 修复）**：
-  - 升级版本号至 `v1.2.0`（`CFBundleVersion=3`），同步刷新 `README.md`、`README.ja.md`、首页蓝底下载按钮图（`assets/btn-download.png`）与内置版本号常量（`Sources/NetworkProber.swift`）。
+- **正式发布 `v1.2.0`（build `4`，Universal 2 DMG + ZIP + SHA-256，聚合全套原生日语、顶栏「中/日」一键切换、跨区定位整理与 Issue #1 / #2 修复）**：
+  - 升级版本号至 `v1.2.0`（`CFBundleVersion=4`），同步刷新 `README.md`、`README.ja.md`、首页蓝底下载按钮图（`assets/btn-download.png`）、中/日双语主界面头图（`assets/preview-home.png`、`assets/preview-home-ja.png`）与内置版本号常量（`Sources/NetworkProber.swift`）。
+- **全套原生日语支持 + 顶栏独立「中/日」一键语言切换胶囊**：
+  - 新增纯 Foundation 轻量多语言引擎（`Sources/Localization.swift`）及 `zh-Hans.lproj` / `ja.lproj` Bundle 本地化声明，默认自动跟随 macOS 系统语言（日语系统自动显示日本語）。
+  - 在主窗口顶栏「给作者鼓励」与「更多 (`…`)」之间新增独立原生 Liquid Glass **「中/日」** 胶囊按钮（带 `globe` 地球图标）：**左键单击即刻免重启热切简体中文 ↔ 日本語** 并弹出 HUD 反馈，**右键单击**弹出完整三项语言菜单（跟随系统 / 简体中文 / 日本語），原「更多 (`…`)」与菜单栏「操作」入口同步保留。
+  - 主窗口宽度由 `632×396` 微扩至 `700×396`，对称重排 6 枚顶栏胶囊（统一 `6px` 间距、左侧 `88px` 红绿灯安全区、右侧 `14px` 留白，纯净度胶囊放宽至 `150px` 保障 `纯净度 100 · 极纯净` 零截断）与 8 枚功能瓷砖（`28px` 左右对称边距、单砖宽 `152px`）。
+  - 全量完成主启动台、8 枚功能瓷砖、顶栏 6 枚液态玻璃胶囊、网络纯净度 6 维体检弹窗、Apple CDN 提速弹窗、安全回退弹窗、恢复模式引导、MacGPS 联动卡片、四渠道问题反馈弹窗、Star 引导弹窗、关于弹窗、脱敏体检报告与全部多 AI 接管提示词的自然地道日语本地化；保持 `ProxyRuleGenerator` 规则输出与 `docs/engine.js` 逐字节一致。
+  - 修复 `ScenarioEvaluator` 中 Apple 智能语言检测把非英文语言（如 `ja-JP`）硬编码显示为「中文」的问题，原生准确识别 macOS 15.4+ 日语/中文资格及 macOS 15.1–15.3 门禁提示。
+- **项目主页、关于弹窗与文档定位统一整理**：
+  - 新增完整日文项目主页 [`README.ja.md`](README.ja.md)，在 [`README.md`](README.md) 顶部添加「简体中文 · 日本語」切换入口与多语言徽章。
+  - 统一将中/日主页、GitHub 仓库简介、App 内「关于」弹窗与 `AGENTS.md` 定位由「专为中国大陆」调整为面向多地区用户的「原生 macOS 跨区 Apple 生态体检与解锁启动台」。
+  - 在中/日主页首屏、8 大场景表与上手步骤显式注明 **Siri AI / Apple 智能与 ChatGPT 扩展仅支持 Apple Silicon（M 系列），Intel 芯片无法解锁、仅支持其余 6 项免 SIP 外区功能**。
 - **修复 Issue #1（[#3](https://github.com/yushu-ing/MacOverseas/pull/3)）：旧方案 `eligibility.plist` `uchg` 只读锁自动检测与一键解锁刷新（中/日双语）**：
   - 零 `sudo` 只读体检新增 `LocalSystemInspector.inspectEligibilityLockedFiles()`，使用 `lstat` 仅检测官方 6 个固定资格文件路径（拒绝符号链接）的 `uchg` / `schg` 锁并输出至脱敏体检报告 `EligibilityLocks`。
   - 在 `Vendor/enableMacosAI/install.sh` 新增严格白名单 `unlock-refresh` 子命令，在启动台 `ai.step1` 与刷新撞锁弹窗中提供「一键解锁旧锁并刷新资格」与可复制终端解锁命令（清晰区分 `uchg` 与受 SIP 保护的 `schg`，无锁用户零 UI 干扰）。
 - **修复 Issue #2（[#4](https://github.com/yushu-ing/MacOverseas/pull/4)）：外置硬盘启动 `EXTERNAL_BOOT_DRIVE` 中文/日文识别拦截与旧版 LaunchDaemon 状态兼容**：
   - `EligibilitySnapshot` 新增 `isExternalBootDriveBlocked`，将外置启动盘场景下的 Apple 智能与 ChatGPT 扩展直接标为「暂不支持」并明示系 Apple 官方策略限制（与 kext 无关、需从内置硬盘启动，Apple News/地图等仍免 SIP 可用），彻底避免反复无效点刷新。
   - `install.sh status` 兼容识别旧版 `/usr/local/bin/region-kext-load.sh` LaunchDaemon 路径（改黄字迁移提示，不再误报红字缺失），`do_refresh` 未达 `GREYMATTER=4` 时直接透出 `= 2` 拦截项供 `RegionSpoofParser` 精准解释。
-- **全套原生日语支持（App 日语界面 + 日语 Apple 智能体检适配 + 日文 GitHub 项目主页）**：
-  - 新增纯 Foundation 轻量多语言引擎（`Sources/Localization.swift`）及 `zh-Hans.lproj` / `ja.lproj` Bundle 本地化声明，默认自动跟随 macOS 系统语言（日语系统自动显示日本語），同时在顶栏「更多 (`…`)」与菜单栏「操作」新增「界面语言 / 言語」子菜单，支持随时免重启热切换 **简体中文** 与 **日本語**。
-  - 全量完成主启动台、8 枚功能瓷砖、顶栏 5 枚液态玻璃胶囊、网络纯净度 6 维体检弹窗、Apple CDN 提速弹窗、安全回退弹窗、恢复模式引导、MacGPS 联动卡片、四渠道问题反馈弹窗、Star 引导弹窗、脱敏体检报告与全部多 AI 接管提示词的自然地道日语本地化；保持 `ProxyRuleGenerator` 规则输出与 `docs/engine.js` 逐字节一致。
-  - 修复 `ScenarioEvaluator` 中 Apple 智能语言检测把非英文语言（如 `ja-JP`）硬编码显示为「中文」的问题，原生准确识别 macOS 15.4+ 日语/中文资格及 macOS 15.1–15.3 门禁提示。
-  - 新增完整日文项目主页 [`README.ja.md`](README.ja.md)，在 [`README.md`](README.md) 顶部添加「简体中文 · 日本語」切换入口、多语言徽章及 15.4+ 日语支持说明，将中/日主页与 GitHub 仓库定位标语由「专为中国大陆」调整为面向多地区用户的「原生 macOS 跨区 Apple 生态体检与解锁启动台」，并在首屏、场景表与上手步骤显式注明 Apple 智能 / Siri AI 与 ChatGPT 扩展仅支持 Apple Silicon（Intel 芯片不支持、仅支持其余 6 项免 SIP 外区功能）。
 - **升级 Loop 通知脚本支持飞书邮箱 SMTP 后台直发（`mode="smtp"`）**：在 `Tools/loop/notify_feishu.py` 新增标准 `smtplib` SSL/STARTTLS 邮件直发能力（默认适配飞书邮箱 `smtp.feishu.cn:465`，自动生成 `text/plain` + 苹果清爽风格 HTML 双版本邮件），并保留飞书 Webhook、`feishu-mcp` 与本地降级队列兼容；同步更新 `Tools/loop/README.md` 与 `AGENTS.md` 通知口径，邮箱凭据严格以 `0600` 权限存放在仓库外本机私有目录 `~/.yushu/macoverseas-loop/`。
 
 ### 修改内容
-- `Info.plist`、`Sources/NetworkProber.swift`、`assets/btn-download.png`、`README.md`、`README.ja.md`、`CHANGELOG.md`：同步升版至 `v1.2.0`（build `3`）并移除旧版「日语需从源码构建」临时说明。
-- `Vendor/enableMacosAI/install.sh`、`Sources/CompanionCore.swift`、`Sources/BuiltInEngines.swift`、`Sources/LaunchpadLogic.swift`、`Sources/main.swift`、`Tests/main.swift`、`Tests/LaunchpadTests.swift`：合并 PR #3（#1 `uchg` 锁体检与受控白名单 `unlock-refresh`）与 PR #4（#2 `EXTERNAL_BOOT_DRIVE` 识别拦截与旧版 LaunchDaemon 状态兼容），全部文案补齐简体中文 / 日本語双语支持。
-- `Sources/Localization.swift`（新增）、`Resources/zh-Hans.lproj/InfoPlist.strings`（新增）、`Resources/ja.lproj/InfoPlist.strings`（新增）、`Info.plist`、`build.sh`：多语言状态管理、系统语言跟随与热切换、`CFBundleLocalizations` 声明及 `.lproj` 打包接入。
-- `Sources/CompanionCore.swift`、`Sources/NetworkProber.swift`、`Sources/BuiltInEngines.swift`、`Sources/AIHandoff.swift`、`Sources/LaunchpadLogic.swift`、`Sources/LaunchpadViews.swift`、`Sources/main.swift`：全量日语 UI/文案/提示词本地化、日语 `ja-JP` Apple 智能检测修复、热切换刷新与顶栏/弹窗排版防截断调优。
-- `Tests/main.swift`、`Tests/LaunchpadTests.swift`：新增第 17 项核心单测（语言解析、`ja-JP` 15.1/15.4 资格判定、日语脱敏报告与 AI 提示词）及 UI 单测（实时切换日/中、日语顶栏 5 胶囊零重叠与像素级零截断校验、日语弹窗回归）。
-- `README.ja.md`（新增）、`README.md`、`CHANGELOG.md`：日文项目主页、中/日语言导航切换与仓库简介同步。
-- `Tools/loop/notify_feishu.py`：新增 `mode="smtp"` 邮件发送实现（`send_smtp_email` + 轻量 Markdown 转 HTML 排版），失败时自动降级本地队列，`--test` 失败返回非零退出码便于即刻排障。
-- `Tools/loop/README.md`、`AGENTS.md`：更新通知配置说明与半自动汇报口径，默认推荐飞书邮箱 SMTP。
+- `Info.plist`、`Sources/NetworkProber.swift`、`assets/btn-download.png`、`assets/preview-home.png`、`assets/preview-home-ja.png`（新增）、`README.md`、`README.ja.md`、`AGENTS.md`、`.agent/LESSONS.md`、`CHANGELOG.md`：统一升版至 `v1.2.0`（build `4`）、刷新双语主页头图与定位说明、更新窗体基准与错题本 `L-002`。
+- `Sources/Localization.swift`（新增）、`Resources/zh-Hans.lproj/InfoPlist.strings`（新增）、`Resources/ja.lproj/InfoPlist.strings`（新增）、`build.sh`：多语言状态管理、系统语言跟随与热切换、`CFBundleLocalizations` 声明及 `.lproj` 打包接入。
+- `Sources/CompanionCore.swift`、`Sources/NetworkProber.swift`、`Sources/BuiltInEngines.swift`、`Sources/AIHandoff.swift`、`Sources/LaunchpadLogic.swift`、`Sources/LaunchpadViews.swift`、`Sources/main.swift`：全量日语 UI/文案/提示词本地化、顶栏「中/日」一键切换胶囊与右键菜单、`700×396` 对称布局、关于弹窗跨区文案同步、`ja-JP` Apple 智能检测修复，以及 PR #3（#1 `uchg` 锁解锁刷新）与 PR #4（#2 `EXTERNAL_BOOT_DRIVE` 识别与旧 LaunchDaemon 兼容）。
+- `Vendor/enableMacosAI/install.sh`：新增受控白名单 `unlock-refresh` 子命令、兼容旧版 `/usr/local/bin` LaunchDaemon 状态识别并直接输出 `= 2` 拦截项。
+- `Tests/main.swift`、`Tests/LaunchpadTests.swift`：补齐 19 项核心单测（日语解析/`ja-JP` 资格、`uchg` 锁与 `EXTERNAL_BOOT_DRIVE` 双语回归）及 UI 单测（顶栏「中/日」一键双向点击热切、右键 3 项菜单、中/日双语 6 胶囊零重叠与像素级零截断校验、日语弹窗回归）。
+- `Tools/loop/notify_feishu.py`、`Tools/loop/README.md`：新增 `mode="smtp"` 飞书邮箱 SMTP 后台直发与自动降级本地队列。
 
 ### 原因与踩坑
-- 离线渲染 5 张日语深色界面截图做视觉核验时，及时发现并修复了 3 处细微日语排版瑕疵：问题反馈弹窗 GitHub 描述行末截断与 X 链接按钮文字省略、纯净度弹窗底部中间按钮「匿名レポートコピー」超宽截断（精简为「レポートコピー」）、MacGPS 已装徽章「導入済み · インストール済み」语义重复，同时将主标题区宽由 `220px` 放宽至 `390px` 保障日语标题充裕留白。
-- `AIAssistantCatalog` 原先以 `static let` 在启动期固化名称，改为计算属性后可在不重启 App 的情况下热切换全部 AI 入口文案。
-- 维护者确认采用飞书邮箱接收 Loop 通知；相比依赖浏览器常开的网页发信，采用飞书邮箱第三方客户端专用密码直连 `smtp.feishu.cn:465`（SSL）在后台定时任务中更稳定且零浏览器抢焦干扰。
+- 此前 `632px` 顶栏 5 枚胶囊净宽已达 `489px`，直接塞入第 6 枚「中/日」胶囊会挤压间距并触发截断；将主窗体微扩至 `700×396` 后，6 枚顶栏胶囊与下方 4×2 瓷砖网格同步实现左右对称留白与零截断，且老用户持久化窗体尺寸会在启动时自动迁移纠偏（同步记录至 `.agent/LESSONS.md` `L-002`）。
+- 离线渲染中/日文界面截图核验时，提前捕获并修复了多处日语排版截断与语义重复，并将 `AIAssistantCatalog` 改为计算属性以支持免重启热切全部 AI 入口文案。
+- 维护者确认采用飞书邮箱接收 Loop 通知；直连 `smtp.feishu.cn:465`（SSL）在后台定时任务中稳定无浏览器抢焦干扰。
 
 ### 验证方式
-- `bash Tools/package.sh`（`v1.2.0` 正式打包）：19/19 `CompanionCore` 与 Swift↔JS 逐字节一致性单测（含中/日双语 `uchg` 锁与 `EXTERNAL_BOOT_DRIVE` 回归测试）、Launchpad UI 日语热切换/防截断/SHA-256 单测、Universal 2（`x86_64` + `arm64`）编译、严格 Ad-hoc 验签、`hdiutil verify` DMG 完整性校验及 GitHub Release `v1.2.0` 3 份附件（`.dmg`/`.zip`/`SHA256.txt`）上传核对全部通过。
-- `bash build.sh /tmp/MacOverseas-ja-verify.app`：0 警告通过，17/17 `CompanionCore` 与 Swift↔JS 逐字节一致性单测、Launchpad UI 日语热切换/零重叠/零截断回归测试、Universal 2（`x86_64` + `arm64`）编译及严格 Ad-hoc 验签全部通过；`plutil -lint` 校验 `Info.plist` 与双 `.lproj/InfoPlist.strings` 全部 OK；全仓源码 0 emoji 校验通过；5 张日语界面离线渲染图人工核验无误。
-- `SKIP_DMG_LAYOUT=1 bash Tools/package.sh /tmp/MacOverseas-pkg-verify`：Universal 2 `.dmg`、`.zip` 与 `SHA256.txt` 打包校验通过。
-- `python3 -m py_compile Tools/loop/notify_feishu.py` 编译通过；实跑 `python3 Tools/loop/notify_feishu.py --test` 经 `smtp.feishu.cn:465`（SSL）实发测试邮件成功，且本机私有配置文件权限核验为 `0600`、未被 Git 追踪。
+- `bash Tools/package.sh`（`v1.2.0` build `4` 正式打包）：0 警告通过，19/19 `CompanionCore` 与 Swift↔JS 逐字节一致性单测、Launchpad UI 顶栏「中/日」一键热切/右键菜单/双语 6 胶囊零重叠零截断/SHA-256 回归测试、Universal 2（`x86_64` + `arm64`）编译、严格 Ad-hoc 验签、`plutil -lint`、`hdiutil verify` DMG 完整性校验及 GitHub Release `v1.2.0` 3 份附件（`.dmg`/`.zip`/`SHA256.txt`）上传核对全部通过；中/日文主界面头图人工逐像素核验无误。
+- `python3 -m py_compile Tools/loop/notify_feishu.py` 与 `python3 Tools/loop/notify_feishu.py --test` 经 `smtp.feishu.cn:465` 实发测试邮件通过，本机私有配置文件权限核验为 `0600`、未被 Git 追踪。
 
 ## [Unreleased] - 2026-12-17
 

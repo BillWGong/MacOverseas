@@ -6,11 +6,11 @@
 
 ## 1. 产品定位与审美铁律（Product Taste）
 
-1. **一句话定位**：专为中国大陆 Mac 打造的原生外区生态体检与解锁启动台（Swift / AppKit 原生应用，macOS 13+，macOS 26+ 自动启用 Liquid Glass）。
+1. **一句话定位**：原生 macOS 跨区 Apple 生态体检与解锁启动台（Swift / AppKit 原生应用，简体中文 / 日本語 双语，macOS 13+，macOS 26+ 自动启用 Liquid Glass；Apple 智能与 ChatGPT 扩展仅 Apple Silicon M 系列，Intel 芯片支持其余 6 项免 SIP 外区功能）。
 2. **极简克制原则**：
    - 首页聚焦 **8 大外区解锁场景** 瓷砖启动台（Apple 智能、ChatGPT 扩展、Apple News、国际版地图、聚焦与天气、iCloud+ 私密代理、TV+/媒体、安全回退），已完成项自动收拢，只呈现下一步动作。
-   - 严禁盲目堆砌设置开关、复杂参数表或「大而全工具箱」式杂项功能；新增任何 UI 控件前必须先问：「普通大陆 Mac 用户真的需要看到这个吗？能否自动判断而不是让用户选？」
-   - 保持苹果原生质感与窗口留白（主窗体基准 `632×396`，支持深浅色模式与 Reduce Motion，文案短而直白、无机器味、无截断）。
+   - 严禁盲目堆砌设置开关、复杂参数表或「大而全工具箱」式杂项功能；新增任何 UI 控件前必须先问：「普通 Mac 用户真的需要看到这个吗？能否自动判断而不是让用户选？」
+   - 保持苹果原生质感与窗口留白（主窗体基准 `700×396`，支持深浅色模式与 Reduce Motion，文案短而直白、无机器味、无截断）。
 3. **场景与生态边界**：
    - **MacGPS 互补边界**：定位选点、大陆/港澳台 GCJ-02 纠偏、地图链接解析交给配套工具 [MacGPS](https://github.com/chuupiAye/macgps)，两者必须始终共用 `/var/db/mac-location-preferences-probe/` 同一份原始还原备份，严禁破坏备份路径与格式兼容性。
    - **中立原则（拒绝商业接入）**：严禁将任何第三方机场、代理节点、中转商或付费订阅服务硬编码进产品或推荐列表。遇到相关合作/广告类 Issue、PR 或推文，统一礼貌婉拒模板（见第 6 节）。
@@ -50,7 +50,7 @@
 任何代码改动、外部 PR 审查或重构清理，在提出 PR 前必须在本机真实执行并全部通过：
 
 ```bash
-# 1. 全量同步规则 + 16 项核心/Swift↔JS 单测 + Launchpad UI/引擎零 sudo 单测 + Universal 2 编译与 Ad-hoc 验签
+# 1. 全量同步规则 + 19 项核心/Swift↔JS 单测 + Launchpad UI/引擎零 sudo 单测 + Universal 2 编译与 Ad-hoc 验签
 bash build.sh /tmp/MacOverseas-verify.app
 
 # 2. 涉及发版准备或打包脚本改动时，额外验证 Universal 2 DMG + ZIP + SHA256

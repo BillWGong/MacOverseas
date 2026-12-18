@@ -2505,8 +2505,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         showNotice(
             title: L("Mac外区伴侣 v\(appVersionString)", ja: "MacOverseas v\(appVersionString)"),
             details: L(
-                "一站式大陆 Mac 外区生态启动台。内置定位/国家码引擎（与 MacGPS 互通）及开源国行区码解锁组件 enableMacosAI（Author: SkyBlue997, Apache-2.0）。",
-                ja: "中国本土向け Mac の海外 Apple エコシステム診断・有効化ランチャー。内蔵ロケーション／国コード制御エンジン（MacGPS 互換）および OSS の enableMacosAI（Author: SkyBlue997, Apache-2.0）を搭載。"
+                "原生 macOS 跨区 Apple 生态体检与解锁启动台。内置跨区定位/国家码引擎（与 MacGPS 互通）及开源区码解锁组件 enableMacosAI（Author: SkyBlue997, Apache-2.0）。",
+                ja: "Mac 向けのネイティブ Apple クロスリージョン診断＆海外機能アンロックランチャー。内蔵ロケーション／国コード制御エンジン（MacGPS 互換）および OSS の enableMacosAI（Author: SkyBlue997, Apache-2.0）を搭載。"
             ),
             glyph: "globe.asia.australia.fill",
             tint: .controlAccentColor,
