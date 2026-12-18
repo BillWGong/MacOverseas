@@ -5,6 +5,7 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 ## [Unreleased] - 2026-12-17
 
 ### 更新内容
+- **暂时下架 GitHub 主页的微信公众号教程入口卡片与文章外链**：因对应公众号教程文章已删除，已从 `README.md` 顶部、快捷导航与「怎么用」章节移除全部失效外链及 `assets/card-tutorial.png`，待后续补发新教程链接后再恢复挂入。
 - **搭建对标 Magpie 的「3 条半自动维护 Loop + 3 项底座」工程基础设施**：在仓库新增 `AGENTS.md`（沉淀原生 Liquid Glass 极简审美、8 大场景边界、提权/SHA-256/脱敏安全红线、初期保守半自动禁令与三振升规规则）、`.agent/LESSONS.md`（技术错题本与 3 天不同日期复发自动升规机制）及 `Tools/loop/` 零 Token 增量采集与通知脚本（GitHub Issues/PR + 人工投喂箱增量检查、X `@xiaoyuboi` 主题帖回复与抗 429 单次合并搜索采集、飞书卡片/本地队列双模式通知）。
 - **GitHub 主页首屏新增微信公众号保姆级教程入口卡片（`assets/card-tutorial.png`）**：针对小红书等不方便放外链的平台引流场景，在顶部下载按钮正下方放置高辨识度珠光液态玻璃教程卡片（由 GPT-6.3 Astra Ultra 设计，1728×474 @3x 透明圆角），点击直达微信公众号「小宇黑科技」文章《免费开源！国行 Mac 限制功能一键全开：Siri AI 接入 ChatGPT 保姆级教程》，并同步在顶栏快捷导航与「怎么用」开头补充直达链接。
 - **App 图标定稿换新为 `01-Opal`（珠光白液态玻璃解锁图标）**：采用珠光白连续曲率 squircle 底 + 透明玻璃渐变虹彩解锁锁头，精准契合「外区生态解锁 + Apple Intelligence 光晕 + 原生 Liquid Glass」主题；同步更新 GitHub 主页 README 图标（`assets/icon.png`）、`AppIcon.icns`、`Tools/AppIcon.svg`、`Tools/AppIcon-1024.png`、`docs/favicon.svg`、`docs/apple-touch-icon.png`，并重新编译打包替换 `v1.1.0` Release 中的 `.dmg` / `.zip` / `SHA256.txt`。

@@ -21,11 +21,7 @@
   <a href="https://github.com/yushu-ing/MacOverseas/releases/download/v1.1.0/MacOverseas-1.1.0-macOS-Universal.dmg"><img src="assets/btn-download.png" alt="下载最新版本 v1.1.0 (Universal 2 DMG)" width="368" /></a>
 </p>
 
-<p>
-  <a href="https://mp.weixin.qq.com/s/pu3j3DanNvw-RQuVVMUMWA"><img src="assets/card-tutorial.png" alt="微信公众号小宇黑科技：Siri 接入 ChatGPT 国行 Mac 解锁保姆级教程（点击阅读）" width="576" /></a>
-</p>
-
-[📖 保姆级图文教程](https://mp.weixin.qq.com/s/pu3j3DanNvw-RQuVVMUMWA) · [📦 全部版本 / ZIP](https://github.com/yushu-ing/MacOverseas/releases) · [💬 问题反馈](#问题反馈与交流) · [✨ 8 大解锁场景](#覆盖的-8-大外区解锁场景) · [🚀 快速上手](#怎么用) · [🛡 权限与隐私](#权限边界风险声明与网络隐私披露)
+[📦 全部版本 / ZIP](https://github.com/yushu-ing/MacOverseas/releases) · [💬 问题反馈](#问题反馈与交流) · [✨ 8 大解锁场景](#覆盖的-8-大外区解锁场景) · [🚀 快速上手](#怎么用) · [🛡 权限与隐私](#权限边界风险声明与网络隐私披露)
 
 <br />
 
@@ -112,8 +108,6 @@
 ---
 
 ## 怎么用？
-
-> 完整图文步骤（含国行 Siri AI 接入 ChatGPT 实操与网络配置），推荐直接阅读公众号保姆级教程：**[《免费开源！国行 Mac 限制功能一键全开：Siri AI 接入 ChatGPT 保姆级教程》](https://mp.weixin.qq.com/s/pu3j3DanNvw-RQuVVMUMWA)**。
 
 1. 点击顶部蓝色按钮直接下载最新版 `MacOverseas-1.1.0-macOS-Universal.dmg`（或在 **[Releases 页面](https://github.com/yushu-ing/MacOverseas/releases)** 获取 `.zip` 压缩包与 SHA-256 校验文件），双击打开镜像后把 **`Mac外区伴侣.app`** 拖入「应用程序」。
 2. 按顶部提示放行打开后，应用会**免密码自动完成只读体检**：一眼看清本机区码（国行 `CH/A` / 已伪装 / 外版）、系统版本门槛、网络纯净度与 8 项外区状态。
