@@ -25,7 +25,7 @@ enum LaunchpadTileID: Hashable, CaseIterable {
 
     var tileCaption: String {
         if let scenario { return scenario.tileCaption }
-        return L("桥接任何模型 27.3+", ja: "任意モデル橋 27.3+")
+        return L("桥接任何模型", ja: "任意モデル橋")
     }
 }
 
