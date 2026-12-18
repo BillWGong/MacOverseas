@@ -5,6 +5,10 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 ## [Unreleased] - 2026-12-18
 
 ### 更新内容
+- **全量新增 English 英文界面支持（简体中文 / 日本語 / English 三语无刷新热切 + `en.lproj` + 英文像素级防截断单测）**：
+  - **编译期三语强制覆盖**：将 `Sources/Localization.swift` 中 `L(_:ja:en:)` 升级为编译期三参强制校验，全量翻译 8 个 Swift 源码文件逾 1,350 处界面文案、弹窗、错误引导、脱敏体检报告、代理规则注释与 AI 交接提示词，英文模式下零 CJK 残留。
+  - **顶栏三语一键循环与国际用户优化**：新增 `Resources/en.lproj/InfoPlist.strings` 并注册至 `Info.plist` / `build.sh`；顶栏语言胶囊按当前激活语言显示 `中文` / `日本語` / `EN`（左键单点按 `中文 → 日本語 → EN → 中文` 无刷新热切，右键或「更多」菜单可选「跟随系统 / 简体中文 / 日本語 / English」），并微调 `starButton`（`102px`）与 `languageButton`（`76px`）保证三语顶栏、主操作栏及 8 格瓷砖零重叠零截断；英文模式与日语保持一致，在网页 AI 列表优先展示 ChatGPT / Claude / Gemini，并在反馈弹窗置顶 X 私信入口。
+  - **全量三语单测验收**：补齐 `Tests/main.swift` 英文系统语言解析、缓存探测/CDN 动态热切、英文报告/提示词/代理规则零 CJK 泄漏校验，以及 `Tests/LaunchpadTests.swift` 英文顶栏/瓷砖/弹窗/主操作栏像素级防截断回归单测。
 - **全面优化免关 SIP 千问桥接的系统稳定性与交互体验（Siri 真流式 SSE、API Key 本机自动回填与全链路测连、Helper 过期零 `sudo` 检测、OAuth 302 HTTPS 升级与弹窗减负，中/日双语）**：
   - **Siri / 视觉智能真流式 SSE 输出与 `URLSession` 连接池复用**：新增 `QwenProtocol.StructuredSSEStream`、`QwenBridgeLLMClient.callChatStreaming`（支持 OpenAI Responses / OpenAI Chat / Anthropic / Gemini 四协议实时流式 + `LiveTextFilter` 在线剥离 `<think>`/`<reasoning>` 与 JSON 包裹防泄漏 + `generate_image` 工具调用延迟判定 + 非流式/工具拒收自动回退）与代理感知 `pooledSession()` 连接池复用，大幅压低 Siri 首字等待时间并消除重复 TLS 握手开销。
   - **千问 OAuth 透传边界加固**：`QwenDirectPassthrough.rewriteRedirectLocationToHTTPS` 定向把阿里网关 302 响应头中的 `Location: http://oauth2-open.qianwen.com/...` 升级为 `https://`（彻底避免 Safari / 非 HTTPS-First 浏览器误跳 80 端口拒连）；并在无 TUN 的 Fake-IP（`198.18.0.0/15`）直连失败时自动回退公共 DNS 重试。
@@ -46,6 +50,7 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 - **中/日文项目主页顶部新增 macOS 27.3 测试与即将发版提示**：在 `README.md` 与 `README.ja.md` 顶部醒目位置添加 GitHub `[!NOTE]` 公告横幅，说明作者正在测试 macOS 27.3 相关功能并即将发布新版本。
 
 ### 修改内容
+- `Sources/Localization.swift`、`Resources/en.lproj/InfoPlist.strings`、`Info.plist`、`build.sh`、`Sources/CompanionCore.swift`、`Sources/LaunchpadLogic.swift`、`Sources/BuiltInEngines.swift`、`Sources/AIHandoff.swift`、`Sources/NetworkProber.swift`、`Sources/LaunchpadViews.swift`、`Sources/main.swift`、`Tests/main.swift`、`Tests/LaunchpadTests.swift`、`AGENTS.md`：新增 `.en` 语言枚举与 `en.lproj`、编译期强制三参 `L(_:ja:en:)`、全量英文界面/弹窗/报告/规则/提示词本地化、顶栏 `中文`/`日本語`/`EN` 一键三语循环切换与防截断宽度适配、英文反馈/AI 排序国际优化，以及三语核心/UI 回归单测。
 - `Helper/QwenBridgeProtocol.swift`、`Helper/QwenBridgeLLM.swift`、`Helper/QwenBridgeServer.swift`（`HIGH-RISK`）：新增 `StructuredSSEStream`、代理感知 `pooledSession()`、`LiveTextFilter`、`callChatStreaming`（四协议 SSE 流式 + 回退）、`QwenBridgeOrchestrator.handleStreaming`、`QwenBridgeTLSServer` 串行有序流式发送、`QwenDirectPassthrough.rewriteRedirectLocationToHTTPS` 与 Fake-IP 失败回退公共 DNS。
 - `Sources/CompanionCore.swift`、`Sources/BuiltInEngines.swift`、`Sources/LaunchpadLogic.swift`、`Sources/LaunchpadViews.swift`、`Sources/main.swift`：新增 `LocalSystemInspector.isInstalledQwenBridgeHelperOutdated`、`qwenBridgeHelperOutdated`、`LaunchTileStatus.bridgeNeedsUpgrade`、`QwenBridgeClientKeyStore`（`0600` 本地回填与卸载清理）、`BuiltInQwenBridgeRunner.testLocalBridgeEndToEnd`、`ClosureCheckBox` 双向联动画图开关与弹窗防连点/2 次认证提示/瓷砖悬停模型名。
 - `Tests/QwenBridgeTests.swift`、`Tests/main.swift`、`Tests/LaunchpadTests.swift`：新增第 7 项 QwenBridge 流式 SSE + `LiveTextFilter` + 工具调用延迟 + OAuth 302 HTTPS 升级单测、Helper 过期 SHA-256 单测，以及 `QwenBridgeClientKeyStore` / 自动回填 / `需更新组件` / 绘图开关联动中/日双语 UI 回归测试。

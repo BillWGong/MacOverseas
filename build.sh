@@ -148,6 +148,7 @@ cp "$ROOT/Resources/qr-wechat-mp.jpg" "$STAGE_APP/Contents/Resources/qr-wechat-m
 cp "$ROOT/Resources/icon-multi-ai-bridge.png" "$STAGE_APP/Contents/Resources/icon-multi-ai-bridge.png"
 cp -R "$ROOT/Resources/zh-Hans.lproj" "$STAGE_APP/Contents/Resources/zh-Hans.lproj"
 cp -R "$ROOT/Resources/ja.lproj" "$STAGE_APP/Contents/Resources/ja.lproj"
+cp -R "$ROOT/Resources/en.lproj" "$STAGE_APP/Contents/Resources/en.lproj"
 
 echo "[9/9] Ad-hoc signing & verifying..."
 codesign --force --sign - --entitlements "$ROOT/Entitlements.plist" "$STAGE_APP"

@@ -708,9 +708,11 @@ test("Japanese localization resolution, Apple Intelligence ja-JP detection, and 
     expect(AppLanguageManager.resolve(preference: .system, preferredLanguages: ["ja-JP", "en-US"]) == .ja, "system ja-JP resolves to .ja")
     expect(AppLanguageManager.resolve(preference: .system, preferredLanguages: ["ja", "zh-Hans-CN"]) == .ja, "system ja resolves to .ja")
     expect(AppLanguageManager.resolve(preference: .system, preferredLanguages: ["zh-Hans-CN", "ja-JP"]) == .zhHans, "system zh-Hans-CN resolves to .zhHans")
-    expect(AppLanguageManager.resolve(preference: .system, preferredLanguages: ["en-US"]) == .zhHans, "fallback non-ja resolves to .zhHans")
+    expect(AppLanguageManager.resolve(preference: .system, preferredLanguages: ["en-US"]) == .en, "system en-US resolves to .en")
+    expect(AppLanguageManager.resolve(preference: .system, preferredLanguages: ["fr-FR"]) == .en, "unlisted system language falls back to .en")
     expect(AppLanguageManager.resolve(preference: .ja, preferredLanguages: ["zh-Hans-CN"]) == .ja, "manual .ja overrides zh system")
     expect(AppLanguageManager.resolve(preference: .zhHans, preferredLanguages: ["ja-JP"]) == .zhHans, "manual .zhHans overrides ja system")
+    expect(AppLanguageManager.resolve(preference: .en, preferredLanguages: ["zh-Hans-CN"]) == .en, "manual .en overrides zh system")
 
     // 2. Apple Intelligence with Japanese system/Siri language (macOS 15.4+ eligible vs macOS 15.1 blocked)
     let jaElig = EligibilitySnapshot(
@@ -895,10 +897,11 @@ test("EXTERNAL_BOOT_DRIVE eligibility block is humanized and flagged in both zh-
 }
 
 test("Japan/ja P0+P1+P2 regressions: Bundle preference, local-exit redaction, non-CN countryd, hot-switch i18n, CDN & rules") {
-    // 1. P1-1: Match macOS Bundle `.lproj` order (["en-US", "ja-JP"] -> .ja!)
-    expect(AppLanguageManager.resolve(preference: .system, preferredLanguages: ["en-US", "ja-JP"]) == .ja, "en-US + ja-JP resolves to .ja matching macOS Bundle")
-    expect(AppLanguageManager.resolve(preference: .system, preferredLanguages: ["en-US", "zh-Hans-CN"]) == .zhHans, "en-US + zh-Hans-CN resolves to .zhHans")
+    // 1. P1-1: Match macOS Bundle `.lproj` order (zh-Hans / ja / en)
+    expect(AppLanguageManager.resolve(preference: .system, preferredLanguages: ["en-US", "ja-JP"]) == .en, "en-US + ja-JP resolves to .en matching macOS Bundle with en.lproj")
+    expect(AppLanguageManager.resolve(preference: .system, preferredLanguages: ["en-US", "zh-Hans-CN"]) == .en, "en-US + zh-Hans-CN resolves to .en matching macOS Bundle with en.lproj")
     expect(AppLanguageManager.resolve(preference: .system, preferredLanguages: ["zh-Hant-TW", "ja-JP"]) == .zhHans, "zh-Hant-TW + ja-JP resolves to .zhHans")
+    expect(AppLanguageManager.resolve(preference: .system, preferredLanguages: ["ja-JP", "zh-Hans-CN"]) == .ja, "ja-JP + zh-Hans-CN resolves to .ja")
 
     // 2. P1-2: Direct Japanese home broadband redacts city/ISP/ASN/IP in both cleanliness & diagnostic reports
     let jpDirectClean = ProxyCleanlinessSnapshot(
@@ -960,9 +963,29 @@ test("Japan/ja P0+P1+P2 regressions: Bundle preference, local-exit redaction, no
     }
     expect(LocalSystemInspector.localizedWebGuideURL == LocalSystemInspector.webGuideURL, "Chinese mode routes Web guide to docs site")
 
-    // 5. P2-3: Japanese proxy rules emit localized comments while zh-Hans keeps byte-for-byte JS parity
+    // 5. P2-3: Japanese & English proxy rules emit localized comments while zh-Hans keeps byte-for-byte JS parity
     let jaRules = ProxyRuleGenerator.generate(client: .clashYAML, scenarios: [.appleIntelligence], proxyGroup: "JP-Proxy", language: .ja)
     expect(jaRules.contains("# MacOverseas · Clash Verge Rev") && jaRules.contains("システム AI デーモン") && !jaRules.contains("Mac外区伴侣"), "Japanese Clash YAML rules use Japanese comments")
+    let enRules = ProxyRuleGenerator.generate(client: .clashYAML, scenarios: [.appleIntelligence, .chatgptExtension], proxyGroup: "US-Proxy", language: .en)
+    expect(enRules.contains("# MacOverseas · Clash Verge Rev") && enRules.contains("System AI daemons") && !enRules.contains("Mac外区伴侣"), "English Clash YAML rules use English comments")
+
+    // 5b. English mode dynamic re-localization, cleanliness labels, reports, prompts, and zero CJK leakage
+    AppLanguageManager.withLanguage(.en) {
+        expect(ProbeOutcome.ok(detail: "连通").shortText == "Reachable", "cached zh ProbeOutcome .ok re-localizes to English")
+        expect(ProbeOutcome.blocked(detail: "出口 HK（OpenAI 不支持）").shortText == "Exit HK (Unsupported by OpenAI)", "cached zh ChatGPT blocked text re-localizes to English")
+        expect(AppleCDNRouteStatus.fastDirect(edgeLabel: "日本东京边缘", handshakeMs: 42).shortText == "Japan Tokyo Edge · 42ms", "cached zh CDN edge re-localizes to English")
+        let cleanEN = ProxyCleanlinessEvaluator.evaluate(probes: makeProbes())
+        expect(cleanEN.topbarLabel == "Purity 72 · Good", "English cleanliness topbarLabel formats cleanly: \(cleanEN.topbarLabel)")
+        let enSnap = makeSnapshot(region: .chinaMainland(code: "CH/A"), countrydCombined: ["CN"])
+        let enReport = CompanionPromptGenerator.diagnosticReport(snapshot: enSnap, appVersion: "1.2.3")
+        let enPrompt = CompanionPromptGenerator.aiDoItAllPrompt(snapshot: enSnap, focusScenario: .appleIntelligence, manualDoneIDs: [], appVersion: "1.2.3")
+        let hasCJK: (String) -> Bool = { text in
+            text.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) || (0x3040...0x30FF).contains($0.value) }
+        }
+        expect(!hasCJK(enReport), "English diagnostic report must contain zero CJK characters")
+        expect(!hasCJK(enPrompt), "English AI prompt must contain zero CJK characters")
+        expect(!hasCJK(enRules), "English proxy rules must contain zero CJK characters")
+    }
 
     // 6. P2-4: Slow direct Japan hotel/cellular Wi-Fi does NOT false-positive as slowProxied
     let jpHotelCDN = CompanionParsers.classifyAppleCDNProbe(

@@ -537,7 +537,7 @@ final class GlassModalOverlay: NSView {
         ])
         body.pinEdges(to: panel.contentContainer)
         if allowDismiss {
-            let close = LaunchActionButton(L("关闭", ja: "閉じる"), symbol: "xmark", iconOnly: true) { _ in dismiss() }
+            let close = LaunchActionButton(L("关闭", ja: "閉じる", en: "Close"), symbol: "xmark", iconOnly: true) { _ in dismiss() }
             close.keyEquivalent = "\u{1b}"
             body.place(close, width - 43, 10, 31, 28)
         }
@@ -845,7 +845,7 @@ final class FeedbackQRButton: NSButton {
         isBordered = false
         setButtonType(.momentaryPushIn)
         setAccessibilityLabel(accessibilityLabel)
-        toolTip = L("点击放大二维码", ja: "クリックして QR コードを拡大")
+        toolTip = L("点击放大二维码", ja: "クリックして QR コードを拡大", en: "Click to enlarge QR code")
         wantsLayer = true
         layer?.backgroundColor = NSColor.white.cgColor
         layer?.cornerRadius = 10

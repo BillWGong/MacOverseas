@@ -3,11 +3,21 @@ import Foundation
 enum AppLanguage: String, CaseIterable, Equatable {
     case zhHans = "zh-Hans"
     case ja = "ja"
+    case en = "en"
 
     var displayName: String {
         switch self {
         case .zhHans: return "简体中文"
         case .ja: return "日本語"
+        case .en: return "English"
+        }
+    }
+
+    var topbarShortTitle: String {
+        switch self {
+        case .zhHans: return "中文"
+        case .ja: return "日本語"
+        case .en: return "EN"
         }
     }
 }
@@ -16,15 +26,22 @@ enum AppLanguagePreference: String, CaseIterable, Equatable {
     case system = "system"
     case zhHans = "zh-Hans"
     case ja = "ja"
+    case en = "en"
 
     func menuTitle(current: AppLanguage) -> String {
         switch self {
         case .system:
-            return current == .ja ? "システム言語に従う" : "跟随系统语言"
+            switch current {
+            case .zhHans: return "跟随系统语言"
+            case .ja: return "システム言語に従う"
+            case .en: return "Follow System"
+            }
         case .zhHans:
             return "简体中文"
         case .ja:
             return "日本語"
+        case .en:
+            return "English"
         }
     }
 }
@@ -58,10 +75,10 @@ enum AppLanguageManager {
             return .zhHans
         case .ja:
             return .ja
+        case .en:
+            return .en
         case .system:
-            // Scan the full macOS preferredLanguages list in priority order:
-            // - ["en-US", "ja-JP"] resolves to .ja (matching macOS Bundle `.lproj` lookup);
-            // - ["zh-Hant-TW", "ja-JP"] / ["yue-Hant-HK", "ja-JP"] stays .zhHans rather than jumping to .ja.
+            // Scan the full macOS preferredLanguages list in priority order matching macOS Bundle `.lproj` lookup.
             for raw in preferredLanguages {
                 let lower = raw.lowercased()
                 if lower.hasPrefix("ja") {
@@ -70,8 +87,11 @@ enum AppLanguageManager {
                 if lower.hasPrefix("zh") || lower.hasPrefix("yue") {
                     return .zhHans
                 }
+                if lower.hasPrefix("en") {
+                    return .en
+                }
             }
-            return .zhHans
+            return .en
         }
     }
 
@@ -121,6 +141,14 @@ enum AppLanguageManager {
 }
 
 @inline(__always)
-func L(_ zh: @autoclosure () -> String, ja: @autoclosure () -> String) -> String {
-    AppLanguageManager.current == .ja ? ja() : zh()
+func L(
+    _ zh: @autoclosure () -> String,
+    ja: @autoclosure () -> String,
+    en: @autoclosure () -> String
+) -> String {
+    switch AppLanguageManager.current {
+    case .zhHans: return zh()
+    case .ja: return ja()
+    case .en: return en()
+    }
 }
