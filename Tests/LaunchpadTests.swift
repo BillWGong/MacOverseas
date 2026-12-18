@@ -953,6 +953,29 @@ import QuartzCore
         qbFooterBtn!.performClick(nil)
         precondition(app.overlay != nil && app.overlay!.body.frame.width == 560 && app.overlay!.body.frame.height == 356, "QwenBridge modal should open at 560x356")
         precondition(findButton("启用免 SIP 千问桥接", inside: app.overlay!.body) != nil && findButton("测试连通（免密码）", inside: app.overlay!.body) != nil, "QwenBridge install modal buttons must be present")
+
+        // Verify official provider locks baseURL and provides one-click relay switch + model NSComboBox dropdowns
+        func collectSubviews<T: NSView>(of type: T.Type, inside root: NSView) -> [T] {
+            var res: [T] = []
+            if let v = root as? T { res.append(v) }
+            for child in root.subviews { res.append(contentsOf: collectSubviews(of: type, inside: child)) }
+            return res
+        }
+        let switchRelayBtn = findButton("切换中转站", inside: app.overlay!.body)
+        precondition(switchRelayBtn != nil && !switchRelayBtn!.isHidden, "Official provider must show 切换中转站 guide button")
+        let allFields = collectSubviews(of: NSTextField.self, inside: app.overlay!.body)
+        let lockedOfficialURLField = allFields.first { $0.stringValue == "https://api.openai.com/v1" }
+        precondition(lockedOfficialURLField != nil && !lockedOfficialURLField!.isEditable, "Official provider must lock baseURL field from accidental editing")
+        let combos = collectSubviews(of: NSComboBox.self, inside: app.overlay!.body)
+        precondition(combos.count == 2 && combos[0].numberOfItems >= 3, "QwenBridge modal must expose chat & image model NSComboBox dropdowns with presets")
+        // Verify subtitle fits cleanly inside 516pt without tail ellipsis truncation
+        if let subField = allFields.first(where: { $0.stringValue.contains("仅转发千问 3 域名") }) {
+            let neededW = ceil(subField.sizeThatFits(NSSize(width: 2000, height: 24)).width)
+            precondition(neededW <= subField.frame.width + 2, "QwenBridge subtitle must fit without truncation (needed \(neededW) > \(subField.frame.width))")
+        }
+        // Clicking 切换中转站 unlocks baseURL, clears official URL, and hides the switch button
+        switchRelayBtn!.performClick(nil)
+        precondition(lockedOfficialURLField!.isEditable && lockedOfficialURLField!.stringValue.isEmpty && switchRelayBtn!.isHidden, "Clicking 切换中转站 must unlock baseURL and switch to Custom/Relay")
         click("关闭")
 
         // Active healthy QwenBridge satisfies gpt.step0 & gpt.step1 on CH/A 27.3 Mac, appears in diagnostic report, and shows Recovery uninstall button
@@ -993,6 +1016,7 @@ import QuartzCore
         click("閉じる")
         app.showQwenBridgeModal()
         precondition(app.overlay != nil && findButton("保存して反映", inside: app.overlay!.body) != nil && findButton("停止・完全削除", inside: app.overlay!.body) != nil, "Japanese QwenBridge modal buttons must be localized")
+        precondition(findButton("中継 API へ", inside: app.overlay!.body) != nil, "Japanese QwenBridge modal must localize relay switch button")
         click("閉じる")
         let jaPortConflict = BuiltInQwenBridgeRunner.parseOutput(
             command: "install",

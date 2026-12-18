@@ -29,6 +29,10 @@ enum QwenBridgeConstants {
     static let certsDirectory = "/Library/Application Support/MacOverseas/QwenBridge/certs"
     static let caCertPath = "/Library/Application Support/MacOverseas/QwenBridge/certs/ca.crt"
     static let caSHA1Path = "/Library/Application Support/MacOverseas/QwenBridge/certs/ca.sha1"
+    /// Public-only copies (0644, root-owned, zero private key) readable by the GUI app for
+    /// interactive Aqua `SecTrustSettingsSetTrustSettings` and zero-sudo trust status checks.
+    static let publicCACertPath = "/Library/Application Support/MacOverseas/QwenBridge/ca-public.crt"
+    static let publicCASHA1Path = "/Library/Application Support/MacOverseas/QwenBridge/ca-public.sha1"
     static let leafP12Path = "/Library/Application Support/MacOverseas/QwenBridge/certs/leaf.p12"
     static let p12PassPath = "/Library/Application Support/MacOverseas/QwenBridge/certs/p12.pass"
     static let configPath = "/Library/Application Support/MacOverseas/QwenBridge/config.json"
@@ -58,7 +62,27 @@ enum QwenBridgeProviderID: String, Codable, CaseIterable, Equatable {
         case .gemini: return "Google (Gemini)"
         case .grok: return "xAI (Grok)"
         case .deepseek: return "DeepSeek"
-        case .custom: return "自定义兼容接口"
+        case .custom: return "自定义 / 中转站"
+        }
+    }
+
+    var presetChatModels: [String] {
+        switch self {
+        case .openai: return ["gpt-5.4", "gpt-5.4-mini", "gpt-5", "gpt-4.1"]
+        case .claude: return ["claude-sonnet-4-6", "claude-opus-4-6", "claude-haiku-4-5"]
+        case .gemini: return ["gemini-3.5-flash-lite", "gemini-3.5-pro", "gemini-2.5-flash", "gemini-2.5-pro"]
+        case .grok: return ["grok-4.7", "grok-4", "grok-3"]
+        case .deepseek: return ["deepseek-chat", "deepseek-reasoner"]
+        case .custom: return []
+        }
+    }
+
+    var presetImageModels: [String] {
+        switch self {
+        case .openai: return ["gpt-image-1", "gpt-image-1-mini"]
+        case .gemini: return ["gemini-3.1-flash-image", "gemini-2.5-flash-image"]
+        case .grok: return ["grok-imagine-image-2.0"]
+        case .claude, .deepseek, .custom: return []
         }
     }
 
@@ -1332,6 +1356,140 @@ final class QwenImageStore {
               id.count >= 8,
               id.allSatisfy({ $0.isHexDigit }) else { return nil }
         return id
+    }
+}
+
+// MARK: - macOS Admin Trust Settings Helper (Interactive Aqua Session Safe)
+
+enum QwenBridgeTrustTool {
+    static func loadCertificate(fromPEMPath path: String) -> SecCertificate? {
+        guard let pem = try? String(contentsOfFile: path, encoding: .utf8) else { return nil }
+        return loadCertificate(fromPEMString: pem)
+    }
+
+    static func loadCertificate(fromPEMString pem: String) -> SecCertificate? {
+        let lines = pem
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && !$0.hasPrefix("-----") }
+        guard let der = Data(base64Encoded: lines.joined()) else { return nil }
+        return SecCertificateCreateWithData(nil, der as CFData)
+    }
+
+    static func sha1Hex(of cert: SecCertificate) -> String {
+        let der = SecCertificateCopyData(cert) as Data
+        var digest = [UInt8](repeating: 0, count: 20)
+        // Pure-Swift SHA-1 (FIPS 180-4) avoids deprecated CommonCrypto CC_SHA1 warnings.
+        sha1Digest(bytes: Array(der), into: &digest)
+        return digest.map { String(format: "%02X", $0) }.joined()
+    }
+
+    /// Evaluates whether the trust settings array returned by `SecTrustSettingsCopyTrustSettings`
+    /// grants root trust (matching Apple SecTrustSettings.h semantics: empty array or trustRoot/trustAsRoot without deny).
+    static func trustSettingsArrayGrantsRootTrust(_ entries: [[String: Any]]) -> Bool {
+        if entries.isEmpty { return true }
+        var granted = false
+        for dict in entries {
+            guard let rawResult = (dict[kSecTrustSettingsResult as String] as? NSNumber)?.uint32Value else {
+                // Per Apple SecTrustSettings.h: omitted kSecTrustSettingsResult defaults to trustRoot.
+                granted = true
+                continue
+            }
+            if rawResult == SecTrustSettingsResult.deny.rawValue {
+                return false
+            }
+            if rawResult == SecTrustSettingsResult.trustRoot.rawValue
+                || rawResult == SecTrustSettingsResult.trustAsRoot.rawValue {
+                granted = true
+            }
+        }
+        return granted
+    }
+
+    static func isTrustedInAdminDomain(_ cert: SecCertificate) -> Bool {
+        var rawSettings: CFArray?
+        let status = SecTrustSettingsCopyTrustSettings(cert, .admin, &rawSettings)
+        guard status == errSecSuccess else { return false }
+        let entries = (rawSettings as? [[String: Any]]) ?? []
+        return trustSettingsArrayGrantsRootTrust(entries)
+    }
+
+    /// Sets system-wide Admin root trust for our name-constrained local CA.
+    /// Must be called from the interactive Aqua GUI session so macOS can present Touch ID / password auth.
+    static func setAdminRootTrust(_ cert: SecCertificate) -> OSStatus {
+        let trustDict: [String: Any] = [
+            kSecTrustSettingsResult as String: NSNumber(value: SecTrustSettingsResult.trustRoot.rawValue),
+        ]
+        return SecTrustSettingsSetTrustSettings(cert, .admin, [trustDict] as CFArray)
+    }
+
+    static func removeAdminTrust(_ cert: SecCertificate) -> OSStatus {
+        let status = SecTrustSettingsRemoveTrustSettings(cert, .admin)
+        return (status == errSecItemNotFound) ? errSecSuccess : status
+    }
+
+    static func isRegularRootOwnedFile(_ path: String) -> Bool {
+        var st = stat()
+        guard lstat(path, &st) == 0 else { return false }
+        return (st.st_mode & S_IFMT) == S_IFREG && st.st_uid == 0
+    }
+
+    static func describeOSStatus(_ status: OSStatus) -> String {
+        if let msg = SecCopyErrorMessageString(status, nil) as String? {
+            return "\(msg) (\(status))"
+        }
+        return "OSStatus \(status)"
+    }
+
+    private static func sha1Digest(bytes: [UInt8], into out: inout [UInt8]) {
+        var msg = bytes
+        let bitLen = UInt64(msg.count) * 8
+        msg.append(0x80)
+        while (msg.count % 64) != 56 { msg.append(0) }
+        for shift in stride(from: 56, through: 0, by: -8) {
+            msg.append(UInt8((bitLen >> UInt64(shift)) & 0xFF))
+        }
+
+        var h0: UInt32 = 0x67452301
+        var h1: UInt32 = 0xEFCDAB89
+        var h2: UInt32 = 0x98BADCFE
+        var h3: UInt32 = 0x10325476
+        var h4: UInt32 = 0xC3D2E1F0
+
+        @inline(__always) func rotl(_ x: UInt32, _ n: UInt32) -> UInt32 { (x << n) | (x >> (32 - n)) }
+
+        var w = [UInt32](repeating: 0, count: 80)
+        for chunkStart in stride(from: 0, to: msg.count, by: 64) {
+            for i in 0..<16 {
+                let o = chunkStart + i * 4
+                w[i] = (UInt32(msg[o]) << 24) | (UInt32(msg[o + 1]) << 16) | (UInt32(msg[o + 2]) << 8) | UInt32(msg[o + 3])
+            }
+            for i in 16..<80 {
+                w[i] = rotl(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1)
+            }
+            var a = h0, b = h1, c = h2, d = h3, e = h4
+            for i in 0..<80 {
+                let f: UInt32
+                let k: UInt32
+                switch i {
+                case 0..<20: f = (b & c) | ((~b) & d); k = 0x5A827999
+                case 20..<40: f = b ^ c ^ d; k = 0x6ED9EBA1
+                case 40..<60: f = (b & c) | (b & d) | (c & d); k = 0x8F1BBCDC
+                default: f = b ^ c ^ d; k = 0xCA62C1D6
+                }
+                let temp = rotl(a, 5) &+ f &+ e &+ k &+ w[i]
+                e = d; d = c; c = rotl(b, 30); b = a; a = temp
+            }
+            h0 = h0 &+ a; h1 = h1 &+ b; h2 = h2 &+ c; h3 = h3 &+ d; h4 = h4 &+ e
+        }
+
+        let words = [h0, h1, h2, h3, h4]
+        for (idx, word) in words.enumerated() {
+            out[idx * 4] = UInt8((word >> 24) & 0xFF)
+            out[idx * 4 + 1] = UInt8((word >> 16) & 0xFF)
+            out[idx * 4 + 2] = UInt8((word >> 8) & 0xFF)
+            out[idx * 4 + 3] = UInt8(word & 0xFF)
+        }
     }
 }
 

@@ -192,6 +192,7 @@ enum QwenBridgeLLMClient {
                 "instructions": systemPrompt,
                 "input": inputItems,
                 "store": false,
+                "stream": false,
             ]
             if let maxTokens { body["max_output_tokens"] = maxTokens }
             if config.provider == .grok && model.lowercased().hasPrefix("grok-4.") {
@@ -283,16 +284,48 @@ enum QwenBridgeLLMClient {
             throw QwenUpstreamError(statusCode: statusCode, message: "上游返回 HTTP \(statusCode)：\(extractErrorMessage(rawText))")
         }
         let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Some OpenAI relays ignore stream:false and return SSE anyway.
+        // Some OpenAI Chat or Responses relays ignore stream:false and return SSE anyway.
         if trimmed.hasPrefix("data:") || trimmed.hasPrefix("event:") {
             var pieces: [String] = []
             var citations: [QwenURLCitation] = []
             var seenURLs = Set<String>()
+            var completedReply: QwenLLMReply?
             for line in trimmed.components(separatedBy: .newlines) where line.hasPrefix("data:") {
                 let payload = String(line.dropFirst(5)).trimmingCharacters(in: .whitespaces)
                 if payload.isEmpty || payload == "[DONE]" { continue }
                 if let d = payload.data(using: .utf8),
                    let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
+                    let eventType = obj["type"] as? String ?? ""
+                    if eventType == "error" {
+                        let msg = extractUpstreamErrorObject(obj["error"])
+                            ?? extractUpstreamErrorObject(obj["message"])
+                            ?? "上游返回错误事件"
+                        throw QwenUpstreamError(statusCode: statusCode, message: "上游报错：\(msg)")
+                    }
+                    if eventType == "response.failed" {
+                        let resp = obj["response"] as? [String: Any]
+                        let msg = extractUpstreamErrorObject(resp?["error"])
+                            ?? extractUpstreamErrorObject(obj["error"])
+                            ?? "上游响应失败"
+                        throw QwenUpstreamError(statusCode: statusCode, message: "上游报错：\(msg)")
+                    }
+                    if eventType == "response.completed", let resp = obj["response"] as? [String: Any] {
+                        if let errText = extractUpstreamErrorObject(resp["error"]) {
+                            throw QwenUpstreamError(statusCode: statusCode, message: "上游报错：\(errText)")
+                        }
+                        let parsed = extractReplyFromJSON(resp)
+                        if !parsed.text.isEmpty || !parsed.toolCalls.isEmpty {
+                            completedReply = parsed
+                        }
+                        continue
+                    }
+                    if eventType == "response.output_text.delta", let delta = obj["delta"] as? String, !delta.isEmpty {
+                        pieces.append(delta)
+                        continue
+                    }
+                    if let errText = extractUpstreamErrorObject(obj["error"]) {
+                        throw QwenUpstreamError(statusCode: statusCode, message: "上游报错：\(errText)")
+                    }
                     let parsed = extractReplyFromJSON(obj)
                     if !parsed.text.isEmpty { pieces.append(parsed.text) }
                     for c in parsed.citations where !seenURLs.contains(c.url) {
@@ -301,6 +334,13 @@ enum QwenBridgeLLMClient {
                     }
                 }
             }
+            if let done = completedReply {
+                return QwenLLMReply(
+                    text: QwenProtocol.stripLeadingThinking(done.text),
+                    toolCalls: done.toolCalls,
+                    citations: done.citations
+                )
+            }
             let text = QwenProtocol.stripLeadingThinking(pieces.joined())
             return QwenLLMReply(text: text, toolCalls: [], citations: citations)
         }
@@ -308,9 +348,12 @@ enum QwenBridgeLLMClient {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw QwenUpstreamError(statusCode: statusCode, message: "上游返回非 JSON 内容：\(String(trimmed.prefix(120)))")
         }
-        if let err = json["error"] {
-            let errText = (err as? [String: Any])?["message"] as? String ?? "\(err)"
+        if let errText = extractUpstreamErrorObject(json["error"]) {
             throw QwenUpstreamError(statusCode: statusCode, message: "上游报错：\(errText)")
+        }
+        if let status = json["status"] as? String, status == "failed" {
+            let reason = extractUpstreamErrorObject(json["incomplete_details"]) ?? "上游返回 status=failed"
+            throw QwenUpstreamError(statusCode: statusCode, message: "上游报错：\(reason)")
         }
         let reply = extractReplyFromJSON(json)
         return QwenLLMReply(
@@ -539,8 +582,7 @@ enum QwenBridgeLLMClient {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw QwenUpstreamError(statusCode: statusCode, message: "绘图接口返回非 JSON 数据")
         }
-        if let err = json["error"] {
-            let msg = (err as? [String: Any])?["message"] as? String ?? "\(err)"
+        if let msg = extractUpstreamErrorObject(json["error"]) {
             throw QwenUpstreamError(statusCode: statusCode, message: "绘图报错：\(msg)")
         }
         // Gemini native response
@@ -600,7 +642,148 @@ enum QwenBridgeLLMClient {
         throw QwenUpstreamError(statusCode: nil, message: "绘图结果为空")
     }
 
-    // MARK: - Live Pre-Flight Connectivity Test (Zero sudo)
+    // MARK: - Live Pre-Flight Connectivity Test & Model Auto-Discovery (Zero sudo)
+
+    static func buildModelsRequest(config: QwenBridgeConfig) throws -> URLRequest {
+        let baseURL = config.normalizedBaseURL()
+        guard !baseURL.isEmpty else {
+            throw QwenUpstreamError(statusCode: nil, message: "接口地址无效，请检查服务商地址配置。")
+        }
+        let apiKey = config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        var headers: [String: String] = [
+            "Accept": "application/json",
+            "User-Agent": userAgent,
+        ]
+        let urlStr: String
+        switch config.apiFormat {
+        case .gemini:
+            let cleanRoot = baseURL.replacingOccurrences(of: #"/openai$"#, with: "", options: .regularExpression)
+            urlStr = appendPath(cleanRoot, "/models")
+            if !apiKey.isEmpty { headers["x-goog-api-key"] = apiKey }
+        case .anthropic:
+            urlStr = appendPath(baseURL, "/models")
+            if !apiKey.isEmpty {
+                headers["x-api-key"] = apiKey
+                if config.provider == .custom {
+                    headers["Authorization"] = "Bearer \(apiKey)"
+                }
+            }
+            headers["anthropic-version"] = "2023-06-01"
+        case .openaiResponses, .openaiChat:
+            urlStr = appendPath(baseURL, "/models")
+            if !apiKey.isEmpty { headers["Authorization"] = "Bearer \(apiKey)" }
+        }
+        guard let url = URL(string: urlStr) else {
+            throw QwenUpstreamError(statusCode: nil, message: "接口 URL 格式错误：\(urlStr)")
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+        return req
+    }
+
+    static func isImageModelID(_ modelID: String) -> Bool {
+        let lower = modelID.lowercased()
+        return lower.hasPrefix("gpt-image")
+            || lower.hasPrefix("dall-e")
+            || lower.hasPrefix("imagen")
+            || lower.hasPrefix("grok-imagine")
+            || lower.hasPrefix("flux")
+            || lower.contains("flash-image")
+            || lower.contains("-image-")
+            || lower.hasSuffix("-image")
+            || lower.contains("image-preview")
+            || lower.contains("stable-diffusion")
+            || lower.contains("sdxl")
+    }
+
+    static func isNonChatUtilityModelID(_ modelID: String) -> Bool {
+        let lower = modelID.lowercased()
+        let blocked = [
+            "embedding", "embed-", "whisper", "tts-", "moderation",
+            "babbage-", "davinci-", "transcribe", "realtime", "sora",
+            "aqa", "audio-preview", "rerank",
+        ]
+        return blocked.contains { lower.contains($0) }
+    }
+
+    static func parseModelsResponse(
+        statusCode: Int,
+        data: Data,
+        apiFormat: QwenBridgeAPIFormat
+    ) throws -> (chatModels: [String], imageModels: [String]) {
+        let raw = String(decoding: data, as: UTF8.self)
+        guard (200..<300).contains(statusCode) else {
+            throw QwenUpstreamError(statusCode: statusCode, message: "拉取模型返回 HTTP \(statusCode)：\(extractErrorMessage(raw))")
+        }
+        let parsedObj = try? JSONSerialization.jsonObject(with: data)
+        var rawIDs: [String] = []
+
+        if let json = parsedObj as? [String: Any] {
+            if let errText = extractUpstreamErrorObject(json["error"]) {
+                throw QwenUpstreamError(statusCode: statusCode, message: "拉取模型报错：\(errText)")
+            }
+            if let list = json["data"] as? [[String: Any]] {
+                for item in list {
+                    if let id = item["id"] as? String, !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        rawIDs.append(id.trimmingCharacters(in: .whitespacesAndNewlines))
+                    }
+                }
+            } else if let list = json["models"] as? [[String: Any]] {
+                for item in list {
+                    let rawName = (item["name"] as? String) ?? (item["id"] as? String) ?? ""
+                    let clean = rawName
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                        .replacingOccurrences(of: #"^models/"#, with: "", options: .regularExpression)
+                    guard !clean.isEmpty else { continue }
+                    if apiFormat == .gemini, let methods = item["supportedGenerationMethods"] as? [String], !methods.isEmpty {
+                        let supportsGen = methods.contains { m in
+                            let l = m.lowercased()
+                            return l.contains("generatecontent") || l.contains("predict")
+                        }
+                        if !supportsGen { continue }
+                    }
+                    rawIDs.append(clean)
+                }
+            } else if let arr = json["data"] as? [String] {
+                rawIDs.append(contentsOf: arr.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
+            }
+        } else if let arr = parsedObj as? [String] {
+            rawIDs.append(contentsOf: arr.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
+        } else {
+            throw QwenUpstreamError(statusCode: statusCode, message: "拉取模型返回非 JSON 数据")
+        }
+
+        var seen = Set<String>()
+        var chatModels: [String] = []
+        var imageModels: [String] = []
+        for id in rawIDs where !seen.contains(id) {
+            seen.insert(id)
+            if isImageModelID(id) {
+                imageModels.append(id)
+            } else if !isNonChatUtilityModelID(id) {
+                chatModels.append(id)
+            }
+        }
+        chatModels.sort { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        imageModels.sort { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        return (chatModels, imageModels)
+    }
+
+    static func fetchAvailableModels(config: QwenBridgeConfig) -> (ok: Bool, chatModels: [String], imageModels: [String], summary: String) {
+        do {
+            let req = try buildModelsRequest(config: config)
+            let (status, data) = try executeWithRetry(request: req, timeout: 12)
+            let result = try parseModelsResponse(statusCode: status, data: data, apiFormat: config.apiFormat)
+            let total = result.chatModels.count + result.imageModels.count
+            if total == 0 {
+                return (false, [], [], "该接口未返回可用模型列表，可手动输入模型名。")
+            }
+            return (true, result.chatModels, result.imageModels, "已检测到 \(result.chatModels.count) 个对话模型" + (result.imageModels.isEmpty ? "" : "、\(result.imageModels.count) 个绘图模型"))
+        } catch {
+            return (false, [], [], error.localizedDescription)
+        }
+    }
 
     static func testConnection(config: QwenBridgeConfig) -> (ok: Bool, summary: String) {
         let testMsg = [QwenMessage(role: "user", parts: [.text("Reply with OK only.")])]
@@ -613,10 +796,13 @@ enum QwenBridgeLLMClient {
                 messages: testMsg,
                 allowImageTool: false,
                 allowWebSearch: false,
-                maxTokens: 32
+                maxTokens: 256
             )
             let preview = String(reply.text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
-            return (true, "\(config.provider.shortLabel) · \(config.effectiveModel) 连通成功（回复：\(preview.isEmpty ? "OK" : preview)）")
+            if preview.isEmpty {
+                return (false, "接口返回 HTTP 200 但未解析到模型回复，请检查协议格式（Responses / Chat）或接口地址。")
+            }
+            return (true, "\(config.provider.shortLabel) · \(config.effectiveModel) 连通成功（回复：\(preview)）")
         } catch {
             return (false, error.localizedDescription)
         }
@@ -682,10 +868,37 @@ enum QwenBridgeLLMClient {
         return [:]
     }
 
+    /// Extracts a non-null upstream error string from a JSON `"error"` field.
+    /// OpenAI Responses API and many relays include `"error": null` on every successful 200 response,
+    /// which `JSONSerialization` decodes as `NSNull()` and must NOT be treated as an error.
+    private static func extractUpstreamErrorObject(_ raw: Any?) -> String? {
+        guard let raw, !(raw is NSNull) else { return nil }
+        if let b = raw as? Bool { return b ? "unknown error" : nil }
+        if let s = raw as? String {
+            let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : String(trimmed.prefix(220))
+        }
+        if let dict = raw as? [String: Any] {
+            if dict.isEmpty { return nil }
+            if let msg = dict["message"] as? String {
+                let trimmed = msg.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty { return String(trimmed.prefix(220)) }
+            }
+            if let nested = extractUpstreamErrorObject(dict["error"]) { return nested }
+            if let code = dict["code"] as? String, !code.isEmpty { return String(code.prefix(220)) }
+            if let data = try? JSONSerialization.data(withJSONObject: dict),
+               let s = String(data: data, encoding: .utf8), !s.isEmpty {
+                return String(s.prefix(220))
+            }
+            return nil
+        }
+        return String("\(raw)".prefix(220))
+    }
+
     private static func extractErrorMessage(_ body: String) -> String {
         if let data = body.data(using: .utf8),
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            if let err = json["error"] as? [String: Any], let msg = err["message"] as? String, !msg.isEmpty {
+            if let msg = extractUpstreamErrorObject(json["error"]) {
                 return String(msg.prefix(200))
             }
             if let msg = json["message"] as? String, !msg.isEmpty {

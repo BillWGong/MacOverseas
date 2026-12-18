@@ -27,10 +27,41 @@ private final class ClosurePopUpButton: NSPopUpButton {
     }
 }
 
+private final class ClosureSmallButton: NSButton {
+    var onClick: (() -> Void)?
+    init(title: String = "", symbol: String? = nil, toolTip: String? = nil, action: @escaping () -> Void) {
+        self.onClick = action
+        super.init(frame: .zero)
+        bezelStyle = .rounded
+        controlSize = .small
+        if let symbol, let img = NSImage(systemSymbolName: symbol, accessibilityDescription: title.isEmpty ? toolTip : title) {
+            image = img.withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
+            imagePosition = title.isEmpty ? .imageOnly : .imageLeading
+        }
+        self.title = title
+        font = .systemFont(ofSize: 11.5, weight: .medium)
+        self.toolTip = toolTip
+        target = self
+        self.action = #selector(handleClick)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    @objc private func handleClick() { onClick?() }
+}
+
+private final class ModalFieldEndEditingDelegate: NSObject, NSTextFieldDelegate {
+    var onEndEditing: ((NSTextField) -> Void)?
+    func controlTextDidEndEditing(_ obj: Notification) {
+        if let field = obj.object as? NSTextField {
+            onEndEditing?(field)
+        }
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let surface = LaunchpadBackdropView(frame: NSRect(x: 0, y: 0, width: 700, height: 396))
     private let defaults: UserDefaults
     private let pasteboard: NSPasteboard
+    private var modalFieldDelegate: ModalFieldEndEditingDelegate?
     private let manualDoneKey = "manualCompletedStepsV11"
     private let preferredAssistantKey = "preferredAITargetV12"
     private let legacyPreferredAssistantKey = "preferredAssistantV11"
@@ -680,6 +711,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func dismissOverlay() {
         guard !busyOperation else { return }
         activeStarContext = nil
+        modalFieldDelegate = nil
         let departing = overlay
         overlay = nil
         departing?.dismissAnimated()
@@ -1499,8 +1531,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             subColor = .systemOrange
         } else {
             subtitle = L(
-                "免关 SIP、免 Surge，仅定向转发千问 3 域名（本机生成域名锁死 CA，绝不影响其他站点，随时一键清理）。",
-                ja: "SIP 不要・Surge 不要。Qwen 3 ドメインのみ転送（ドメイン限定 CA をローカル生成、ワンクリック削除可）。"
+                "免关 SIP、免 Surge，仅转发千问 3 域名（本机限定 CA，不影响其他站点，随时一键清理）。",
+                ja: "SIP・Surge 不要。Qwen 3 ドメインのみ転送（限定 CA を本機生成、ワンクリック削除可）。"
             )
             subColor = .secondaryLabelColor
         }
@@ -1518,11 +1550,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             body.place(lbl, x, y + 3, w, 18)
         }
 
+        func makeModelCombo(value: String, items: [String], placeholder: String) -> NSComboBox {
+            let cb = NSComboBox(frame: .zero)
+            cb.controlSize = .small
+            cb.font = .monospacedSystemFont(ofSize: 11.5, weight: .regular)
+            cb.usesDataSource = false
+            cb.completes = true
+            cb.numberOfVisibleItems = 10
+            cb.placeholderString = placeholder
+            if !items.isEmpty { cb.addItems(withObjectValues: items) }
+            cb.stringValue = value
+            return cb
+        }
+
         let providers = QwenBridgeProviderID.allCases
         let formats = QwenBridgeAPIFormat.allCases
         let imageModes = QwenBridgeImageMode.allCases
 
-        let currentProvider = QwenBridgeProviderID(rawValue: status.provider) ?? .openai
+        let rawSavedProvider = QwenBridgeProviderID(rawValue: status.provider) ?? .openai
+        // If a saved official provider used a non-official relay URL, show it under Custom/Relay so the URL stays editable.
+        let savedBaseClean = status.baseURL.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+        let officialBaseClean = rawSavedProvider.defaultBaseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+        let currentProvider: QwenBridgeProviderID = (rawSavedProvider != .custom && !savedBaseClean.isEmpty && savedBaseClean != officialBaseClean)
+            ? .custom
+            : rawSavedProvider
         let currentFormat = QwenBridgeAPIFormat(rawValue: status.apiFormat) ?? currentProvider.defaultAPIFormat
         let currentImageMode = QwenBridgeImageMode(rawValue: status.imageMode) ?? .followChat
 
@@ -1531,13 +1582,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         providerPopup.controlSize = .small
         providerPopup.font = .systemFont(ofSize: 12)
         for p in providers {
-            let title = (p == .custom) ? L("自定义兼容接口", ja: "カスタム互換 API") : p.displayName
+            let title = (p == .custom) ? L("自定义 / 中转站", ja: "カスタム / 中継 API") : p.displayName
             providerPopup.addItem(withTitle: title)
         }
         providerPopup.selectItem(at: providers.firstIndex(of: currentProvider) ?? 0)
-        body.place(providerPopup, 78, 65, 190, 24)
+        body.place(providerPopup, 78, 65, 186, 24)
 
-        makeLabel(L("协议", ja: "形式"), 274, 66, 48)
+        makeLabel(L("协议", ja: "形式"), 270, 66, 56)
         let formatPopup = ClosurePopUpButton(frame: .zero, pullsDown: false)
         formatPopup.controlSize = .small
         formatPopup.font = .systemFont(ofSize: 12)
@@ -1549,30 +1600,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ]
         for f in formats { formatPopup.addItem(withTitle: formatTitles[f] ?? f.rawValue) }
         formatPopup.selectItem(at: formats.firstIndex(of: currentFormat) ?? 0)
-        body.place(formatPopup, 328, 65, 210, 24)
+        body.place(formatPopup, 330, 65, 208, 24)
 
         makeLabel(L("接口地址", ja: "API URL"), 16, 98, 56)
-        let baseURLField = NSTextField(string: status.baseURL.isEmpty ? currentProvider.defaultBaseURL : status.baseURL)
+        let initialBaseURL = (currentProvider == .custom)
+            ? status.baseURL
+            : currentProvider.defaultBaseURL
+        let baseURLField = NSTextField(string: initialBaseURL)
         baseURLField.controlSize = .small
         baseURLField.font = .monospacedSystemFont(ofSize: 11.5, weight: .regular)
-        baseURLField.placeholderString = "https://api.openai.com/v1"
-        body.place(baseURLField, 78, 97, 460, 23)
+        body.place(baseURLField, 78, 97, currentProvider == .custom ? 460 : 362, 23)
 
-        makeLabel(L("对话模型", ja: "モデル"), 16, 130, 56)
-        let modelField = NSTextField(string: status.model.isEmpty ? currentProvider.defaultModel : status.model)
-        modelField.controlSize = .small
-        modelField.font = .monospacedSystemFont(ofSize: 11.5, weight: .regular)
-        modelField.placeholderString = currentProvider.defaultModel
-        body.place(modelField, 78, 129, 190, 23)
+        var switchToRelayHandler: (() -> Void)?
+        let switchRelayBtn = ClosureSmallButton(
+            title: L("切换中转站", ja: "中継 API へ"),
+            toolTip: L("官方服务商锁定官方地址；使用第三方中转站或自定义地址请点此切换", ja: "公式提供元は公式 URL 固定です。中継・カスタム API を使う場合はこちら")
+        ) {
+            switchToRelayHandler?()
+        }
+        body.place(switchRelayBtn, 446, 97, 92, 23)
 
-        makeLabel("API Key", 274, 130, 50)
+        makeLabel("API Key", 16, 130, 56)
         let apiKeyField = NSSecureTextField(string: "")
         apiKeyField.controlSize = .small
         apiKeyField.font = .monospacedSystemFont(ofSize: 11.5, weight: .regular)
         apiKeyField.placeholderString = status.hasAPIKey
             ? L("已加密保存（留空不变）", ja: "保存済み（空欄で維持）")
-            : L("填写你的开发者 API Key", ja: "開発者 API Key を入力")
-        body.place(apiKeyField, 328, 129, 210, 23)
+            : L("粘贴你的 API Key", ja: "API Key を入力")
+        body.place(apiKeyField, 78, 129, 186, 23)
+
+        makeLabel(L("对话模型", ja: "モデル"), 270, 130, 56)
+        let modelCombo = makeModelCombo(
+            value: status.model.isEmpty ? currentProvider.defaultModel : status.model,
+            items: currentProvider.presetChatModels,
+            placeholder: currentProvider == .custom ? L("自动检测或手动填写", ja: "自動取得または手入力") : currentProvider.defaultModel
+        )
+        body.place(modelCombo, 330, 129, 178, 23)
+
+        var fetchModelsHandler: ((Bool) -> Void)?
+        let fetchModelsBtn = ClosureSmallButton(
+            symbol: "arrow.clockwise",
+            toolTip: L("从接口自动检测可用模型列表并填入下拉框", ja: "API から利用可能なモデル一覧を自動取得")
+        ) {
+            fetchModelsHandler?(false)
+        }
+        body.place(fetchModelsBtn, 512, 129, 26, 23)
 
         makeLabel(L("AI 绘图", ja: "画像生成"), 16, 162, 56)
         let imageModePopup = ClosurePopUpButton(frame: .zero, pullsDown: false)
@@ -1588,36 +1660,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ]
         for m in imageModes { imageModePopup.addItem(withTitle: imgModeTitles[m] ?? m.rawValue) }
         imageModePopup.selectItem(at: imageModes.firstIndex(of: currentImageMode) ?? 0)
-        body.place(imageModePopup, 78, 161, 190, 24)
+        body.place(imageModePopup, 78, 161, 186, 24)
 
-        makeLabel(L("绘图模型", ja: "画像モデル"), 274, 162, 56)
-        let imageModelField = NSTextField(string: status.imageModel.isEmpty ? currentProvider.defaultImageModel : status.imageModel)
-        imageModelField.controlSize = .small
-        imageModelField.font = .monospacedSystemFont(ofSize: 11.5, weight: .regular)
-        imageModelField.placeholderString = L("留空按服务商默认", ja: "空欄で既定モデル")
-        body.place(imageModelField, 334, 161, 204, 23)
+        makeLabel(L("绘图模型", ja: "画像モデル"), 270, 162, 56)
+        let initialImgPresets: [String] = {
+            switch currentImageMode {
+            case .followChat: return currentProvider.presetImageModels
+            case .openai: return QwenBridgeProviderID.openai.presetImageModels
+            case .gemini: return QwenBridgeProviderID.gemini.presetImageModels
+            case .grok: return QwenBridgeProviderID.grok.presetImageModels
+            case .custom, .disabled: return []
+            }
+        }()
+        let imageModelCombo = makeModelCombo(
+            value: status.imageModel.isEmpty ? currentProvider.defaultImageModel : status.imageModel,
+            items: initialImgPresets,
+            placeholder: L("留空按服务商默认", ja: "空欄で既定モデル")
+        )
+        body.place(imageModelCombo, 330, 161, 208, 23)
 
-        providerPopup.onSelectionChange = { idx in
-            guard idx >= 0 && idx < providers.count else { return }
-            let p = providers[idx]
-            if let fIdx = formats.firstIndex(of: p.defaultAPIFormat) { formatPopup.selectItem(at: fIdx) }
-            baseURLField.stringValue = p.defaultBaseURL
-            modelField.stringValue = p.defaultModel
-            if imageModes[max(0, imageModePopup.indexOfSelectedItem)] == .followChat {
-                imageModelField.stringValue = p.defaultImageModel
-            }
-        }
-        imageModePopup.onSelectionChange = { idx in
-            guard idx >= 0 && idx < imageModes.count else { return }
-            switch imageModes[idx] {
-            case .followChat:
-                let p = providers[max(0, providerPopup.indexOfSelectedItem)]
-                imageModelField.stringValue = p.defaultImageModel
-            case .openai: imageModelField.stringValue = QwenBridgeProviderID.openai.defaultImageModel
-            case .gemini: imageModelField.stringValue = QwenBridgeProviderID.gemini.defaultImageModel
-            case .grok: imageModelField.stringValue = QwenBridgeProviderID.grok.defaultImageModel
-            case .custom, .disabled: imageModelField.stringValue = ""
-            }
+        func setComboItems(_ combo: NSComboBox, items: [String]) {
+            let current = combo.stringValue
+            combo.removeAllItems()
+            if !items.isEmpty { combo.addItems(withObjectValues: items) }
+            combo.stringValue = current
         }
 
         func makeCheck(_ title: String, on: Bool, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat) -> NSButton {
@@ -1637,31 +1703,202 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let acctCB = makeCheck(L("设置页显示模型名", ja: "設定にモデル名表示"), on: status.enableAccountLabel, 370, 220, 168)
 
         let testLabel = NSTextField(wrappingLabelWithString: L(
-            "需自备开发者 API Key（保存在 root 0600 加密配置，绝不上传或写入日志）；首次使用请先在系统设置打开「使用千问」。",
-            ja: "開発者 API Key が必要です（root 0600 でローカル保存、外部送信なし）。初回はシステム設定で「Qwen を使用」を有効にしてください。"
+            "官方服务商锁定官方地址，用中转站请点「切换中转站」；填好 API Key 后自动检测模型列表，亦可点右侧刷新。",
+            ja: "公式提供元は公式 URL 固定です（中継利用は「中継 API へ」）。API Key 入力後にモデルを自動取得します。"
         ))
         testLabel.font = .systemFont(ofSize: 11.5)
         testLabel.textColor = .secondaryLabelColor
         testLabel.maximumNumberOfLines = 2
         body.place(testLabel, 22, 250, 516, 36)
 
+        var lastAutoFetchSignature = ""
+
+        func applyProviderUIState(_ p: QwenBridgeProviderID, resetFields: Bool, focusURL: Bool) {
+            let isCustom = (p == .custom)
+            baseURLField.isEditable = isCustom
+            baseURLField.isSelectable = true
+            baseURLField.textColor = isCustom ? .labelColor : .secondaryLabelColor
+            baseURLField.frame = NSRect(x: 78, y: 97, width: isCustom ? 460 : 362, height: 23)
+            switchRelayBtn.isHidden = isCustom
+            baseURLField.placeholderString = isCustom
+                ? L("填写中转站或兼容接口地址（如 https://.../v1）", ja: "中継 / 互換 API URL（例: https://.../v1）")
+                : p.defaultBaseURL
+            modelCombo.placeholderString = isCustom
+                ? L("自动检测或手动填写", ja: "自動取得または手入力")
+                : p.defaultModel
+            if resetFields {
+                lastAutoFetchSignature = ""
+                if let fIdx = formats.firstIndex(of: p.defaultAPIFormat) { formatPopup.selectItem(at: fIdx) }
+                baseURLField.stringValue = isCustom ? "" : p.defaultBaseURL
+                setComboItems(modelCombo, items: p.presetChatModels)
+                modelCombo.stringValue = isCustom ? "" : p.defaultModel
+                if imageModes[max(0, imageModePopup.indexOfSelectedItem)] == .followChat {
+                    setComboItems(imageModelCombo, items: p.presetImageModels)
+                    imageModelCombo.stringValue = isCustom ? "" : p.defaultImageModel
+                }
+                if isCustom {
+                    testLabel.textColor = .secondaryLabelColor
+                    testLabel.stringValue = L(
+                        "已切换至「自定义 / 中转站」：填好接口地址与 API Key 后将自动拉取可用模型。",
+                        ja: "「カスタム / 中継 API」へ切替えました。URL と API Key 入力後にモデルを自動取得します。"
+                    )
+                }
+            }
+            if focusURL {
+                baseURLField.window?.makeFirstResponder(baseURLField)
+            }
+        }
+
+        applyProviderUIState(currentProvider, resetFields: false, focusURL: false)
+
+        switchToRelayHandler = {
+            if let customIdx = providers.firstIndex(of: .custom) {
+                providerPopup.selectItem(at: customIdx)
+            }
+            applyProviderUIState(.custom, resetFields: true, focusURL: true)
+        }
+
+        providerPopup.onSelectionChange = { idx in
+            guard idx >= 0 && idx < providers.count else { return }
+            let p = providers[idx]
+            applyProviderUIState(p, resetFields: true, focusURL: p == .custom)
+        }
+
+        imageModePopup.onSelectionChange = { idx in
+            guard idx >= 0 && idx < imageModes.count else { return }
+            switch imageModes[idx] {
+            case .followChat:
+                let p = providers[max(0, providerPopup.indexOfSelectedItem)]
+                setComboItems(imageModelCombo, items: p.presetImageModels)
+                imageModelCombo.stringValue = p.defaultImageModel
+            case .openai:
+                setComboItems(imageModelCombo, items: QwenBridgeProviderID.openai.presetImageModels)
+                imageModelCombo.stringValue = QwenBridgeProviderID.openai.defaultImageModel
+            case .gemini:
+                setComboItems(imageModelCombo, items: QwenBridgeProviderID.gemini.presetImageModels)
+                imageModelCombo.stringValue = QwenBridgeProviderID.gemini.defaultImageModel
+            case .grok:
+                setComboItems(imageModelCombo, items: QwenBridgeProviderID.grok.presetImageModels)
+                imageModelCombo.stringValue = QwenBridgeProviderID.grok.defaultImageModel
+            case .custom, .disabled:
+                setComboItems(imageModelCombo, items: [])
+                imageModelCombo.stringValue = ""
+            }
+        }
+
+        fetchModelsHandler = { [weak body] silent in
+            let p = providers[max(0, providerPopup.indexOfSelectedItem)]
+            let f = formats[max(0, formatPopup.indexOfSelectedItem)]
+            let im = imageModes[max(0, imageModePopup.indexOfSelectedItem)]
+            let rawURL = (p == .custom)
+                ? baseURLField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                : p.defaultBaseURL
+            let rawKey = apiKeyField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if rawURL.isEmpty {
+                if !silent {
+                    testLabel.textColor = .systemRed
+                    testLabel.stringValue = L("请先填写接口地址，再拉取可用模型。", ja: "先に API URL を入力してからモデルを取得してください。")
+                }
+                return
+            }
+            if rawKey.isEmpty {
+                if !silent {
+                    testLabel.textColor = status.hasAPIKey ? .systemOrange : .systemRed
+                    testLabel.stringValue = status.hasAPIKey
+                        ? L("API Key 受 root 0600 保护；如需拉取模型请在左侧粘贴一次 Key。", ja: "API Key は保護中のため、モデル取得時は左欄へ貼り付けてください。")
+                        : L("请先粘贴 API Key，再自动检测可用模型。", ja: "先に API Key を入力してからモデルを取得してください。")
+                }
+                return
+            }
+            var probeCfg = QwenBridgeConfig.defaultConfig
+            probeCfg.provider = p
+            probeCfg.apiFormat = f
+            probeCfg.baseURL = rawURL
+            probeCfg.apiKey = rawKey
+            let normURL = probeCfg.normalizedBaseURL()
+            guard !normURL.isEmpty else {
+                if !silent {
+                    testLabel.textColor = .systemRed
+                    testLabel.stringValue = L("接口地址需以 https:// 或 http:// 开头。", ja: "API URL は https:// または http:// で始めてください。")
+                }
+                return
+            }
+            let sig = "\(normURL)|\(f.rawValue)|\(rawKey.count)|\(rawKey.suffix(6))"
+            if silent && sig == lastAutoFetchSignature { return }
+            lastAutoFetchSignature = sig
+
+            fetchModelsBtn.isEnabled = false
+            testLabel.textColor = .secondaryLabelColor
+            testLabel.stringValue = L("正在自动检测接口可用模型…", ja: "利用可能なモデル一覧を自動取得中…")
+
+            DispatchQueue.global(qos: .userInitiated).async {
+                let res = BuiltInQwenBridgeRunner.fetchAvailableModels(config: probeCfg)
+                DispatchQueue.main.async {
+                    guard body != nil else { return }
+                    fetchModelsBtn.isEnabled = true
+                    if res.ok {
+                        if !res.chatModels.isEmpty {
+                            setComboItems(modelCombo, items: res.chatModels)
+                            let cur = modelCombo.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if cur.isEmpty || (!silent && !res.chatModels.contains(cur)) || (p == .custom && !res.chatModels.contains(cur)) {
+                                modelCombo.stringValue = res.chatModels[0]
+                            }
+                        }
+                        if !res.imageModels.isEmpty && (im == .followChat || im == .custom) {
+                            setComboItems(imageModelCombo, items: res.imageModels)
+                            let curImg = imageModelCombo.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if curImg.isEmpty || (!silent && !res.imageModels.contains(curImg)) {
+                                imageModelCombo.stringValue = res.imageModels[0]
+                            }
+                        }
+                        testLabel.textColor = .systemGreen
+                        testLabel.stringValue = L(
+                            "✓ \(res.summary)，已填入下拉框可直接选择。",
+                            ja: "✓ \(res.chatModels.count) 件のモデルを検出（ドロップダウンから選択可）。"
+                        )
+                    } else if !silent {
+                        testLabel.textColor = .systemOrange
+                        testLabel.stringValue = "✗ " + res.summary
+                    } else {
+                        testLabel.textColor = .secondaryLabelColor
+                        testLabel.stringValue = L(
+                            "未能自动拉取模型列表（该接口可能未开放 /models），可直接在右侧输入模型名。",
+                            ja: "モデル一覧を自動取得できませんでした（/models 未対応）。右欄に直接入力してください。"
+                        )
+                    }
+                }
+            }
+        }
+
+        let fieldDelegate = ModalFieldEndEditingDelegate()
+        fieldDelegate.onEndEditing = { field in
+            if field === apiKeyField || field === baseURLField {
+                fetchModelsHandler?(true)
+            }
+        }
+        apiKeyField.delegate = fieldDelegate
+        baseURLField.delegate = fieldDelegate
+        modalFieldDelegate = fieldDelegate
+
         func collectConfig() -> QwenBridgeConfig? {
             let p = providers[max(0, providerPopup.indexOfSelectedItem)]
             let f = formats[max(0, formatPopup.indexOfSelectedItem)]
             let im = imageModes[max(0, imageModePopup.indexOfSelectedItem)]
-            let rawURL = baseURLField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            let rawModel = modelField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawURL = (p == .custom)
+                ? baseURLField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                : p.defaultBaseURL
+            let rawModel = modelCombo.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             let rawKey = apiKeyField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             let keepKey = rawKey.isEmpty && status.hasAPIKey
 
-            if rawURL.isEmpty && p.defaultBaseURL.isEmpty {
+            if rawURL.isEmpty {
                 testLabel.textColor = .systemRed
-                testLabel.stringValue = L("请先填写有效的自定义接口地址（以 https:// 开头）。", ja: "有効な API URL（https:// 始まり）を入力してください。")
+                testLabel.stringValue = L("请先填写有效的自定义 / 中转站接口地址（以 https:// 开头）。", ja: "有効な API URL（https:// 始まり）を入力してください。")
                 return nil
             }
             if rawModel.isEmpty && p.defaultModel.isEmpty {
                 testLabel.textColor = .systemRed
-                testLabel.stringValue = L("请先填写对话模型名称。", ja: "モデル名を入力してください。")
+                testLabel.stringValue = L("请先选择或填写对话模型名称（可点右侧刷新自动检测）。", ja: "モデル名を選択または入力してください。")
                 return nil
             }
             if rawKey.isEmpty && !keepKey && p != .custom {
@@ -1672,13 +1909,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return QwenBridgeConfig(
                 provider: p,
                 apiFormat: f,
-                baseURL: rawURL.isEmpty ? p.defaultBaseURL : rawURL,
+                baseURL: rawURL,
                 model: rawModel.isEmpty ? p.defaultModel : rawModel,
                 apiKey: rawKey,
                 keepExistingAPIKey: keepKey,
                 imageMode: im,
                 imageBaseURL: "",
-                imageModel: imageModelField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
+                imageModel: imageModelCombo.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
                 imageAPIKey: "",
                 keepExistingImageAPIKey: status.hasImageAPIKey,
                 enableChat: chatCB.state == .on,
@@ -1753,7 +1990,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             title: isUpdate
                 ? L("正在热更新千问桥接配置…", ja: "Qwen ブリッジ設定を更新中…")
                 : L("正在启用免关 SIP 千问桥接…", ja: "SIP 不要 Qwen ブリッジを導入中…"),
-            detail: L("请在弹出的管理员密码窗口授权（生成仅限千问 3 域名的本地 CA、写入 3 条 hosts 并启动本地 443 转发）。", ja: "管理者パスワードダイアログで承認してください（Qwen 3 ドメイン限定 CA・hosts 3件・443 転送を構成します）。")
+            detail: L("请在弹窗中确认管理员授权与本机限定 CA 信任（仅限千问 3 域名，绝不影响其他站点）。", ja: "ダイアログで管理者認証とローカル限定 CA の信頼を許可してください（Qwen 3 ドメイン限定）。")
         )
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let outcome = isUpdate

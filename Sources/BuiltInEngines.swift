@@ -836,11 +836,15 @@ enum BuiltInQwenBridgeRunner {
 
     static func uninstall() -> BuiltInQwenBridgeOutcome {
         do {
+            // Remove Admin Trust Settings in our interactive Aqua session BEFORE headless root cleanup.
+            if let trustErr = removeLocalCATrustInAquaIfNeeded() {
+                return trustErr
+            }
             let promptText = L(
                 "Mac外区伴侣需要管理员权限以停用千问桥接、撤销系统钥匙串中的本地限定 CA 并清理 /etc/hosts。",
                 ja: "MacOverseas は Qwen ブリッジの停止、ローカル限定 CA の削除、/etc/hosts の復元のために管理者権限を必要とします。"
             )
-            let (code, output) = try executeHelper(promptText: promptText, args: ["uninstall"])
+            let (code, output) = try executeHelper(promptText: promptText, args: ["uninstall", "--skip-trust-remove"])
             return parseOutput(command: "uninstall", exitCode: code, rawOutput: output)
         } catch {
             return .failed(error.localizedDescription)
@@ -849,6 +853,73 @@ enum BuiltInQwenBridgeRunner {
 
     static func testConnection(config: QwenBridgeConfig) -> (ok: Bool, summary: String) {
         QwenBridgeLLMClient.testConnection(config: config)
+    }
+
+    static func fetchAvailableModels(config: QwenBridgeConfig) -> (ok: Bool, chatModels: [String], imageModels: [String], summary: String) {
+        QwenBridgeLLMClient.fetchAvailableModels(config: config)
+    }
+
+    private static func applyLocalCATrustInAquaIfNeeded(rawHelperOutput: String) -> BuiltInQwenBridgeOutcome? {
+        let tokens = rawHelperOutput
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(separator: "|")
+            .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard tokens.contains("need_trust:1") else { return nil }
+
+        let certPath = QwenBridgeConstants.publicCACertPath
+        let sha1Path = QwenBridgeConstants.publicCASHA1Path
+        guard QwenBridgeTrustTool.isRegularRootOwnedFile(certPath),
+              QwenBridgeTrustTool.isRegularRootOwnedFile(sha1Path),
+              let expectedSHA1 = try? String(contentsOfFile: sha1Path, encoding: .utf8)
+                  .trimmingCharacters(in: .whitespacesAndNewlines)
+                  .uppercased(),
+              expectedSHA1.count == 40,
+              let cert = QwenBridgeTrustTool.loadCertificate(fromPEMPath: certPath),
+              QwenBridgeTrustTool.sha1Hex(of: cert) == expectedSHA1 else {
+            return .failed(L(
+                "本地限定 CA 完整性校验失败，未能写入系统信任，请点击「停用并彻底清理」后重试。",
+                ja: "ローカル限定 CA の整合性検証に失敗しました。「停止・完全削除」後に再試行してください。"
+            ))
+        }
+
+        if QwenBridgeTrustTool.isTrustedInAdminDomain(cert) {
+            return nil
+        }
+
+        let status = QwenBridgeTrustTool.setAdminRootTrust(cert)
+        if status == errSecSuccess {
+            return nil
+        }
+        if status == errSecUserCanceled || status == -60006 {
+            return .failed(L(
+                "桥接守护进程已安装，但未授予本机限定 CA 信任；再次点击「重新启用桥接」完成指纹/密码确认，或点「停用并彻底清理」还原。",
+                ja: "サービスは導入されましたが CA の信頼設定がキャンセルされました。「ブリッジを再起動」で許可するか「停止・完全削除」してください。"
+            ))
+        }
+        if status == -60008 {
+            return .failed(L(
+                "当前非交互式桌面会话，macOS 拒绝修改系统证书信任；请在本机图形界面直接打开应用后重试。",
+                ja: "非対話セッションのため macOS が証明書信頼の変更を拒否しました。デスクトップから直接アプリを開いて再試行してください。"
+            ))
+        }
+        return .failed(L(
+            "写入系统级 CA 信任失败：\(QwenBridgeTrustTool.describeOSStatus(status))",
+            ja: "システム CA 信頼の設定に失敗しました：\(QwenBridgeTrustTool.describeOSStatus(status))"
+        ))
+    }
+
+    private static func removeLocalCATrustInAquaIfNeeded() -> BuiltInQwenBridgeOutcome? {
+        let certPath = QwenBridgeConstants.publicCACertPath
+        guard QwenBridgeTrustTool.isRegularRootOwnedFile(certPath),
+              let cert = QwenBridgeTrustTool.loadCertificate(fromPEMPath: certPath),
+              QwenBridgeTrustTool.isTrustedInAdminDomain(cert) else {
+            return nil
+        }
+        let status = QwenBridgeTrustTool.removeAdminTrust(cert)
+        if status == errSecSuccess { return nil }
+        if status == errSecUserCanceled || status == -60006 { return .cancelled }
+        // Non-fatal if already removed or non-interactive; let root helper still delete from System.keychain.
+        return nil
     }
 
     private static func runWithConfig(subcommand: String, config: QwenBridgeConfig) -> BuiltInQwenBridgeOutcome {
@@ -862,8 +933,12 @@ enum BuiltInQwenBridgeRunner {
             let promptText = (subcommand == "update-config")
                 ? L("Mac外区伴侣需要管理员权限以更新加密保存的千问桥接模型配置并热重载服务。", ja: "MacOverseas は Qwen ブリッジの設定を更新しサービスをリロードするため管理者権限を必要とします。")
                 : L("Mac外区伴侣需要管理员权限以安装免关 SIP 千问桥接（生成仅限千问 3 域名的本地 CA、写入 3 条 hosts 并启动 443 本地转发）。", ja: "MacOverseas は SIP 不要 Qwen ブリッジ（Qwen 3 ドメイン限定 CA・hosts 3件・443 ローカル転送）を導入するため管理者権限を必要とします。")
-            let (code, output) = try executeHelper(promptText: promptText, args: [subcommand, "--config", tempCfg.path])
-            return parseOutput(command: subcommand, exitCode: code, rawOutput: output)
+            let (code, output) = try executeHelper(promptText: promptText, args: [subcommand, "--config", tempCfg.path, "--defer-trust"])
+            let outcome = parseOutput(command: subcommand, exitCode: code, rawOutput: output)
+            if code == 0, let trustFailure = applyLocalCATrustInAquaIfNeeded(rawHelperOutput: output) {
+                return trustFailure
+            }
+            return outcome
         } catch {
             return .failed(error.localizedDescription)
         }

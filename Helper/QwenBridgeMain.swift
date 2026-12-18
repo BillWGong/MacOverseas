@@ -25,13 +25,18 @@ struct MacQwenBridgeHelperCLI {
         do {
             switch cmd {
             case "install":
-                let cfgPath = try parseConfigPath(from: Array(args.dropFirst()))
-                try runInstall(configInputPath: cfgPath)
+                let subArgs = Array(args.dropFirst())
+                let cfgPath = try parseConfigPath(from: subArgs)
+                let deferTrust = subArgs.contains("--defer-trust")
+                try runInstall(configInputPath: cfgPath, deferTrust: deferTrust)
             case "update-config":
-                let cfgPath = try parseConfigPath(from: Array(args.dropFirst()))
-                try runUpdateConfig(configInputPath: cfgPath)
+                let subArgs = Array(args.dropFirst())
+                let cfgPath = try parseConfigPath(from: subArgs)
+                let deferTrust = subArgs.contains("--defer-trust")
+                try runUpdateConfig(configInputPath: cfgPath, deferTrust: deferTrust)
             case "uninstall":
-                try runUninstall()
+                let skipTrustRemove = args.dropFirst().contains("--skip-trust-remove")
+                try runUninstall(skipTrustRemove: skipTrustRemove)
             case "status":
                 try runStatus()
             case "serve":
@@ -140,13 +145,27 @@ struct MacQwenBridgeHelperCLI {
         return nil
     }
 
+    private static func isCertInSystemKeychain(sha1: String) -> Bool {
+        guard sha1.count == 40 else { return false }
+        let (code, out) = runShell("/usr/bin/security", ["find-certificate", "-a", "-Z", "-c", "MacOverseas QwenBridge Local CA", "/Library/Keychains/System.keychain"])
+        return code == 0 && out.uppercased().contains(sha1.uppercased())
+    }
+
     private static func isCertTrustedInSystemKeychain() -> Bool {
         guard let sha1 = try? String(contentsOfFile: QwenBridgeConstants.caSHA1Path, encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .uppercased(),
               sha1.count == 40 else { return false }
-        let (code, out) = runShell("/usr/bin/security", ["find-certificate", "-a", "-Z", "-c", "MacOverseas QwenBridge Local CA", "/Library/Keychains/System.keychain"])
-        return code == 0 && out.uppercased().contains(sha1)
+        guard isCertInSystemKeychain(sha1: sha1) else { return false }
+        guard let cert = QwenBridgeTrustTool.loadCertificate(fromPEMPath: QwenBridgeConstants.caCertPath) else { return false }
+        return QwenBridgeTrustTool.isTrustedInAdminDomain(cert)
+    }
+
+    private static func mirrorPublicCertFiles() throws {
+        let caData = try Data(contentsOf: URL(fileURLWithPath: QwenBridgeConstants.caCertPath))
+        let sha1Data = try Data(contentsOf: URL(fileURLWithPath: QwenBridgeConstants.caSHA1Path))
+        try writeAtomic(caData, to: QwenBridgeConstants.publicCACertPath, mode: 0o644)
+        try writeAtomic(sha1Data, to: QwenBridgeConstants.publicCASHA1Path, mode: 0o644)
     }
 
     private static func hostsBlockActive() -> Bool {
@@ -156,7 +175,7 @@ struct MacQwenBridgeHelperCLI {
 
     // MARK: - install
 
-    private static func runInstall(configInputPath: String) throws {
+    private static func runInstall(configInputPath: String, deferTrust: Bool) throws {
         try requireRoot()
         try verifyParentDirectoriesSecure()
         try checkPort443Conflict()
@@ -187,31 +206,63 @@ struct MacQwenBridgeHelperCLI {
         try writeAtomic(selfData, to: QwenBridgeConstants.helperInstallPath, mode: 0o755)
         _ = runShell("/usr/bin/xattr", ["-dr", "com.apple.quarantine", QwenBridgeConstants.helperInstallPath])
 
-        // Generate per-machine name-constrained CA + leaf cert if not already present & trusted.
-        let needNewCerts = !fm.fileExists(atPath: QwenBridgeConstants.leafP12Path)
-            || !fm.fileExists(atPath: QwenBridgeConstants.p12PassPath)
-            || !isCertTrustedInSystemKeychain()
+        // Reuse existing per-machine constrained CA + leaf cert if files are intact & cert is in System.keychain.
+        let existingSHA1 = (try? String(contentsOfFile: QwenBridgeConstants.caSHA1Path, encoding: .utf8))?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .uppercased() ?? ""
+        let hasExistingCertMaterial = fm.fileExists(atPath: QwenBridgeConstants.caCertPath)
+            && fm.fileExists(atPath: QwenBridgeConstants.leafP12Path)
+            && fm.fileExists(atPath: QwenBridgeConstants.p12PassPath)
+            && existingSHA1.count == 40
+            && isCertInSystemKeychain(sha1: existingSHA1)
 
-        if needNewCerts {
-            revokeExistingCAIfPresent()
+        if !hasExistingCertMaterial {
+            revokeExistingCAIfPresent(skipTrustRemove: deferTrust)
             let mat = try QwenBridgeCertTool.generateConstrainedCertificates(in: QwenBridgeConstants.certsDirectory)
             chown(mat.caCertPath, 0, 0); chmod(mat.caCertPath, 0o644)
             chown(mat.leafP12Path, 0, 0); chmod(mat.leafP12Path, 0o600)
             try writeAtomic(Data(mat.p12Passphrase.utf8), to: QwenBridgeConstants.p12PassPath, mode: 0o600)
             try writeAtomic(Data(mat.caSHA1Hex.utf8), to: QwenBridgeConstants.caSHA1Path, mode: 0o644)
+            try mirrorPublicCertFiles()
 
-            let (tc, tout) = runShell("/usr/bin/security", [
-                "add-trusted-cert", "-d", "-r", "trustRoot",
-                "-k", "/Library/Keychains/System.keychain",
-                mat.caCertPath,
-            ])
-            guard tc == 0 else {
-                throw QwenBridgeCertError.commandFailed("写入系统级 CA 信任失败：\(tout)")
+            if deferTrust {
+                // Add cert to System.keychain headlessly as root; the GUI app applies Admin Trust Settings
+                // in its interactive Aqua session via SecTrustSettingsSetTrustSettings (avoids osascript -60008).
+                if !isCertInSystemKeychain(sha1: mat.caSHA1Hex) {
+                    let (ac, aout) = runShell("/usr/bin/security", [
+                        "add-certificates", "-k", "/Library/Keychains/System.keychain", mat.caCertPath,
+                    ])
+                    guard ac == 0 else {
+                        throw QwenBridgeCertError.commandFailed("写入系统钥匙串证书失败：\(aout)")
+                    }
+                }
+            } else {
+                let (tc, tout) = runShell("/usr/bin/security", [
+                    "add-trusted-cert", "-d", "-r", "trustRoot",
+                    "-k", "/Library/Keychains/System.keychain",
+                    mat.caCertPath,
+                ])
+                guard tc == 0 else {
+                    throw QwenBridgeCertError.commandFailed("写入系统级 CA 信任失败：\(tout)")
+                }
+            }
+        } else {
+            try mirrorPublicCertFiles()
+            if !deferTrust && !isCertTrustedInSystemKeychain() {
+                let (tc, tout) = runShell("/usr/bin/security", [
+                    "add-trusted-cert", "-d", "-r", "trustRoot",
+                    "-k", "/Library/Keychains/System.keychain",
+                    QwenBridgeConstants.caCertPath,
+                ])
+                guard tc == 0 else {
+                    throw QwenBridgeCertError.commandFailed("写入系统级 CA 信任失败：\(tout)")
+                }
             }
         }
 
         // Write config (0600) & initial status (0644).
-        try writeConfigAndStatus(merged, running: false, pid: nil, hostsActive: false, certTrusted: true)
+        let alreadyTrusted = isCertTrustedInSystemKeychain()
+        try writeConfigAndStatus(merged, running: false, pid: nil, hostsActive: false, certTrusted: alreadyTrusted)
 
         // Apply /private/etc/hosts marker block atomically.
         let origHosts = (try? String(contentsOfFile: "/private/etc/hosts", encoding: .utf8)) ?? ""
@@ -251,12 +302,13 @@ struct MacQwenBridgeHelperCLI {
         guard let pid else {
             throw QwenBridgeCertError.commandFailed("守护进程未能在 443 端口启动，请检查日志 \(QwenBridgeConstants.logPath)。")
         }
-        print("installed|pid:\(pid)|model:\(merged.effectiveModel)")
+        let needTrustFlag = (deferTrust && !trusted) ? 1 : 0
+        print("installed|pid:\(pid)|model:\(merged.effectiveModel)|need_trust:\(needTrustFlag)")
     }
 
     // MARK: - update-config
 
-    private static func runUpdateConfig(configInputPath: String) throws {
+    private static func runUpdateConfig(configInputPath: String, deferTrust: Bool) throws {
         try requireRoot()
         let incoming = try loadIncomingConfig(configInputPath)
         let merged = incoming.mergedPreservingSecrets(previous: loadInstalledConfig())
@@ -268,18 +320,19 @@ struct MacQwenBridgeHelperCLI {
         try writeConfigAndStatus(merged, running: pid != nil, pid: pid, hostsActive: hostsBlockActive(), certTrusted: isCertTrustedInSystemKeychain())
         if let pid {
             kill(pid, SIGHUP)
-            print("updated|pid:\(pid)|model:\(merged.effectiveModel)")
+            let needTrustFlag = (deferTrust && !isCertTrustedInSystemKeychain()) ? 1 : 0
+            print("updated|pid:\(pid)|model:\(merged.effectiveModel)|need_trust:\(needTrustFlag)")
         } else {
             // If daemon was not running, reinstall cleanly.
-            try runInstall(configInputPath: configInputPath)
+            try runInstall(configInputPath: configInputPath, deferTrust: deferTrust)
         }
     }
 
     // MARK: - uninstall
 
-    private static func revokeExistingCAIfPresent() {
+    private static func revokeExistingCAIfPresent(skipTrustRemove: Bool) {
         let fm = FileManager.default
-        if fm.fileExists(atPath: QwenBridgeConstants.caCertPath) {
+        if !skipTrustRemove && fm.fileExists(atPath: QwenBridgeConstants.caCertPath) {
             _ = runShell("/usr/bin/security", ["remove-trusted-cert", "-d", QwenBridgeConstants.caCertPath])
         }
         if let sha1 = try? String(contentsOfFile: QwenBridgeConstants.caSHA1Path, encoding: .utf8)
@@ -290,7 +343,7 @@ struct MacQwenBridgeHelperCLI {
         }
     }
 
-    private static func runUninstall() throws {
+    private static func runUninstall(skipTrustRemove: Bool) throws {
         try requireRoot()
         _ = runShell("/bin/launchctl", ["bootout", "system/\(QwenBridgeConstants.daemonLabel)"])
         if let pid = daemonPID() {
@@ -311,7 +364,7 @@ struct MacQwenBridgeHelperCLI {
         flushDNSCache()
 
         // Revoke and delete ONLY our exact constrained CA from System.keychain.
-        revokeExistingCAIfPresent()
+        revokeExistingCAIfPresent(skipTrustRemove: skipTrustRemove)
 
         if fm.fileExists(atPath: QwenBridgeConstants.baseDirectory) {
             try? fm.removeItem(atPath: QwenBridgeConstants.baseDirectory)

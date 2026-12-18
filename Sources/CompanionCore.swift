@@ -2214,12 +2214,19 @@ enum LocalSystemInspector {
                 status.running = false
                 status.pid = nil
             }
-            if let sha1 = try? String(contentsOfFile: QwenBridgeConstants.caSHA1Path, encoding: .utf8)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-                .uppercased(),
+            let sha1Raw = (try? String(contentsOfFile: QwenBridgeConstants.publicCASHA1Path, encoding: .utf8))
+                ?? (try? String(contentsOfFile: QwenBridgeConstants.caSHA1Path, encoding: .utf8))
+            if let sha1 = sha1Raw?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
                sha1.count == 40 {
                 let secOut = runReadOnlyCommand("/usr/bin/security", args: ["find-certificate", "-a", "-Z", "-c", "MacOverseas QwenBridge Local CA", "/Library/Keychains/System.keychain"]) ?? ""
-                status.certTrusted = secOut.uppercased().contains(sha1)
+                let inSystemKeychain = secOut.uppercased().contains(sha1)
+                if inSystemKeychain,
+                   let cert = QwenBridgeTrustTool.loadCertificate(fromPEMPath: QwenBridgeConstants.publicCACertPath) {
+                    status.certTrusted = QwenBridgeTrustTool.sha1Hex(of: cert) == sha1
+                        && QwenBridgeTrustTool.isTrustedInAdminDomain(cert)
+                } else {
+                    status.certTrusted = inSystemKeychain
+                }
             } else {
                 status.certTrusted = false
             }

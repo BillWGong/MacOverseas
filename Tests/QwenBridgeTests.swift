@@ -344,9 +344,73 @@ qTest("4. QwenBridgeLLMClient builds & parses all 4 wire formats (Responses, Cha
     qExpect(oaiImgEdit.url?.absoluteString == "https://api.openai.com/v1/images/edits", "OpenAI image edit URL")
     let gemImgParsed = try QwenBridgeLLMClient.parseImageResponse(
         statusCode: 200,
-        data: Data(#"{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"image/png","data":"\#(samplePNG1x1.base64EncodedString())"}}]}}]}"#.utf8)
+        data: Data(#"{"error":null,"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"image/png","data":"\#(samplePNG1x1.base64EncodedString())"}}]}}]}"#.utf8)
     )
-    qExpect(gemImgParsed.base64 == samplePNG1x1.base64EncodedString(), "Gemini image response parse")
+    qExpect(gemImgParsed.base64 == samplePNG1x1.base64EncodedString(), "Gemini image response parse (including error:null)")
+
+    // (f) Real OpenAI Responses JSON with "error": null (NSNull regression) + Responses SSE + real error handling
+    let respNullErr = try QwenBridgeLLMClient.parseChatResponse(
+        statusCode: 200,
+        data: Data(#"{"id":"resp_123","object":"response","status":"completed","error":null,"incomplete_details":null,"output":[{"type":"reasoning","id":"rs_1","summary":[]},{"type":"message","content":[{"type":"output_text","text":"OK"}]}]}"#.utf8)
+    )
+    qExpect(respNullErr.text == "OK", "OpenAI Responses response with error:null must succeed, not throw <null>")
+
+    let respSSE = """
+    event: response.output_text.delta
+    data: {"type":"response.output_text.delta","delta":"O"}
+
+    event: response.output_text.delta
+    data: {"type":"response.output_text.delta","delta":"K"}
+
+    event: response.completed
+    data: {"type":"response.completed","response":{"status":"completed","error":null,"output":[{"type":"message","content":[{"type":"output_text","text":"OK"}]}]}}
+
+    """
+    let respSSEParsed = try QwenBridgeLLMClient.parseChatResponse(statusCode: 200, data: Data(respSSE.utf8))
+    qExpect(respSSEParsed.text == "OK", "OpenAI Responses SSE must parse completed response without duplicating deltas")
+
+    var caughtRealError = false
+    do {
+        _ = try QwenBridgeLLMClient.parseChatResponse(
+            statusCode: 200,
+            data: Data(#"{"error":{"message":"invalid model name"}}"#.utf8)
+        )
+    } catch {
+        caughtRealError = error.localizedDescription.contains("invalid model name")
+    }
+    qExpect(caughtRealError, "non-null error object must still throw clean error message")
+
+    // (g) Model auto-discovery (/models) across OpenAI/Relay, Anthropic, and Gemini
+    var relayCfg = QwenBridgeConfig.defaultConfig
+    relayCfg.provider = .custom
+    relayCfg.apiFormat = .openaiResponses
+    relayCfg.baseURL = "https://api.example-relay.test"
+    relayCfg.apiKey = "sk-relay-test"
+    let relayModelsReq = try QwenBridgeLLMClient.buildModelsRequest(config: relayCfg)
+    qExpect(relayModelsReq.url?.absoluteString == "https://api.example-relay.test/v1/models", "Relay bare host must normalize to /v1/models")
+    qExpect(relayModelsReq.value(forHTTPHeaderField: "Authorization") == "Bearer sk-relay-test", "Relay models request must include Bearer auth")
+
+    let relayModelsParsed = try QwenBridgeLLMClient.parseModelsResponse(
+        statusCode: 200,
+        data: Data(#"{"object":"list","error":null,"data":[{"id":"gpt-6.1-terra"},{"id":"gpt-5.4"},{"id":"gpt-image-1"},{"id":"text-embedding-3-large"},{"id":"whisper-1"},{"id":"dall-e-3"}]}"#.utf8),
+        apiFormat: .openaiResponses
+    )
+    qExpect(relayModelsParsed.chatModels == ["gpt-5.4", "gpt-6.1-terra"], "chatModels must exclude embeddings/whisper/image models")
+    qExpect(relayModelsParsed.imageModels == ["dall-e-3", "gpt-image-1"], "imageModels must capture image generators")
+
+    var gemModelCfg = QwenBridgeConfig.defaultConfig
+    gemModelCfg.provider = .gemini
+    gemModelCfg.apiFormat = .gemini
+    gemModelCfg.baseURL = "https://generativelanguage.googleapis.com/v1beta"
+    gemModelCfg.apiKey = "AIzaModels"
+    let gemModelsReq = try QwenBridgeLLMClient.buildModelsRequest(config: gemModelCfg)
+    qExpect(gemModelsReq.url?.absoluteString == "https://generativelanguage.googleapis.com/v1beta/models" && gemModelsReq.value(forHTTPHeaderField: "x-goog-api-key") == "AIzaModels", "Gemini models request URL & header")
+    let gemModelsParsed = try QwenBridgeLLMClient.parseModelsResponse(
+        statusCode: 200,
+        data: Data(#"{"models":[{"name":"models/gemini-3.5-flash-lite","supportedGenerationMethods":["generateContent"]},{"name":"models/gemini-3.1-flash-image","supportedGenerationMethods":["generateContent"]},{"name":"models/text-embedding-004","supportedGenerationMethods":["embedContent"]}]}"#.utf8),
+        apiFormat: .gemini
+    )
+    qExpect(gemModelsParsed.chatModels == ["gemini-3.5-flash-lite"] && gemModelsParsed.imageModels == ["gemini-3.1-flash-image"], "Gemini models parser must strip models/ prefix and filter generateContent")
 }
 
 // MARK: - 5. Live Loopback TLS End-to-End Server Test (Chat, Follow-Up, Compose, Vision, Image Hosting, Account, Passthrough)
@@ -577,6 +641,18 @@ qTest("Port 443 inspector parses lsof/netstat accurately, ignores non-loopback &
     let dirty = QwenBridgePortConflict(pid: 99, rawProcessName: "a|b\nc", executablePath: "", bindAddress: "*:443", displayName: "Foo|Bar\nBaz", kind: .generic)
     let dirtyDecoded = QwenBridgePortConflict.decodeHelperError(dirty.encodedHelperError())
     qExpect(dirtyDecoded?.displayName == "Foo Bar Baz" && dirtyDecoded?.pid == 99, "wire field sanitizer must strip pipes and newlines")
+
+    // 8. QwenBridgeTrustTool SHA-1 fingerprint & Admin trust settings semantics
+    let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("qwen-trust-test-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tmpDir) }
+    let mat = try QwenBridgeCertTool.generateConstrainedCertificates(in: tmpDir.path)
+    let loadedCA = QwenBridgeTrustTool.loadCertificate(fromPEMPath: mat.caCertPath)
+    qExpect(loadedCA != nil && QwenBridgeTrustTool.sha1Hex(of: loadedCA!) == mat.caSHA1Hex, "pure-Swift SHA-1 fingerprint must match openssl x509 -fingerprint -sha1")
+    qExpect(QwenBridgeTrustTool.trustSettingsArrayGrantsRootTrust([]), "empty trust settings array grants root trust per Apple SecTrustSettings.h")
+    qExpect(QwenBridgeTrustTool.trustSettingsArrayGrantsRootTrust([[kSecTrustSettingsResult as String: NSNumber(value: SecTrustSettingsResult.trustRoot.rawValue)]]), "explicit trustRoot grants root trust")
+    qExpect(QwenBridgeTrustTool.trustSettingsArrayGrantsRootTrust([[:]]), "dictionary without explicit result defaults to trustRoot")
+    qExpect(!QwenBridgeTrustTool.trustSettingsArrayGrantsRootTrust([[kSecTrustSettingsResult as String: NSNumber(value: SecTrustSettingsResult.deny.rawValue)]]), "explicit deny must NOT grant root trust")
 }
 
         print("ALL \(qwenPassed) QWENBRIDGE UNIT & LIVE LOOPBACK TLS TESTS PASSED.")
