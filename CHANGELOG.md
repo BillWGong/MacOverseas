@@ -2,6 +2,24 @@
 
 All notable changes to **Mac外区伴侣（MacOverseas）** are documented in this file.
 
+## [Unreleased] - 2026-12-18
+
+### 更新内容
+- **移除首次启动的阻塞式 Star 引导弹窗（响应 Issue #5）**：
+  - 首次打开 App 不再弹出「欢迎使用 · 先测一下 GitHub / 打开 GitHub 验网并点 Star」阻塞弹窗，启动即零遮挡直达 8 大场景体检启动台并静默完成后台网络检测。
+  - 保留「Apple 智能解锁成功（`aiUnlocked`）」与「8 大场景全解锁（`allUnlocked`）」两次里程碑轻量致谢弹窗，以及顶栏「给作者鼓励」和菜单项常驻手动入口。
+
+### 修改内容
+- `Sources/LaunchpadLogic.swift`：从 `StarPromptContext` 移除 `.onboardingNetworkCheck`，从 `StarPromptFlags` 与 `StarPromptCoordinator` 移除 `seenOnboarding` / `shouldShowOnboarding`。
+- `Sources/main.swift`：移除 `applicationDidFinishLaunching` 首次启动弹窗调用、`seenOnboardingStarKey`、`refreshAll(preserveOverlay:)` 冗余参数及 `showStarSupportModal` 中的首次引导分支，启动直接执行 `refreshAll()` 与后台 `probeGitHubConnectivity()`。
+- `Tests/LaunchpadTests.swift`：移除首次引导弹窗测试，新增首屏零弹窗阻塞断言与 `.allUnlocked` / `.manualSupport` GitHub 连通徽章回归验证。
+
+### 原因与踩坑
+- 响应 GitHub Issue #5 用户真实反馈：软件涉及系统提权与 `kext`，首次打开尚未交付任何体检价值就先用阻塞弹窗求 Star 容易引起反感；移除首屏拦截、改为仅在真正完成功能解锁后再轻量致谢，既符合开源工具克制审美，也避免无谓消耗用户信任。
+
+### 验证方式
+- `bash build.sh /tmp/MacOverseas-pr6-verify.app && rm -rf /tmp/MacOverseas-pr6-verify.app`：0 警告通过，19/19 `CompanionCore` 与 Swift↔JS 逐字节一致性单测、Launchpad UI（含首屏零弹窗、`aiUnlocked`/`allUnlocked`/`manualSupport` 弹窗及双语布局）单测、Universal 2（`x86_64` + `arm64`）编译及严格 Ad-hoc 验签全部通过。
+
 ## [v1.2.0] - 2026-12-18
 
 ### 更新内容

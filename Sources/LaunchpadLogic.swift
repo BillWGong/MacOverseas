@@ -601,10 +601,9 @@ struct LaunchpadState {
     }
 }
 
-// MARK: - Organic Star Guidance & GitHub Network Gate State Machine
+// MARK: - Organic Star Guidance State Machine
 
 enum StarPromptContext: Equatable {
-    case onboardingNetworkCheck
     case aiUnlocked
     case allUnlocked
     case manualSupport
@@ -634,7 +633,6 @@ enum GitHubConnectivityStatus: Equatable {
 
 struct StarPromptFlags: Equatable {
     var hasStarred: Bool
-    var seenOnboarding: Bool
     var seenAIPending: Bool
     var seenAnyPending: Bool
     var promptedAIUnlocked: Bool
@@ -642,7 +640,6 @@ struct StarPromptFlags: Equatable {
 
     static let empty = StarPromptFlags(
         hasStarred: false,
-        seenOnboarding: false,
         seenAIPending: false,
         seenAnyPending: false,
         promptedAIUnlocked: false,
@@ -651,10 +648,6 @@ struct StarPromptFlags: Equatable {
 }
 
 enum StarPromptCoordinator {
-    static func shouldShowOnboarding(flags: StarPromptFlags) -> Bool {
-        !flags.hasStarred && !flags.seenOnboarding
-    }
-
     /// Evaluates one-time unlock celebration Star prompts while persisting cross-reboot pending state.
     /// Guarantees:
     /// 1. Silent forever once user has starred.

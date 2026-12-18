@@ -25,7 +25,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let autoPasteKey = "autoPasteAfterLaunchV12"
     private let lastPCCRefreshKey = "lastPCCRefreshTimestamp"
     private let hasStarredKey = "hasStarredAuthorV11"
-    private let seenOnboardingStarKey = "seenOnboardingStarV12"
     private let seenAIPendingKey = "seenAIPendingV12"
     private let seenAnyPendingKey = "seenAnyPendingV12"
     private let promptedAIUnlockedKey = "promptedAIUnlockedV12"
@@ -36,7 +35,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         get {
             StarPromptFlags(
                 hasStarred: defaults.bool(forKey: hasStarredKey),
-                seenOnboarding: defaults.bool(forKey: seenOnboardingStarKey),
                 seenAIPending: defaults.bool(forKey: seenAIPendingKey),
                 seenAnyPending: defaults.bool(forKey: seenAnyPendingKey),
                 promptedAIUnlocked: defaults.bool(forKey: promptedAIUnlockedKey),
@@ -45,7 +43,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         set {
             defaults.set(newValue.hasStarred, forKey: hasStarredKey)
-            defaults.set(newValue.seenOnboarding, forKey: seenOnboardingStarKey)
             defaults.set(newValue.seenAIPending, forKey: seenAIPendingKey)
             defaults.set(newValue.seenAnyPending, forKey: seenAnyPendingKey)
             defaults.set(newValue.promptedAIUnlocked, forKey: promptedAIUnlockedKey)
@@ -185,15 +182,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             GlassMotion.animate(0.16) { self.window.animator().alphaValue = 1 }
         }
         NSApp.activate(ignoringOtherApps: true)
-        if StarPromptCoordinator.shouldShowOnboarding(flags: starFlags) {
-            showStarSupportModal(context: .onboardingNetworkCheck)
-            refreshAll(preserveOverlay: true)
-        } else {
-            refreshAll()
-            #if !LAUNCHPAD_TEST
-            probeGitHubConnectivity()
-            #endif
-        }
+        refreshAll()
+        #if !LAUNCHPAD_TEST
+        probeGitHubConnectivity()
+        #endif
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
@@ -547,14 +539,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.minY), in: sender)
     }
 
-    private func refreshAll(resume scenario: ScenarioID? = nil, openCleanliness: Bool = false, preserveOverlay: Bool = false) {
+    private func refreshAll(resume scenario: ScenarioID? = nil, openCleanliness: Bool = false) {
         guard !checking, !busyOperation else { return }
         recheckOnReturn = nil
         refreshToken += 1
         let token = refreshToken
-        if !preserveOverlay {
-            dismissOverlay()
-        }
+        dismissOverlay()
         checking = true
         batchAIButton.isEnabled = false
         batchAIButton.setVisible(false)
@@ -667,9 +657,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func dismissOverlay() {
         guard !busyOperation else { return }
-        if activeStarContext == .onboardingNetworkCheck {
-            defaults.set(true, forKey: seenOnboardingStarKey)
-        }
         activeStarContext = nil
         let departing = overlay
         overlay = nil
@@ -688,9 +675,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func presentPopover(width: CGFloat, height: CGFloat, allowDismiss: Bool = true) -> FlippedView {
-        if activeStarContext == .onboardingNetworkCheck {
-            defaults.set(true, forKey: seenOnboardingStarKey)
-        }
         activeStarContext = nil
         if let previous = overlay {
             window.makeFirstResponder(nil)
@@ -1872,7 +1856,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func starBadgeAppearance(for context: StarPromptContext) -> (text: String, tint: NSColor) {
         switch context {
-        case .onboardingNetworkCheck, .manualSupport:
+        case .manualSupport:
             let tint: NSColor
             switch gitHubStatus {
             case .checking: tint = .secondaryLabelColor
@@ -1891,7 +1875,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func updateStarRepoBadgeUI() {
         guard let badge = starRepoBadge, let ctx = activeStarContext else { return }
         let (text, tint) = starBadgeAppearance(for: ctx)
-        badge.setLoading(gitHubStatus == .checking && (ctx == .onboardingNetworkCheck || ctx == .manualSupport))
+        badge.setLoading(gitHubStatus == .checking && ctx == .manualSupport)
         badge.update(text: text, tint: tint, width: 200...(starBadgeModalWidth - 40), centered: true)
     }
 
@@ -1958,7 +1942,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ja: "GitHub ページを開きました。右上の Star を押して応援していただけます"
         )
         defaults.set(true, forKey: hasStarredKey)
-        defaults.set(true, forKey: seenOnboardingStarKey)
         starButton.updateAppearance(title: L("感谢鼓励", ja: "応援に感謝"), symbol: "star.fill", symbolTint: .systemOrange)
         openExternalURL(urlString)
         dismissOverlay()
@@ -2089,7 +2072,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func showStarSupportModal(context: StarPromptContext = .manualSupport) {
         let modalW: CGFloat = 456
-        let modalH: CGFloat = (context == .onboardingNetworkCheck) ? 292 : 276
+        let modalH: CGFloat = 276
         let body = presentPopover(width: modalW, height: modalH)
         activeStarContext = context
         starBadgeModalWidth = modalW
@@ -2102,16 +2085,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let hudText: String
 
         switch context {
-        case .onboardingNetworkCheck:
-            glyph = "star.circle.fill"
-            tint = .systemOrange
-            titleText = L("欢迎使用 Mac外区伴侣 · 先测一下 GitHub", ja: "MacOverseas へようこそ · まず GitHub 接続を確認")
-            descText = L(
-                "能顺畅打开 GitHub 是解锁 Apple 智能、Apple News 等外区功能的最低海外网络门槛。本项目完全免费开源、用爱发电，点下方即可顺手验网并给项目点颗 Star，为我们持续更新免费黑科技增加动力。",
-                ja: "GitHub へ快適に到達できることが海外 Apple 機能を使うための最低条件です。本プロジェクトは完全無料・オープンソースで開発しています。下のボタンから接続確認とあわせて Star で応援していただけると励みになります。"
-            )
-            primaryLabel = L("打开 GitHub 验网并点 Star", ja: "GitHub で接続確認＆Star を押す")
-            hudText = L("已打开 GitHub：页面能顺利打开即说明基础海外网络达标，顺手点右上角 Star 支持作者", ja: "GitHub を開きました。正常に表示されれば基本回線は OK です。右上の Star もぜひお願いします")
         case .aiUnlocked:
             glyph = "sparkles"
             tint = .systemGreen
@@ -2158,10 +2131,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         starRepoBadge = badge
         updateStarRepoBadgeUI()
 
-        let descH: CGFloat = (context == .onboardingNetworkCheck) ? 72 : 62
+        let descH: CGFloat = 62
         body.addText(descText, 26, 118, modalW - 52, descH, size: 12, secondary: true)
 
-        let primaryY: CGFloat = (context == .onboardingNetworkCheck) ? 198 : 186
+        let primaryY: CGFloat = 186
         body.place(
             LaunchActionButton(primaryLabel, symbol: "star.fill", primary: true) { [weak self] _ in
                 self?.openGitHubStarPage(hudMessage: hudText)
@@ -2172,20 +2145,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let secondaryY = primaryY + 44
         let halfW = floor((modalW - 48 - 10) / 2)
         switch context {
-        case .onboardingNetworkCheck:
-            let retestBtn = LaunchActionButton(L("重新检测 GitHub", ja: "GitHub を再診断"), symbol: "arrow.clockwise") { [weak self] _ in
-                self?.probeGitHubConnectivity(force: true)
-            }
-            retestBtn.font = .systemFont(ofSize: 12, weight: .medium)
-            body.place(retestBtn, 24, secondaryY, halfW, 30)
-
-            let skipBtn = LaunchActionButton(L("先直接体检，稍后再说", ja: "今はそのまま診断へ"), symbol: "arrow.right") { [weak self] _ in
-                self?.defaults.set(true, forKey: self?.seenOnboardingStarKey ?? "")
-                self?.dismissOverlay()
-            }
-            skipBtn.font = .systemFont(ofSize: 12, weight: .medium)
-            body.place(skipBtn, 24 + halfW + 10, secondaryY, halfW, 30)
-
         case .aiUnlocked, .allUnlocked:
             let copyBtn = LaunchActionButton(L("复制仓库链接", ja: "リポジトリ URL コピー"), symbol: "doc.on.doc") { [weak self] sender in
                 if self?.copyToPasteboard(LocalSystemInspector.projectHomeURL) == true {
@@ -2219,7 +2178,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         #if !LAUNCHPAD_TEST
-        probeGitHubConnectivity(force: context == .onboardingNetworkCheck)
+        probeGitHubConnectivity()
         #endif
     }
 

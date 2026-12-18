@@ -500,14 +500,12 @@ import QuartzCore
         app.apply(snapshot: readySnap, confirmed: ["gpt.step2"])
         precondition(!app.state!.shouldShowAppleCDNNotice, "no CDN clutter when fast and idle")
 
-        // Verify StarPromptCoordinator state machine (onboarding, Siri AI unlock, All unlocked, cross-reboot, no double-prompt, silent once starred)
-        precondition(StarPromptCoordinator.shouldShowOnboarding(flags: .empty))
-        var seenOnb = StarPromptFlags.empty
-        seenOnb.seenOnboarding = true
-        precondition(!StarPromptCoordinator.shouldShowOnboarding(flags: seenOnb))
+        // Verify fresh launch never presents an intrusive onboarding Star modal
+        precondition(app.overlay == nil, "fresh launch must stay unobstructed without onboarding Star modal")
+
+        // Verify StarPromptCoordinator state machine (Siri AI unlock, All unlocked, cross-reboot, no double-prompt, silent once starred)
         var starredFlags = StarPromptFlags.empty
         starredFlags.hasStarred = true
-        precondition(!StarPromptCoordinator.shouldShowOnboarding(flags: starredFlags))
 
         let allReadyState = LaunchpadState(snapshot: readySnap, manualConfirmed: ["gpt.step2"])
         let aiReadyNewsPendingState = LaunchpadState(snapshot: usCountryCNLocale, manualConfirmed: ["gpt.step2"])
@@ -548,20 +546,17 @@ import QuartzCore
         precondition(GitHubConnectivityStatus.reachable(latencyMs: 142, stars: 88).badgeText(cachedStars: nil) == "GitHub 连通正常（142ms）· yushu-ing/MacOverseas · 88 Stars")
         precondition(GitHubConnectivityStatus.unreachable(detail: "timeout").badgeText(cachedStars: nil).contains("暂无法连上 GitHub"))
 
-        // Verify Onboarding GitHub network-check Star modal & AI-unlocked celebration modal UI
-        app.showStarSupportModal(context: .onboardingNetworkCheck)
-        let repoBadge = app.overlay!.body.subviews.compactMap { $0 as? GlassBadgePill }.first!
-        precondition(repoBadge.isLoading)
-        precondition(findButton("打开 GitHub 验网并点 Star", inside: app.overlay!.body) != nil)
-        precondition(findButton("重新检测 GitHub", inside: app.overlay!.body) != nil)
-        precondition(findButton("先直接体检，稍后再说", inside: app.overlay!.body) != nil)
-        click("先直接体检，稍后再说")
-        precondition(app.overlay == nil)
-
+        // Verify post-unlock celebration Star modals (.aiUnlocked / .allUnlocked) & manual support modal badge
         app.showStarSupportModal(context: .aiUnlocked)
         precondition(findButton("前往 GitHub 点 Star 支持作者", inside: app.overlay!.body) != nil)
         precondition(findButton("下次再说", inside: app.overlay!.body) != nil)
         click("下次再说")
+        precondition(app.overlay == nil)
+
+        app.showStarSupportModal(context: .allUnlocked)
+        precondition(findButton("前往 GitHub 点 Star 支持作者", inside: app.overlay!.body) != nil)
+        precondition(findButton("已就绪，先用起来", inside: app.overlay!.body) != nil)
+        click("已就绪，先用起来")
         precondition(app.overlay == nil)
 
         // Verify "MacGPS 定位" titlebar pill, modal overlay, and copy-MacGPS-link action
@@ -583,6 +578,8 @@ import QuartzCore
         precondition(LocalSystemInspector.webGuideURL == "https://yushu-ing.github.io/MacOverseas/")
         click("给作者鼓励")
         precondition(app.overlay != nil)
+        let manualRepoBadge = app.overlay!.body.subviews.compactMap { $0 as? GlassBadgePill }.first!
+        precondition(manualRepoBadge.isLoading, "manual Star modal should display GitHub connectivity loading badge")
         precondition(findButton("前往 GitHub 给作者点 Star", inside: app.overlay!.body) != nil)
         precondition(findButton("顺手给 MacGPS 点 Star", inside: app.overlay!.body) != nil)
         click("复制仓库链接")
@@ -719,7 +716,7 @@ import QuartzCore
         precondition(AppLanguageManager.current == .zhHans && app.window.title == "Mac外区伴侣")
         precondition(findButton("MacGPS 定位", inside: rootView) != nil && findButton("问题反馈", inside: rootView) != nil)
 
-        print("PASS: all-in-one SHA-256 verification, RegionSpoof parser, built-in location/CH-A flows, star onboarding/milestone flows, Japanese i18n/layout checks, and 8-tile UI tests passed.")
+        print("PASS: all-in-one SHA-256 verification, RegionSpoof parser, built-in location/CH-A flows, star milestone flows, Japanese i18n/layout checks, and 8-tile UI tests passed.")
         print("PASS: centered transforms, loading states, immediate result visibility, modal replacement and synchronous hit testing.")
     }
 }
