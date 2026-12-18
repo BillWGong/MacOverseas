@@ -5,6 +5,9 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 ## [Unreleased] - 2026-12-18
 
 ### 更新内容
+- **精简国行 kext 隐私批准弹窗文案（单句替换、零界面膨胀）并补齐中/日文首页折叠 FAQ（[#8](https://github.com/yushu-ing/MacOverseas/pull/8)，响应 X 社区真实反馈）**：
+  - 将 `.needsPrivacyApproval` 弹窗原单句替换为更贴合 macOS 15+ 的紧凑单句（同时覆盖「允许」与「详细信息…」及 `⌘Q` 重开系统设置），不追加第二段说明，定位确认弹窗保持原样零膨胀。
+  - 将详细排障与高频答疑（看不到「详细信息…」/ 外置硬盘 / 序列号与保修 / 定位与时区 / 系统更新 / 走马灯）统一收进 `README.md` 与 `README.ja.md` 的折叠式「常见问题（FAQ）」区块。
 - **补充「UI 与文案防臃肿红线」至 `AGENTS.md` 与 3 条 Loop 提示词**：
   - 明确禁止因用户单次提问（如「为什么这里没显示 / 会不会影响 XX」）持续往弹窗、按钮或卡片追加补充段落与括号长句；软件文案必须做减法（优先用更精准的短句替换旧句），长排障与完整解释统一收进 README 折叠 FAQ 或回复草稿，并纳入 Loop 3 每日反臃肿审计。
 - **确立「建议一概不听，反馈积极吸纳」与 Bug「先复现再修复」维护铁律，并同步升级 3 条自动化 Loop 规则**：
@@ -12,15 +15,16 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
   - 同步更新 `Tools/loop/README.md` 及 Loop 1 / Loop 2 / Loop 3 定时巡检提示词，确保轻模型初筛直接滤除纯功能建议、主模型严格执行先复现门禁、Loop 3 夜间审计纠偏迎合建议或盲修的 PR。
 
 ### 修改内容
-- `AGENTS.md`：第 1 节新增「反馈与建议铁律与 Bug 先复现门禁」，第 6 节补齐「暂未复现的非恶性 Bug」与「不必要功能建议婉拒」标准草稿口径。
-- `Tools/loop/README.md`、`CHANGELOG.md`：同步三条 Loop 分工与红线说明。
-- T3 Code 定时任务（`macoverseas-loop1-github-triage-v1`、`macoverseas-loop2-x-feedback-v1`、`macoverseas-loop3-daily-audit-v1`）：更新提示词落地上述取舍与复现门禁。
+- `Sources/main.swift`：新增单句 `AppDelegate.privacyApprovalNoticeDetails()`（未改动任何提权或高危执行路径）。
+- `Tests/LaunchpadTests.swift`：新增中/日双语单段紧凑高度（`<= 80px`、无换行）回归断言。
+- `README.md`、`README.ja.md`、`AGENTS.md`、`Tools/loop/README.md`、`CHANGELOG.md` 及三条 T3 Code 定时任务配置。
 
 ### 原因与踩坑
+- 严守「UI 与文案防臃肿红线」：软件弹窗只做精准短句替换、不往界面堆补丁段落或免责长句，把完整 4 步排障与时区说明全部沉淀到 README 折叠 FAQ。
 - 开源走红后社媒与 Issue 涌入大量个人拍脑袋的功能建议与无复现环境的零散异常，若 AI Loop 不做严格取舍，极易引入多余开关或针对不可复现偶发问题的防御性屎山；把「不听建议只收反馈 + 先复现再修（未复现仅特别恶性才修）」固化进 `AGENTS.md` 与三条 Loop 提示词，能从源头守住产品极简品味与代码洁癖。
 
 ### 验证方式
-- 核对 `AGENTS.md`、`Tools/loop/README.md` 与三条 T3 Code 定时任务配置更新生效，检查 `git diff` 无无关改动。
+- `bash build.sh /tmp/MacOverseas-pr8-slim.app`：全量规则同步、20 项 `CompanionCore` / Swift↔JS 单测、Launchpad UI 单段紧凑回归单测、Universal 2 编译及严格 Ad-hoc 验签全部通过。
 
 ## [v1.2.1] - 2026-12-18
 

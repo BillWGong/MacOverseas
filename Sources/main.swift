@@ -1095,10 +1095,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         secondaryTitle: L("查看日志", ja: "ログを表示"),
                         secondaryAction: { [weak self] in self?.showDocument(title: L("执行日志", ja: "実行ログ"), text: log) }
                     )
-                case .needsPrivacyApproval(let summary, let log):
+                case .needsPrivacyApproval(_, let log):
                     self.showNotice(
-                        title: L("请去系统设置点一次「允许」", ja: "システム設定で「許可」をクリック"),
-                        details: summary,
+                        title: L("请去系统设置批准系统扩展", ja: "システム設定で拡張機能を許可"),
+                        details: Self.privacyApprovalNoticeDetails(),
                         glyph: "hand.raised.fill",
                         tint: .systemOrange,
                         primaryTitle: L("打开隐私与安全性", ja: "プライバシー設定を開く"),
@@ -1197,6 +1197,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     // MARK: - Built-In One-Click Location & Recovery Flows
+
+    static func privacyApprovalNoticeDetails() -> String {
+        L(
+            "驱动文件已安装！请到「系统设置 → 隐私与安全性」底部点「允许」或「详细信息…」批准，再重启 Mac（未显示请先 ⌘Q 重开系统设置）。",
+            ja: "ドライバを配置しました！「システム設定 → プライバシーとセキュリティ」下部で「許可」または「詳細…」をクリックして再起動してください（未表示時は ⌘Q で再起動）。"
+        )
+    }
 
     private func confirmAndApplyBuiltInLocation(preset: BuiltInLocationPreset, switchRegionToUS: Bool) {
         let extra = switchRegionToUS ? L("，并将系统地区切为 US（保留中文界面）", ja: "・システム地域を US へ切替（表示言語は維持）") : ""

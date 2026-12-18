@@ -758,6 +758,25 @@ import QuartzCore
         precondition(AppLanguageManager.current == .zhHans && app.window.title == "Mac外区伴侣")
         precondition(findButton("MacGPS 定位", inside: rootView) != nil && findButton("问题反馈", inside: rootView) != nil)
 
+        // Verify macOS 15+ kext privacy approval copy stays single-paragraph & concise (zh-Hans + ja)
+        func assertCompactNotice(_ text: String, label: String) {
+            precondition(!text.contains("\n"), "\(label) must remain a single concise paragraph")
+            let field = NSTextField(wrappingLabelWithString: text)
+            field.font = .systemFont(ofSize: 12.5, weight: .regular)
+            let h = ceil(field.sizeThatFits(NSSize(width: 362, height: 220)).height)
+            precondition(h <= 80, "\(label) should stay compact (measured \(h)px): \(text)")
+        }
+        AppLanguageManager.withLanguage(.zhHans) {
+            let detailZh = AppDelegate.privacyApprovalNoticeDetails()
+            precondition(detailZh.contains("允许") && detailZh.contains("详细信息") && detailZh.contains("⌘Q"), "zh privacy approval guidance must cover Allow / Details & ⌘Q restart concisely")
+            assertCompactNotice(detailZh, label: "zh privacy approval notice")
+        }
+        AppLanguageManager.withLanguage(.ja) {
+            let detailJa = AppDelegate.privacyApprovalNoticeDetails()
+            precondition(detailJa.contains("許可") && detailJa.contains("詳細") && detailJa.contains("⌘Q"), "ja privacy approval guidance must cover Allow / Details & ⌘Q restart concisely")
+            assertCompactNotice(detailJa, label: "ja privacy approval notice")
+        }
+
         print("PASS: all-in-one SHA-256 verification, RegionSpoof parser, built-in location/CH-A flows, star milestone flows, Japanese i18n/layout checks, and 8-tile UI tests passed.")
         print("PASS: centered transforms, loading states, immediate result visibility, modal replacement and synchronous hit testing.")
     }
