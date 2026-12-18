@@ -1,6 +1,6 @@
 # MacOverseas 自动化维护 Loop 工具链
 
-参考 yetone（Magpie）的「3 条 Loop + 3 项底座」工作流，针对 `Mac外区伴侣（MacOverseas）` 的 **初期保守半自动模式** 搭建。
+参考 yetone（Magpie）的「3 条 Loop + 3 项底座」工作流，针对 `Mac解锁助手（MacOverseas）` 的 **初期保守半自动模式** 搭建。
 
 ## 1. 三条 Loop 分工
 
@@ -39,7 +39,7 @@
     "smtp_host": "smtp.feishu.cn",
     "smtp_port": 465,
     "smtp_security": "ssl",
-    "sender_name": "Mac外区伴侣 Loop",
+    "sender_name": "Mac解锁助手 Loop",
     "sender_email": "your-bot@example.com",
     "smtp_password": "<飞书邮箱第三方客户端专用密码>",
     "recipient_email": "maintainer@example.com"

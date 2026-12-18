@@ -694,7 +694,7 @@ import QuartzCore
         precondition(findButton("打开 X 私信", inside: app.overlay!.body) != nil)
         click("复制脱敏体检报告")
         let copiedFeedbackReport = board.string(forType: .string) ?? ""
-        precondition(copiedFeedbackReport.contains("Mac外区伴侣") && !copiedFeedbackReport.contains("45.78.76.111"))
+        precondition(copiedFeedbackReport.contains("Mac解锁助手") && !copiedFeedbackReport.contains("45.78.76.111"))
         precondition(findButton("已复制脱敏报告", inside: app.overlay!.body) != nil)
         click("复制频道号")
         precondition(board.string(forType: .string) == "XiaoyuBoi001")
@@ -878,7 +878,7 @@ import QuartzCore
         // 1-click topbar "EN" toggle back to Chinese and verify full restoration
         click("EN")
         rootView.layoutSubtreeIfNeeded()
-        precondition(AppLanguageManager.current == .zhHans && app.window.title == "Mac外区伴侣")
+        precondition(AppLanguageManager.current == .zhHans && app.window.title == "Mac解锁助手")
         precondition(findButton("MacGPS 定位", inside: rootView) != nil && findButton("问题反馈", inside: rootView) != nil)
 
         // Verify star pill always displays "鼓励作者" / "Starで応援" / "Star Repo" even after user has starred
@@ -1421,7 +1421,7 @@ import QuartzCore
 
         click("EN")
         rootView.layoutSubtreeIfNeeded()
-        precondition(AppLanguageManager.current == .zhHans && app.window.title == "Mac外区伴侣")
+        precondition(AppLanguageManager.current == .zhHans && app.window.title == "Mac解锁助手")
 
         print("PASS: all-in-one SHA-256 verification, RegionSpoof parser, built-in location/CH-A flows, star milestone flows, trilingual (zh/ja/en) i18n/layout checks, and 8-tile 4x2 (incl. QwenBridge) + header recovery UI tests passed.")
         print("PASS: centered transforms, loading states, immediate result visibility, modal replacement and synchronous hit testing.")

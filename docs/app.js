@@ -250,8 +250,8 @@ function buildSteps() {
       id: "web.macgps",
       title: "一键海外定位并锁定 countryd（软件已内置，亦可用 MacGPS 自由选点）",
       doneSummary: "海外定位与 countryd 已就绪",
-      desc: `直接在 <strong>Mac外区伴侣 App</strong> 内点击一键海外定位即可自动锁定 <code>countryCodeCache.plist</code> 抵御国内 Wi-Fi 干扰（与 <strong>MacGPS</strong> 备份互通）；${extra}`,
-      links: [{ label: "下载伴侣 App", href: "https://github.com/yushu-ing/MacOverseas/releases/latest" }, { label: "配套 MacGPS", href: "https://github.com/chuupiAye/macgps/releases" }],
+      desc: `直接在 <strong>Mac解锁助手 App</strong> 内点击一键海外定位即可自动锁定 <code>countryCodeCache.plist</code> 抵御国内 Wi-Fi 干扰（与 <strong>MacGPS</strong> 备份互通）；${extra}`,
+      links: [{ label: "下载 Mac解锁助手", href: "https://github.com/yushu-ing/MacOverseas/releases/latest" }, { label: "配套 MacGPS", href: "https://github.com/chuupiAye/macgps/releases" }],
     });
   }
 
@@ -279,7 +279,7 @@ function buildSteps() {
 
   steps.push({
     id: "web.verify",
-    title: "重启 Mac 并用原生伴侣 App 验收",
+    title: "重启 Mac 并用原生 Mac解锁助手验收",
     doneSummary: "已重启验收通过",
     desc: "重启后看本机苹果「地图」蓝点与左下角「法律」跳转 <code>gspe21-ssl</code>；若云端 Siri 连接异常可运行下方免 sudo 刷新命令（5 分钟内勿连点，防 32001 限流）。",
     cmd: "launchctl kickstart -k gui/$(id -u)/com.apple.privatecloudcomputed; launchctl kickstart -k gui/$(id -u)/com.apple.networkserviceproxy; launchctl kickstart -k gui/$(id -u)/com.apple.swtransparencyd",

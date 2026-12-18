@@ -331,8 +331,8 @@ enum BuiltInLocationRunner {
         defer { try? FileManager.default.removeItem(at: tempCopy) }
 
         let promptText = (args.first == "restore")
-            ? L("Mac外区伴侣需要管理员权限以安全还原系统定位与国家码锁定备份。", ja: "MacOverseas はシステムの位置設定と国コードロックのバックアップを安全に復元するため管理者権限を必要とします。", en: "MacOverseas needs administrator privileges to safely restore your system location and country code backup.")
-            : L("Mac外区伴侣需要管理员权限以写入海外定位并锁定国家码缓存（已自动备份原配置）。", ja: "MacOverseas は海外位置情報の適用と国コードキャッシュのロックを行うため管理者権限を必要とします（元の設定は自動バックアップされます）。", en: "MacOverseas needs administrator privileges to apply an overseas location and lock the country code cache (original settings are backed up automatically).")
+            ? L("Mac解锁助手需要管理员权限以安全还原系统定位与国家码锁定备份。", ja: "MacOverseas はシステムの位置設定と国コードロックのバックアップを安全に復元するため管理者権限を必要とします。", en: "MacOverseas needs administrator privileges to safely restore your system location and country code backup.")
+            : L("Mac解锁助手需要管理员权限以写入海外定位并锁定国家码缓存（已自动备份原配置）。", ja: "MacOverseas は海外位置情報の適用と国コードキャッシュのロックを行うため管理者権限を必要とします（元の設定は自動バックアップされます）。", en: "MacOverseas needs administrator privileges to apply an overseas location and lock the country code cache (original settings are backed up automatically).")
         let proc = Process()
         let pipe = Pipe()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
@@ -632,13 +632,13 @@ enum BuiltInRegionSpoofRunner {
             let promptText: String
             switch command {
             case .uninstall:
-                promptText = L("Mac外区伴侣需要管理员权限以卸载国行区码伪装扩展（RegionSpoof）。", ja: "MacOverseas は地域コード偽装拡張（RegionSpoof）をアンインストールするため管理者権限を必要とします。", en: "MacOverseas needs administrator privileges to uninstall the region spoof extension (RegionSpoof).")
+                promptText = L("Mac解锁助手需要管理员权限以卸载国行区码伪装扩展（RegionSpoof）。", ja: "MacOverseas は地域コード偽装拡張（RegionSpoof）をアンインストールするため管理者権限を必要とします。", en: "MacOverseas needs administrator privileges to uninstall the region spoof extension (RegionSpoof).")
             case .refresh:
-                promptText = L("Mac外区伴侣需要管理员权限以刷新本机 Apple 智能资格缓存。", ja: "MacOverseas は Apple Intelligence 資格キャッシュを更新するため管理者権限を必要とします。", en: "MacOverseas needs administrator privileges to refresh the local Apple Intelligence eligibility cache.")
+                promptText = L("Mac解锁助手需要管理员权限以刷新本机 Apple 智能资格缓存。", ja: "MacOverseas は Apple Intelligence 資格キャッシュを更新するため管理者権限を必要とします。", en: "MacOverseas needs administrator privileges to refresh the local Apple Intelligence eligibility cache.")
             case .unlockAndRefresh:
-                promptText = L("Mac外区伴侣需要管理员权限以解除旧方案遗留的 eligibility.plist 只读锁（chflags nouchg）并刷新 Apple 智能资格缓存。", ja: "MacOverseas は旧方式の eligibility.plist ロック（chflags nouchg）を解除して Apple Intelligence 資格キャッシュを更新するため管理者権限を必要とします。", en: "MacOverseas needs administrator privileges to remove the legacy eligibility.plist read-only lock (chflags nouchg) and refresh the Apple Intelligence eligibility cache.")
+                promptText = L("Mac解锁助手需要管理员权限以解除旧方案遗留的 eligibility.plist 只读锁（chflags nouchg）并刷新 Apple 智能资格缓存。", ja: "MacOverseas は旧方式の eligibility.plist ロック（chflags nouchg）を解除して Apple Intelligence 資格キャッシュを更新するため管理者権限を必要とします。", en: "MacOverseas needs administrator privileges to remove the legacy eligibility.plist read-only lock (chflags nouchg) and refresh the Apple Intelligence eligibility cache.")
             default:
-                promptText = L("Mac外区伴侣需要管理员权限以安装并加载内置国行区码解锁组件（RegionSpoof）。", ja: "MacOverseas は地域コード解除コンポーネント（RegionSpoof）をインストールするため管理者権限を必要とします。", en: "MacOverseas needs administrator privileges to install and load the built-in RegionSpoof extension.")
+                promptText = L("Mac解锁助手需要管理员权限以安装并加载内置国行区码解锁组件（RegionSpoof）。", ja: "MacOverseas は地域コード解除コンポーネント（RegionSpoof）をインストールするため管理者権限を必要とします。", en: "MacOverseas needs administrator privileges to install and load the built-in RegionSpoof extension.")
             }
 
             let proc = Process()
@@ -727,7 +727,7 @@ enum BuiltInAppleCDNSpeedupRunner {
 
     static func restore() -> AppleCDNSpeedupOutcome {
         do {
-            let promptText = L("Mac外区伴侣需要管理员权限以还原 /etc/hosts 中的 Apple CDN 临时加速条目与静态路由。", ja: "MacOverseas は /etc/hosts の Apple CDN 一時エントリと静的ルートを復元するため管理者権限を必要とします。", en: "MacOverseas needs administrator privileges to remove temporary Apple CDN entries from /etc/hosts and clear static routes.")
+            let promptText = L("Mac解锁助手需要管理员权限以还原 /etc/hosts 中的 Apple CDN 临时加速条目与静态路由。", ja: "MacOverseas は /etc/hosts の Apple CDN 一時エントリと静的ルートを復元するため管理者権限を必要とします。", en: "MacOverseas needs administrator privileges to remove temporary Apple CDN entries from /etc/hosts and clear static routes.")
             let proc = Process()
             let pipe = Pipe()
             proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
@@ -932,7 +932,7 @@ enum BuiltInQwenBridgeRunner {
                 return trustErr
             }
             let promptText = L(
-                "Mac外区伴侣需要管理员权限以停用千问桥接、撤销系统钥匙串中的本地限定 CA 并清理 /etc/hosts。",
+                "Mac解锁助手需要管理员权限以停用千问桥接、撤销系统钥匙串中的本地限定 CA 并清理 /etc/hosts。",
                 ja: "MacOverseas は Qwen ブリッジの停止、ローカル限定 CA の削除、/etc/hosts の復元のために管理者権限を必要とします。",
                 en: "MacOverseas needs administrator privileges to stop Qwen Bridge, remove the scoped local CA from System Keychain, and clean up /etc/hosts."
             )
@@ -1120,8 +1120,8 @@ enum BuiltInQwenBridgeRunner {
             defer { try? FileManager.default.removeItem(at: tempCfg) }
 
             let promptText = (subcommand == "update-config")
-                ? L("Mac外区伴侣需要管理员权限以更新加密保存的千问桥接模型配置并热重载服务。", ja: "MacOverseas は Qwen ブリッジの設定を更新しサービスをリロードするため管理者権限を必要とします。", en: "MacOverseas needs administrator privileges to update the encrypted Qwen Bridge config and reload the service.")
-                : L("Mac外区伴侣需要管理员权限以安装免关 SIP 千问桥接（生成仅限千问 3 域名的本地 CA、写入 3 条 hosts 并启动 443 本地转发）。", ja: "MacOverseas は SIP 不要 Qwen ブリッジ（Qwen 3 ドメイン限定 CA・hosts 3件・443 ローカル転送）を導入するため管理者権限を必要とします。", en: "MacOverseas needs administrator privileges to install the no-SIP Qwen Bridge (creates a local CA for 3 Qwen domains, adds 3 hosts entries, and starts local port 443 forwarding).")
+                ? L("Mac解锁助手需要管理员权限以更新加密保存的千问桥接模型配置并热重载服务。", ja: "MacOverseas は Qwen ブリッジの設定を更新しサービスをリロードするため管理者権限を必要とします。", en: "MacOverseas needs administrator privileges to update the encrypted Qwen Bridge config and reload the service.")
+                : L("Mac解锁助手需要管理员权限以安装免关 SIP 千问桥接（生成仅限千问 3 域名的本地 CA、写入 3 条 hosts 并启动 443 本地转发）。", ja: "MacOverseas は SIP 不要 Qwen ブリッジ（Qwen 3 ドメイン限定 CA・hosts 3件・443 ローカル転送）を導入するため管理者権限を必要とします。", en: "MacOverseas needs administrator privileges to install the no-SIP Qwen Bridge (creates a local CA for 3 Qwen domains, adds 3 hosts entries, and starts local port 443 forwarding).")
             let (code, output) = try executeHelper(promptText: promptText, args: [subcommand, "--config", tempCfg.path, "--defer-trust"])
             let outcome = parseOutput(command: subcommand, exitCode: code, rawOutput: output)
             if code == 0, let trustFailure = applyLocalCATrustInAquaIfNeeded(rawHelperOutput: output) {

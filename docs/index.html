@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Mac外区伴侣（MacOverseas v1.1）· 大陆 Mac 解锁外区生态一站式指南</title>
-  <meta name="description" content="专为中国大陆 Mac 用户打造的外区生态解锁伴侣与交互式路线图：覆盖 Siri AI / Apple 智能、ChatGPT 扩展、Apple News、国际版苹果地图 3D、Spotlight、iCloud+ Private Relay、TV+/Books/Podcasts/Music 与安全回退。" />
+  <title>Mac解锁助手（MacOverseas v1.1）· 大陆 Mac 解锁外区生态一站式指南</title>
+  <meta name="description" content="专为中国大陆 Mac 用户打造的外区生态解锁助手与交互式路线图（Mac unlock tool for macOS）：一键体检并解锁 Apple Intelligence、ChatGPT 扩展、Apple News、国际版苹果地图 3D、Spotlight、iCloud+ Private Relay、TV+/Books/Podcasts/Music 与安全回退。" />
+  <meta name="keywords" content="Mac解锁助手,MacOverseas,Mac unlock,macOS unlock,unlock Apple Intelligence,unlock ChatGPT Siri,Apple News,Mac外区生态" />
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
   <link rel="stylesheet" href="./style.css" />
@@ -17,7 +18,7 @@
     <div class="container topbar-inner">
       <div class="brand">
         <img class="brand-icon" src="./favicon.svg" width="22" height="22" alt="" />
-        <strong>Mac外区伴侣</strong>
+        <strong>Mac解锁助手</strong>
         <span class="pill-ver">v1.1</span>
       </div>
       <nav class="nav-links" aria-label="主导航">
@@ -44,16 +45,16 @@
       <h1>大陆 Mac 解锁外区生态，<br/>聚焦下一步的清爽体检与启动台</h1>
       <p class="hero-lead">
         不再为开 Apple News 或国际地图误关 SIP，也不再折腾容易破坏 Siri 的 <code>wloc</code> MITM 证书。
-        下载原生 <strong>Mac外区伴侣 App</strong>：开机只读体检免密码，内置一键海外定位、国行 <code>enableMacosAI</code> 解锁（仅执行修改时请求管理员授权并自动备份）、网络纯净度评分与多 AI 接管。
+        下载原生 <strong>Mac解锁助手 App</strong>：开机只读体检免密码，内置一键海外定位、国行 <code>enableMacosAI</code> 解锁（仅执行修改时请求管理员授权并自动备份）、网络纯净度评分与多 AI 接管。
       </p>
       <div class="hero-actions">
-        <a class="btn primary" href="https://github.com/yushu-ing/MacOverseas/releases/latest" target="_blank" rel="noopener">下载原生伴侣 App（Universal 2）</a>
+        <a class="btn primary" href="https://github.com/yushu-ing/MacOverseas/releases/latest" target="_blank" rel="noopener">下载原生 Mac解锁助手（Universal 2）</a>
         <a class="btn secondary" href="https://github.com/chuupiAye/macgps/releases" target="_blank" rel="noopener">下载配套工具 MacGPS</a>
         <a class="btn ghost" href="#wizard">在线定制路线 ↓</a>
       </div>
       <p class="hero-note" style="margin-top:12px;font-size:12.5px;color:var(--subtle)">
         首次打开提示「已损坏 / 无法验证开发者」（免费开源未公证）？拖入「应用程序」后在终端执行
-        <code>xattr -dr com.apple.quarantine /Applications/Mac外区伴侣.app</code>，或在「系统设置 → 隐私与安全性」点「仍要打开」即可。Apple 智能需 Apple Silicon + macOS 15.1+（中文需 15.4+）。
+        <code>xattr -dr com.apple.quarantine /Applications/Mac解锁助手.app</code>，或在「系统设置 → 隐私与安全性」点「仍要打开」即可。Apple 智能需 Apple Silicon + macOS 15.1+（中文需 15.4+）。
       </p>
     </section>
 
@@ -151,11 +152,11 @@
         <div class="code-head">
           <div>
             <h3>本地脱敏体检报告诊断器（纯前端运行，绝不上传服务器）</h3>
-            <p class="muted">把 Mac外区伴侣 或 MacGPS 复制的「脱敏体检报告」粘贴到下面，自动高亮真正的卡点与解决步骤。</p>
+            <p class="muted">把 Mac解锁助手 或 MacGPS 复制的「脱敏体检报告」粘贴到下面，自动高亮真正的卡点与解决步骤。</p>
           </div>
           <button type="button" class="btn secondary small" id="clear-report-btn">清空</button>
         </div>
-        <textarea id="report-input" class="report-textarea" rows="5" placeholder="在此粘贴 Mac外区伴侣 / MacGPS 的脱敏体检报告…"></textarea>
+        <textarea id="report-input" class="report-textarea" rows="5" placeholder="在此粘贴 Mac解锁助手 / MacGPS 的脱敏体检报告…"></textarea>
         <div id="report-result" class="analyzer-result hidden"></div>
       </div>
     </section>
@@ -215,7 +216,7 @@
 
   <footer class="footer container">
     <p>
-      <strong>Mac外区伴侣（MacOverseas v1.1）</strong> · MIT 开源 · 搭配
+      <strong>Mac解锁助手（MacOverseas v1.1）</strong> · MIT 开源 · 搭配
       <a href="https://github.com/chuupiAye/macgps" target="_blank" rel="noopener">MacGPS</a> 与
       <a href="https://github.com/SkyBlue997/enableMacosAI" target="_blank" rel="noopener">enableMacosAI</a> 使用 · 仅作技术研究与跨地区开发测试参考
     </p>

@@ -559,7 +559,7 @@ struct LaunchpadState {
     var appleCDNDirectRuleSnippet: String {
         L(
             """
-            # Mac外区伴侣 · Apple 模型 / 更新 CDN 直连国内满速规则（防 Apple 智能卡 13%）
+            # Mac解锁助手 · Apple 模型 / 更新 CDN 直连国内满速规则（防 Apple 智能卡 13%）
             # 仅放行静态模型下载 CDN 直连国内，Apple 智能资格 / Siri / PCC / ChatGPT 仍走外区代理
             DOMAIN-SUFFIX,cdn-apple.com,DIRECT
 
@@ -632,19 +632,19 @@ struct LaunchpadState {
                 switch act.destination {
                 case .builtInLocation(let preset, let sw):
                     line += L(
-                        "\n    提示：Mac外区伴侣已内置定位引擎，点「\(act.buttonLabel)」即可完成（\(preset.displayName)\(sw ? " + 切 US 地区保中文" : "")）",
+                        "\n    提示：Mac解锁助手已内置定位引擎，点「\(act.buttonLabel)」即可完成（\(preset.displayName)\(sw ? " + 切 US 地区保中文" : "")）",
                         ja: "\n    ヒント：MacOverseas 内蔵ロケーションエンジンで「\(act.buttonLabel)」を押すだけで完了します（\(preset.displayName)\(sw ? " + 地域 US 切替・言語維持" : "")）",
                         en: "\n    Tip: MacOverseas includes a built-in location engine—click \"\(act.buttonLabel)\" (\(preset.displayName)\(sw ? " + switch region to US, keep language" : ""))"
                     )
                 case .builtInSwitchRegionToUS:
                     line += L(
-                        "\n    提示：海外定位已就绪，在 Mac外区伴侣点「\(act.buttonLabel)」即可免密码切换 AppleLocale 为 US（保留中文界面）",
+                        "\n    提示：海外定位已就绪，在 Mac解锁助手点「\(act.buttonLabel)」即可免密码切换 AppleLocale 为 US（保留中文界面）",
                         ja: "\n    ヒント：海外位置は設定済みです。MacOverseas で「\(act.buttonLabel)」を押すとパスワード不要で AppleLocale を US へ切り替えられます（表示言語維持）",
                         en: "\n    Tip: Overseas location is ready—click \"\(act.buttonLabel)\" in MacOverseas to switch AppleLocale to US without a password (display language preserved)"
                     )
                 case .builtInRegionSpoofInstall, .builtInRecoveryGuide, .builtInRegionSpoofRefresh, .builtInRegionSpoofUnlockAndRefresh:
                     line += L(
-                        "\n    提示：Mac外区伴侣已内置 enableMacosAI（Apache-2.0），恢复模式放行后可直接在软件内一键安装",
+                        "\n    提示：Mac解锁助手已内置 enableMacosAI（Apache-2.0），恢复模式放行后可直接在软件内一键安装",
                         ja: "\n    ヒント：MacOverseas は enableMacosAI（Apache-2.0）を内蔵しており、リカバリモード設定後にアプリ内からワンクリック導入できます",
                         en: "\n    Tip: MacOverseas bundles enableMacosAI (Apache-2.0); install it in one click after allowing extensions in Recovery Mode"
                     )
@@ -669,7 +669,7 @@ struct LaunchpadState {
         }
         let sipPolicy = needsRegionSpoof
             ? L(
-                "涉及国行 CH/A 解锁 Apple 智能：Mac外区伴侣已内置 `enableMacosAI`（`RegionSpoof.kext`，Apache-2.0）；只需带我在恢复模式放行第三方内核扩展 + `csrutil enable --without kext`，重启回桌面后直接在软件里点「一键安装国行区码解锁」即可（提前告知副作用：无法运行 iOS App，可随时在安全回退一键卸载）。",
+                "涉及国行 CH/A 解锁 Apple 智能：Mac解锁助手已内置 `enableMacosAI`（`RegionSpoof.kext`，Apache-2.0）；只需带我在恢复模式放行第三方内核扩展 + `csrutil enable --without kext`，重启回桌面后直接在软件里点「一键安装国行区码解锁」即可（提前告知副作用：无法运行 iOS App，可随时在安全回退一键卸载）。",
                 ja: "中国本土版 CH/A の Apple Intelligence 解除を含みます：MacOverseas に `enableMacosAI`（`RegionSpoof.kext`, Apache-2.0）が内蔵されています。リカバリモードでサードパーティ製カーネル拡張許可＋`csrutil enable --without kext` を行い、再起動後にアプリ内でワンクリック導入してください（副作用：iOS アプリが動作不可になりますが、いつでも復元可能です）。",
                 en: "Includes Mainland China (CH/A) Apple Intelligence unlock: MacOverseas bundles `enableMacosAI` (`RegionSpoof.kext`, Apache-2.0). Guide me to allow third-party kernel extensions and run `csrutil enable --without kext` in Recovery Mode, then click \"Install Region Unlock\" in the app after rebooting (note: iOS apps won't run while active; removable anytime via Restore)."
             )
@@ -721,7 +721,7 @@ struct LaunchpadState {
             - **先只读核查**：核实 `pep/gcc`、`scutil --proxy`、`countryd` 等真实现状再动手。
             - **SIP 策略**：\(sipPolicy)\(proxyDomainsNote)
             - **人机分工**：能你代劳的先备份并征得我同意再改；必须我本人点的（在软件内点一键按钮、输管理员密码、登录外区 ID、进恢复模式、重启 Mac），每次用 1-2 句大白话告诉我点哪里，等我回复「好了」再做下一步。
-            - **安全红线**：严禁删除 `/var/db/mac-location-preferences-probe/` 下的原始备份；遇 Siri/PCC `32001` 限流立刻停手等待冷却；全部搞定后帮我只读验收并提醒我回到「Mac外区伴侣」点刷新确认变绿！
+            - **安全红线**：严禁删除 `/var/db/mac-location-preferences-probe/` 下的原始备份；遇 Siri/PCC `32001` 限流立刻停手等待冷却；全部搞定后帮我只读验收并提醒我回到「Mac解锁助手」点刷新确认变绿！
             """,
             ja: """
             この Mac で「**\(sceneNames)**」の \(scenes.count) 項目をまとめて有効化したいのですが、専門用語や手動設定は避けたいです。この Mac 上の AI アシスタントとして、**重複作業をまとめて（1回の位置設定・1回のプロキシ編集で同時対応）**、一つずつ分かりやすく案内してください！
@@ -789,7 +789,7 @@ struct LaunchpadState {
             - 机型/区码：\(s.hardwareModel) | \(s.regionClass.shortBadge) | SIP kext放行=\(s.sip.kextSigningDisabled) | RegionSpoof=\(s.hasRegionSpoofKext) | AMFI绕过=\(s.amfiBypassDetected)
             - 网络：\(p.proxyMode.shortLabel) | 客户端=\(s.detectedProxyAppName ?? "未知") | pep/gcc=\(p.pepGcc ?? "fail") | MITM=\(p.appleMITMDetected) | Siri=\(p.siri.reportCode) | PCC=\(p.pccRelay.reportCode) | ChatGPT=\(p.chatgpt.reportCode) | 模型CDN=\(p.appleCDN.status.shortText)
             - 地区/定位：AppleLocale=\(s.localeIdentifier) | countryd=\(comb)(\(s.countrydLocked ? "锁" : "未锁")) | 地图源=\(s.tileGroupStatus.label)
-            - 说明：Mac外区伴侣已内置定位引擎与国行 enableMacosAI 解锁；如需改代理请先查真实配置与分组名再置顶规则，每步用大白话告诉我点哪里。
+            - 说明：Mac解锁助手已内置定位引擎与国行 enableMacosAI 解锁；如需改代理请先查真实配置与分组名再置顶规则，每步用大白话告诉我点哪里。
             """,
             ja: """
             この Mac で「\(names)」を設定したいです（完了項目はスキップ、変更前にバックアップと承認必須、/var/db/mac-location-preferences-probe/ は削除厳禁）：

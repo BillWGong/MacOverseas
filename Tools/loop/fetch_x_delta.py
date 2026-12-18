@@ -24,7 +24,7 @@ from typing import Any
 
 DEFAULT_STATE_DIR = Path.home() / ".yushu" / "macoverseas-loop"
 DEFAULT_AUTHOR = "xiaoyuboi"
-DEFAULT_SEARCH_QUERY = 'MacOverseas OR "Mac外区伴侣" OR "yushu-ing/MacOverseas"'
+DEFAULT_SEARCH_QUERY = 'MacOverseas OR "Mac解锁助手" OR "Mac外区伴侣" OR "yushu-ing/MacOverseas"'
 SEARCH_COOLDOWN_SECONDS = 35 * 60
 MAX_SEEN_IDS = 5000
 MAX_WATCHED_THREADS = 5
@@ -33,6 +33,8 @@ ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 
 PROJECT_KEYWORDS = (
     "macoverseas",
+    "mac解锁助手",
+    "解锁助手",
     "mac外区伴侣",
     "外区伴侣",
     "yushu-ing/macoverseas",

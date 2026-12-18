@@ -3,15 +3,16 @@
 
 <div align="center">
 
-<img src="assets/icon.png" alt="Mac外区伴侣图标" width="96" />
+<img src="assets/icon.png" alt="Mac解锁助手 (MacOverseas) — macOS Apple Ecosystem Unlock App Icon" width="96" />
 
-# Mac外区伴侣（MacOverseas）
+# Mac解锁助手（MacOverseas）
 
 <p>
   <b>简体中文</b> · <a href="README.ja.md">日本語</a>
 </p>
 
-**原生 macOS 跨区 Apple 生态体检与解锁启动台。**
+**原生 macOS 跨区 Apple 生态体检与解锁启动台。**  
+<sub>Native macOS unlock tool to diagnose &amp; **unlock** Apple Intelligence, ChatGPT Extension, Siri Any-Model Bridge, Apple News, Global Maps &amp; iCloud+ Private Relay.</sub>
 
 开机免密码只读体检 · 内置跨区定位与硬件区码解锁 · 原生 Liquid Glass 质感 · 支持简体中文 / 日本語  
 支持 Apple Silicon（M 系列）与 Intel 芯片 · 需 macOS 13 及以上（macOS 26+ 自动启用液态玻璃）  
@@ -45,7 +46,7 @@
     src="assets/studio/qq.svg" width="19%" height="76" alt="QQ · 复制号码或加入频道" /></picture></a>
 </p>
 
-<img src="assets/preview-home.png" alt="Mac外区伴侣主界面：全部已就绪与 8 项外区能力" width="760" />
+<img src="assets/preview-home.png" alt="Mac解锁助手 (MacOverseas) 主界面：macOS Unlock Launchpad 全部已就绪与 8 项外区能力" width="760" />
 
 </div>
 
@@ -77,12 +78,12 @@
 > [!IMPORTANT]
 > **首次打开提示「已损坏」或「无法验证开发者」？**  
 > 本软件免费开源、采用 Ad-hoc 本地签名（未购买付费 Apple 开发者公证），被系统拦截属于正常现象；**macOS 15 起仅靠右键打开已无法放行**，按下面任一方式操作一次即可：
-> - **方式一（终端一行，最快）**：把解压后的 `Mac外区伴侣.app` 拖入「应用程序」，在终端执行：
+> - **方式一（终端一行，最快）**：把解压后的 `Mac解锁助手.app` 拖入「应用程序」，在终端执行：
 >   ```sh
->   xattr -dr com.apple.quarantine /Applications/Mac外区伴侣.app
+>   xattr -dr com.apple.quarantine /Applications/Mac解锁助手.app
 >   ```
 > - **方式二（系统设置）**：先双击打开一次并点「完成」，再前往 **系统设置 → 隐私与安全性** 拉到底部，点击 **「仍要打开」**（或 **「允许」**）并验证密码。
-> - **覆盖升级提示**：若启用了桌面 AI「自动 ⌘V 粘贴」，覆盖升级新版本后请在 **隐私与安全性 → 辅助功能** 重新取消并勾选一次 `Mac外区伴侣`。
+> - **覆盖升级提示**：从旧版 `Mac外区伴侣.app` 升级可直接删除旧 App，原有配置与系统备份自动继承；若启用了桌面 AI「自动 ⌘V 粘贴」，升级后请在 **隐私与安全性 → 辅助功能** 重新取消并勾选一次 `Mac解锁助手`。
 
 ---
 
@@ -123,13 +124,13 @@
 | **安全回退与系统升级准备** | macOS 13+ | 升级 macOS / Beta 前一键恢复定位与国家码、清理地图缓存、卸载国行区码扩展 | **无需关闭 SIP** |
 
 > [!TIP]
-> **与 [MacGPS（Mac 位置修改）](https://github.com/chuupiAye/macgps) 互补互通**：日常外区解锁与体检用 **Mac外区伴侣** 一步到位；需要自由在地图选点、大陆/港澳台 GCJ-02 纠偏或解析高德 / Apple / Google 分享链接时，点顶栏 **「MacGPS 定位」**（`⌘L`）随时联动，两者共用 `/var/db/mac-location-preferences-probe/` 同一份原始还原备份。
+> **与 [MacGPS（Mac 位置修改）](https://github.com/chuupiAye/macgps) 互补互通**：日常外区解锁与体检用 **Mac解锁助手** 一步到位；需要自由在地图选点、大陆/港澳台 GCJ-02 纠偏或解析高德 / Apple / Google 分享链接时，点顶栏 **「MacGPS 定位」**（`⌘L`）随时联动，两者共用 `/var/db/mac-location-preferences-probe/` 同一份原始还原备份。
 
 ---
 
 ## 怎么用？
 
-1. 点击顶部蓝色按钮直接下载最新版 `MacOverseas-1.2.3-macOS-Universal.dmg`（或在 **[Releases 页面](https://github.com/yushu-ing/MacOverseas/releases)** 获取 `.zip` 压缩包与 SHA-256 校验文件），双击打开镜像后把 **`Mac外区伴侣.app`** 拖入「应用程序」。
+1. 点击顶部蓝色按钮直接下载最新版 `MacOverseas-1.2.3-macOS-Universal.dmg`（或在 **[Releases 页面](https://github.com/yushu-ing/MacOverseas/releases)** 获取 `.zip` 压缩包与 SHA-256 校验文件），双击打开镜像后把 **`Mac解锁助手.app`** 拖入「应用程序」。
 2. 按顶部提示放行打开后，应用会**免密码自动完成只读体检**：一眼看清本机区码（国行 `CH/A` / 已伪装 / 外版）、系统版本门槛、网络纯净度与 8 项外区状态。
 3. **仅解锁 Apple News / 国际版地图 / 聚焦与天气**：**无需关闭 SIP**，直接点对应图标按卡片内指引一键切海外定位即可生效。
 4. **国行 `CH/A` 解锁 Apple 智能与 ChatGPT 扩展（仅限 Apple Silicon M 系列，Intel 芯片不支持）**：点击「Apple 智能」卡片，先按内置 3 步恢复模式引导放开第三方内核扩展（`csrutil enable --without kext`，仅开一扇小窗、不关全套 SIP），再回到软件点 **「一键安装国行区码解锁」** 并前往系统设置批准重启；网络或分流规则拿不准时，随时按 `⇧⌘P` 点 **「交给 AI 全搞定」** 打包脱敏诊断交给本机 AI 助手排查。
@@ -175,7 +176,7 @@
 ### 1. 哪些操作会申请管理员权限、改什么位置？
 
 - **日常打开与全部体检**：纯只读，**无需管理员密码**。
-- **仅当你主动点击执行并确认以下操作时**，系统密码框会明确提示「Mac外区伴侣需要管理员权限」：
+- **仅当你主动点击执行并确认以下操作时**，系统密码框会明确提示「Mac解锁助手需要管理员权限」：
   - **一键切海外定位 / 一键恢复**：修改 `/var/db/locationd` 定位配置与 `/private/var/db/com.apple.countryd/countryCodeCache.plist`（首次修改前自动备份至 `/var/db/mac-location-preferences-probe/`，请勿手动删除）。
   - **国行区码解锁安装 / 刷新 / 卸载**：写入或移除 `/Library/Extensions/RegionSpoof.kext`、`/Library/Application Support/MacOverseas/region-kext-load.sh` 与 `/Library/LaunchDaemons/com.local.regionkext.plist`。
   - **旧版 Apple CDN 临时 hosts 还原**：仅清理 `/etc/hosts` 中历史遗留的加速标记行（v1.1.0 不再主动写入 `/etc/hosts`）。
@@ -214,6 +215,17 @@ bash Tools/package.sh         # 生成 Universal 2 DMG、ZIP 与 SHA-256 校验�
 ```sh
 shasum -a 256 MacOverseas-1.2.3-macOS-Universal.dmg
 ```
+
+</details>
+
+<details>
+<summary>English Summary · macOS Apple Ecosystem Unlock Overview</summary>
+
+**MacOverseas (Mac解锁助手)** is a free, open-source native Swift/AppKit macOS unlock launchpad (`macOS 13+`, Universal 2 for Apple Silicon & Intel, Liquid Glass UI on `macOS 26+`) designed to safely diagnose and **unlock region-restricted Apple features on Mac**:
+
+- **Unlock Apple Intelligence & ChatGPT Siri Extension** on China-mainland (`CH/A`) or region-restricted Macs (Apple Silicon M-series), including built-in `RegionSpoof` support and zero-SIP **Siri Any-Model Bridge** (`macOS 27.3+` Qwen track).
+- **Zero-SIP Mac Unlock Scenarios**: unlock **Apple News**, **Global 3D Apple Maps**, **Spotlight & Weather**, **iCloud+ Private Relay**, and **Apple TV+ / Books / Podcasts / Music** with built-in location/country-code lock and proxy routing rules.
+- **Read-Only Startup Diagnostics & Safe Rollback**: zero `sudo` on launch, 6-dimension proxy cleanliness & Apple CDN 13%-stuck checks, anonymized diagnostic reports, and one-click rollback before macOS updates.
 
 </details>
 

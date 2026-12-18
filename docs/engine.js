@@ -38,7 +38,7 @@
     const out = [];
 
     if (client === "clash_yaml") {
-      out.push("# Mac外区伴侣 · Clash Verge Rev / Mihomo 覆写规则（可直接粘贴到「全局扩展覆写配置 / Merge」）");
+      out.push("# Mac解锁助手 · Clash Verge Rev / Mihomo 覆写规则（可直接粘贴到「全局扩展覆写配置 / Merge」）");
       out.push(`# 1. 重要：请务必把下面所有 ${group} 替换为你订阅中真实存在的海外策略组名（不存在会导致配置加载失败）`);
       out.push("# 2. prepend-rules 会自动插在所有 DIRECT / Apple-CN / 17.0.0.0/8 / GEOIP,CN 之前；开启 TUN + udp: true，关闭 Apple MITM");
       out.push("prepend-rules:");
@@ -76,7 +76,7 @@
           ruleStrings.push(`PROCESS-NAME,${proc},${group}`);
         }
       }
-      out.push("// Mac外区伴侣 · Clash Verge Rev 全局扩展脚本（直接粘贴到「全局扩展脚本」）");
+      out.push("// Mac解锁助手 · Clash Verge Rev 全局扩展脚本（直接粘贴到「全局扩展脚本」）");
       out.push("function main(config) {");
       out.push("  const extraRules = [");
       for (const line of ruleStrings) {
@@ -96,7 +96,7 @@
     }
 
     if (client === "surge_sgmodule") {
-      out.push("#!name=Mac外区伴侣（Apple 外区生态置顶分流）");
+      out.push("#!name=Mac解锁助手（Apple 外区生态置顶分流）");
       out.push("#!desc=适用于 Surge for Mac / Shadowrocket 模块。Surge 请只开「增强模式」，关闭「设为系统代理」，并确保关闭 Apple MITM。");
       out.push("");
       out.push("[Rule]");
@@ -116,7 +116,7 @@
     }
 
     // router
-    out.push("# Mac外区伴侣 · 软路由 / 旁路由透明网关规则片段（OpenClash / ShellCrash / PassWall）");
+    out.push("# Mac解锁助手 · 软路由 / 旁路由透明网关规则片段（OpenClash / ShellCrash / PassWall）");
     out.push("# 放到所有直连与 Apple-CN 规则之前，确认旁路由已放行 UDP 443（QUIC / OHTTP）");
     for (const sec of matched) {
       out.push(`# ${sec.title}`);
@@ -174,7 +174,7 @@
     if (combinedMatch) {
       const combVal = combinedMatch[1].trim();
       if (/\bCN\b/i.test(combVal)) {
-        issues.push({ level: "blocker", title: "countryd 综合国家码仍包含 CN", fix: "在 Mac外区伴侣（或 MacGPS）选海外城市并保持「海外地区同步」开启，点击应用位置 + 重启 Mac。" });
+        issues.push({ level: "blocker", title: "countryd 综合国家码仍包含 CN", fix: "在 Mac解锁助手（或 MacGPS）选海外城市并保持「海外地区同步」开启，点击应用位置 + 重启 Mac。" });
       } else if (combVal && !/^none$/i.test(combVal)) {
         ok.push("countryd 国家码已为海外");
       }

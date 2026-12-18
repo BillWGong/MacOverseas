@@ -154,7 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         showNotice(
             title: L("需要开启一次「辅助功能」权限", ja: "「アクセシビリティ」権限の許可が必要です", en: "Accessibility Permission Needed"),
             details: L(
-                "因为 T3 Code、ChatGPT 桌面版、DeepSeek、Kimi、MiniMax、豆包等软件本身不支持链接写入提示词，开启系统「隐私与安全性 → 辅助功能」勾选 Mac外区伴侣后，点开它们就能自动帮你 ⌘V 粘贴进去（绝不自动发送）。",
+                "因为 T3 Code、ChatGPT 桌面版、DeepSeek、Kimi、MiniMax、豆包等软件本身不支持链接写入提示词，开启系统「隐私与安全性 → 辅助功能」勾选 Mac解锁助手后，点开它们就能自动帮你 ⌘V 粘贴进去（绝不自动发送）。",
                 ja: "T3 Code や ChatGPT デスクトップ版などは URL 経由のプロンプト入力に非対応のため、「プライバシーとセキュリティ → アクセシビリティ」で MacOverseas を許可すると自動で ⌘V 貼り付けできます（自動送信は行いません）。",
                 en: "Desktop AI apps like T3 Code and ChatGPT don't support URL prompt prefill. Enable MacOverseas in System Settings → Privacy & Security → Accessibility to auto-paste with ⌘V (never auto-sends)."
             ),
@@ -289,7 +289,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             backing: .buffered,
             defer: false
         )
-        window.title = L("Mac外区伴侣", ja: "MacOverseas", en: "MacOverseas")
+        window.title = L("Mac解锁助手", ja: "MacOverseas", en: "MacOverseas")
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isMovableByWindowBackground = true
@@ -498,7 +498,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if overlay != nil && !busyOperation {
             dismissOverlay()
         }
-        window?.title = L("Mac外区伴侣", ja: "MacOverseas", en: "MacOverseas")
+        window?.title = L("Mac解锁助手", ja: "MacOverseas", en: "MacOverseas")
         macGPSButton?.updateAppearance(title: L("MacGPS 定位", ja: "MacGPS 位置", en: "MacGPS"))
         macGPSButton?.toolTip = L(
             "打开配套定位工具 MacGPS（自由选点、大陆/港澳台纠偏、与本软件备份互通，⌘L）",
@@ -574,12 +574,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             bar.addItem(withTitle: name, action: nil, keyEquivalent: "").submenu = m
             return m
         }
-        let appName = L("Mac外区伴侣", ja: "MacOverseas", en: "MacOverseas")
+        let appName = L("Mac解锁助手", ja: "MacOverseas", en: "MacOverseas")
         let app = submenu(appName)
-        app.addItem(MenuClosureItem(L("关于 Mac外区伴侣", ja: "MacOverseas について", en: "About MacOverseas")) { [weak self] in self?.showAbout() })
+        app.addItem(MenuClosureItem(L("关于 Mac解锁助手", ja: "MacOverseas について", en: "About MacOverseas")) { [weak self] in self?.showAbout() })
         app.addItem(.separator())
-        app.addItem(withTitle: L("隐藏 Mac外区伴侣", ja: "MacOverseas を隠す", en: "Hide MacOverseas"), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        app.addItem(withTitle: L("退出 Mac外区伴侣", ja: "MacOverseas を終了", en: "Quit MacOverseas"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        app.addItem(withTitle: L("隐藏 Mac解锁助手", ja: "MacOverseas を隠す", en: "Hide MacOverseas"), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        app.addItem(withTitle: L("退出 Mac解锁助手", ja: "MacOverseas を終了", en: "Quit MacOverseas"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
         let edit = submenu(L("编辑", ja: "編集", en: "Edit"))
         edit.addItem(withTitle: L("剪切", ja: "カット", en: "Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
@@ -3220,7 +3220,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             tint = .systemOrange
             titleText = L("给作者加个 Star · 用爱发电持续更新", ja: "GitHub で Star 応援 · 無料オープンソース開発", en: "Star on GitHub · Free & Open Source")
             descText = L(
-                "Mac外区伴侣完全免费开源、用爱发电。能顺畅打开 GitHub 也意味着满足外区功能的基础网络门槛——如果它帮到了你，点一颗 Star 就是给我们持续更新免费黑科技软件最大的动力。",
+                "Mac解锁助手完全免费开源、用爱发电。能顺畅打开 GitHub 也意味着满足外区功能的基础网络门槛——如果它帮到了你，点一颗 Star 就是给我们持续更新免费黑科技软件最大的动力。",
                 ja: "MacOverseas は完全無料・オープンソースで開発・保守しています。お役に立ちましたら、GitHub で Star を押して今後のアップデートを応援していただけると嬉しいです。",
                 en: "MacOverseas is 100% free and open source. If it helped unlock your Mac's overseas features, giving it a Star on GitHub is the best way to support ongoing updates."
             )
@@ -3582,7 +3582,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func showAbout() {
         showNotice(
-            title: L("Mac外区伴侣 v\(appVersionString)", ja: "MacOverseas v\(appVersionString)", en: "MacOverseas v\(appVersionString)"),
+            title: L("Mac解锁助手 v\(appVersionString)", ja: "MacOverseas v\(appVersionString)", en: "MacOverseas v\(appVersionString)"),
             details: L(
                 "原生 macOS 跨区 Apple 生态体检与解锁启动台。内置跨区定位/国家码引擎（与 MacGPS 互通）及开源区码解锁组件 enableMacosAI（Author: SkyBlue997, Apache-2.0）。",
                 ja: "Mac 向けのネイティブ Apple クロスリージョン診断＆海外機能アンロックランチャー。内蔵ロケーション／国コード制御エンジン（MacGPS 互換）および OSS の enableMacosAI（Author: SkyBlue997, Apache-2.0）を搭載。",

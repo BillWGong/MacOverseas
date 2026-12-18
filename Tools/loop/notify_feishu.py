@@ -158,7 +158,7 @@ def send_smtp_email(cfg: dict[str, Any], title: str, body: str, level: str, loop
     port = int(cfg.get("smtp_port") or 465)
     security = (cfg.get("smtp_security") or "ssl").strip().lower()
     sender_email = (cfg.get("sender_email") or "").strip()
-    sender_name = (cfg.get("sender_name") or "Mac外区伴侣 Loop").strip()
+    sender_name = (cfg.get("sender_name") or "Mac解锁助手 Loop").strip()
     password = (cfg.get("smtp_password") or "").strip()
     raw_recipients = cfg.get("recipient_email") or ""
 
@@ -178,7 +178,7 @@ def send_smtp_email(cfg: dict[str, Any], title: str, body: str, level: str, loop
         f"{'=' * 48}\n\n"
         f"{body.strip()}\n\n"
         f"--\n"
-        f"Mac外区伴侣（MacOverseas）半自动维护 Loop · {utc_now_iso()}\n"
+        f"Mac解锁助手（MacOverseas）半自动维护 Loop · {utc_now_iso()}\n"
         f"提醒：当前处于初期保守半自动模式，仅生成 Draft PR 与草稿，等待你确认后再合并/发版/公开回复。\n"
     )
 
@@ -195,7 +195,7 @@ def send_smtp_email(cfg: dict[str, Any], title: str, body: str, level: str, loop
       {body_html}
     </div>
     <div style="padding:12px 22px;background:#F9FAFB;border-top:1px solid #E5E7EB;font-size:12px;color:#6B7280;">
-      Mac外区伴侣（MacOverseas）半自动维护 Loop · {utc_now_iso()} · 仅草稿/Draft PR，等你确认后发布
+      Mac解锁助手（MacOverseas）半自动维护 Loop · {utc_now_iso()} · 仅草稿/Draft PR，等你确认后发布
     </div>
   </div>
 </body>
@@ -317,7 +317,7 @@ def main() -> int:
     if args.test:
         title = "飞书邮箱通知连通性测试"
         body = (
-            "你好！**Mac外区伴侣（MacOverseas）** 自动化维护 Loop 邮件推送已正式连通。\n\n"
+            "你好！**Mac解锁助手（MacOverseas）** 自动化维护 Loop 邮件推送已正式连通。\n\n"
             "- **Loop 1（每 30 分钟）**：巡检 GitHub Issues / PR 与本地人工投喂箱\n"
             "- **Loop 2（每 2 小时）**：两级轻筛 X（Twitter）反馈与主帖回复\n"
             "- **Loop 3（每日北京时间 03:00）**：代码去屎山、安全红线审计与三振升规\n\n"

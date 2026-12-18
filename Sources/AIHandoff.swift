@@ -620,7 +620,7 @@ enum AIHandoffPayloadBuilder {
         if target.canReadLocalFile, let path = cachedPromptPath, !path.isEmpty {
             fallbackText = L(
                 """
-                请帮我在这台 Mac 上完成「Mac外区伴侣」检测出的全部待办。完整脱敏体检报告与规则清单已保存在：
+                请帮我在这台 Mac 上完成「Mac解锁助手」检测出的全部待办。完整脱敏体检报告与规则清单已保存在：
                 \(path)
                 （同时已复制到剪贴板）
 

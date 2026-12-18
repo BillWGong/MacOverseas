@@ -2771,7 +2771,7 @@ enum ProxyRuleGenerator {
                 out.append("# 1. Important: replace \(group) below with an existing overseas proxy group from your profile (otherwise loading fails)")
                 out.append("# 2. prepend-rules run before DIRECT / Apple-CN / 17.0.0.0/8 / GEOIP,CN. Enable TUN + udp: true and disable Apple MITM")
             case .zhHans:
-                out.append("# Mac外区伴侣 · Clash Verge Rev / Mihomo 覆写规则（可直接粘贴到「全局扩展覆写配置 / Merge」）")
+                out.append("# Mac解锁助手 · Clash Verge Rev / Mihomo 覆写规则（可直接粘贴到「全局扩展覆写配置 / Merge」）")
                 out.append("# 1. 重要：请务必把下面所有 \(group) 替换为你订阅中真实存在的海外策略组名（不存在会导致配置加载失败）")
                 out.append("# 2. prepend-rules 会自动插在所有 DIRECT / Apple-CN / 17.0.0.0/8 / GEOIP,CN 之前；开启 TUN + udp: true，关闭 Apple MITM")
             }
@@ -2828,7 +2828,7 @@ enum ProxyRuleGenerator {
             case .en:
                 out.append("// MacOverseas · Clash Verge Rev Global Extend Script (paste into Global Extend Script)")
             case .zhHans:
-                out.append("// Mac外区伴侣 · Clash Verge Rev 全局扩展脚本（直接粘贴到「全局扩展脚本」）")
+                out.append("// Mac解锁助手 · Clash Verge Rev 全局扩展脚本（直接粘贴到「全局扩展脚本」）")
             }
             out.append("function main(config) {")
             out.append("  const extraRules = [")
@@ -2863,7 +2863,7 @@ enum ProxyRuleGenerator {
                 out.append("#!name=MacOverseas (Priority Apple Overseas Routing)")
                 out.append("#!desc=Module for Surge for Mac / Shadowrocket. In Surge, enable Enhanced Mode only, disable Set as System Proxy, and disable Apple MITM.")
             case .zhHans:
-                out.append("#!name=Mac外区伴侣（Apple 外区生态置顶分流）")
+                out.append("#!name=Mac解锁助手（Apple 外区生态置顶分流）")
                 out.append("#!desc=适用于 Surge for Mac / Shadowrocket 模块。Surge 请只开「增强模式」，关闭「设为系统代理」，并确保关闭 Apple MITM。")
             }
             out.append("")
@@ -2897,7 +2897,7 @@ enum ProxyRuleGenerator {
                 out.append("# MacOverseas · Soft Router / Transparent Gateway Rules (OpenClash / ShellCrash / PassWall)")
                 out.append("# Place before all DIRECT and Apple-CN rules; ensure UDP 443 (QUIC / OHTTP) is allowed")
             case .zhHans:
-                out.append("# Mac外区伴侣 · 软路由 / 旁路由透明网关规则片段（OpenClash / ShellCrash / PassWall）")
+                out.append("# Mac解锁助手 · 软路由 / 旁路由透明网关规则片段（OpenClash / ShellCrash / PassWall）")
                 out.append("# 放到所有直连与 Apple-CN 规则之前，确认旁路由已放行 UDP 443（QUIC / OHTTP）")
             }
             for sec in matched {
@@ -3302,7 +3302,7 @@ enum ScenarioEvaluator {
                 doneSummary: step3DoneText,
                 blockerReason: step3Blocker,
                 instructions: [
-                    L("直接在 Mac外区伴侣点「一键切美区海外定位」（内置定位引擎，无需额外下载或配置 MITM）", ja: "アプリ内の「海外位置をワンクリック設定」を実行します（内蔵エンジンで完結、MITM 設定不要）", en: "Click \"Set US Overseas Location\" directly in MacOverseas (built-in location engine, no extra downloads or MITM required)"),
+                    L("直接在 Mac解锁助手点「一键切美区海外定位」（内置定位引擎，无需额外下载或配置 MITM）", ja: "アプリ内の「海外位置をワンクリック設定」を実行します（内蔵エンジンで完結、MITM 設定不要）", en: "Click \"Set US Overseas Location\" directly in MacOverseas (built-in location engine, no extra downloads or MITM required)"),
                     L("授权写入并自动锁定 countryd 后重启 Mac，即可抵御周边国内 Wi-Fi 广播干扰", ja: "管理者承認後に countryd を自動ロックし Mac を再起動すると、周囲の中国 Wi-Fi 信号の干渉を防げます", en: "Authorize to write and lock countryd, then restart your Mac to block nearby China Wi-Fi interference")
                 ],
                 statusChecks: step3Checks,
@@ -4140,8 +4140,8 @@ enum CompanionPromptGenerator {
             ? "installed=yes | running=\(s.qwenBridge.running) | hosts=\(s.qwenBridge.hostsActive) | cert=\(s.qwenBridge.certTrusted) | provider=\(s.qwenBridge.provider) | model=\(s.qwenBridge.model) | SystemQwen=\(s.systemQwenExtension.rawValue)\(s.qwenBridgeHelperOutdated ? " | HelperOutdated=true" : "")"
             : "not_installed | SystemQwen=\(s.systemQwenExtension.rawValue)"
         let header = L(
-            "Mac外区伴侣（MacOverseas \(appVersion)）脱敏体检报告（不含个人坐标、IP、密码或订阅链接）",
-            ja: "MacOverseas（Mac外区伴侣 \(appVersion)）匿名化診断レポート（座標・実IP・パスワード・購読URLは含まれません）",
+            "Mac解锁助手（MacOverseas \(appVersion)）脱敏体检报告（不含个人坐标、IP、密码或订阅链接）",
+            ja: "MacOverseas（Mac解锁助手 \(appVersion)）匿名化診断レポート（座標・実IP・パスワード・購読URLは含まれません）",
             en: "MacOverseas (\(appVersion)) Sanitized Diagnostic Report (no coordinates, full IP, passwords, or subscription URLs)"
         )
         return """
@@ -4184,7 +4184,7 @@ enum CompanionPromptGenerator {
             : eval.issues.map { "- \($0)" }.joined(separator: "\n")
         return L(
             """
-            Mac外区伴侣（MacOverseas \(appVersion)）网络纯净度脱敏体检报告（不含完整 IP、坐标或订阅链接）
+            Mac解锁助手（MacOverseas \(appVersion)）网络纯净度脱敏体检报告（不含完整 IP、坐标或订阅链接）
             - 综合结论：\(eval.headline)
             - 出口概览：\(eval.subtitle)（数据来源：\(c.sourceName ?? "基础探针")）
             \(metricLines)
@@ -4197,7 +4197,7 @@ enum CompanionPromptGenerator {
             \(eval.advice)
             """,
             ja: """
-            MacOverseas（Mac外区伴侣 \(appVersion)）ネットワーク清浄度 匿名化診断レポート（実IP・座標・購読URLは含まれません）
+            MacOverseas（Mac解锁助手 \(appVersion)）ネットワーク清浄度 匿名化診断レポート（実IP・座標・購読URLは含まれません）
             - 総合評価：\(eval.headline)
             - 出口概要：\(eval.subtitle)（データ元：\(c.sourceName ?? "基本プローブ")）
             \(metricLines)
@@ -4241,7 +4241,7 @@ enum CompanionPromptGenerator {
             : ""
         return L(
             """
-            我刚用「Mac外区伴侣」测了当前网络出口的纯净度，想请你帮我排查并优化代理规则或线路选择，让 Apple 智能 / ChatGPT / Apple News / 外区服务更稳、更纯净（少弹人机验证、防送中、防 IPv6 泄漏）。
+            我刚用「Mac解锁助手」测了当前网络出口的纯净度，想请你帮我排查并优化代理规则或线路选择，让 Apple 智能 / ChatGPT / Apple News / 外区服务更稳、更纯净（少弹人机验证、防送中、防 IPv6 泄漏）。
 
             ## 1. 当前网络纯净度脱敏体检（不含完整 IP 与订阅链接）
             \(cleanText)
@@ -4310,7 +4310,7 @@ enum CompanionPromptGenerator {
 
         return L(
             """
-            我正在这台 Mac 上使用「Mac外区伴侣（MacOverseas \(appVersion)）」配合 MacGPS 解锁海外设备功能，当前想解决的场景是：**\(focusScenario.title)**（\(focusScenario.subtitle)）。请你作为运行在我这台 Mac 上的 AI 排障专家，先通过只读命令核查真实环境，再帮我定位根因并给出/执行安全修复方案。
+            我正在这台 Mac 上使用「Mac解锁助手（MacOverseas \(appVersion)）」配合 MacGPS 解锁海外设备功能，当前想解决的场景是：**\(focusScenario.title)**（\(focusScenario.subtitle)）。请你作为运行在我这台 Mac 上的 AI 排障专家，先通过只读命令核查真实环境，再帮我定位根因并给出/执行安全修复方案。
 
             ## 1. 当前未完成步骤
             \(issuesText)
@@ -4339,7 +4339,7 @@ enum CompanionPromptGenerator {
                - 附一段**已脱敏的「发回给工具开发者的环境汇总」**（不含订阅链接、节点域名、密码、坐标或真实 IP）。
             """,
             ja: """
-            この Mac で「MacOverseas（Mac外区伴侣 \(appVersion)）」を使って海外向け Apple 機能を有効化しています。現在解決したいシナリオは **\(focusScenario.title)**（\(focusScenario.subtitle)）です。この Mac 上の AI トラブルシューターとして、まず読み取り専用コマンドで実環境を確認し、原因を特定して安全な修復手順を提案・実行してください。
+            この Mac で「MacOverseas（Mac解锁助手 \(appVersion)）」を使って海外向け Apple 機能を有効化しています。現在解決したいシナリオは **\(focusScenario.title)**（\(focusScenario.subtitle)）です。この Mac 上の AI トラブルシューターとして、まず読み取り専用コマンドで実環境を確認し、原因を特定して安全な修復手順を提案・実行してください。
 
             ## 1. 未完了ステップ
             \(issuesText)
@@ -4439,7 +4439,7 @@ enum CompanionPromptGenerator {
             """
             我不懂怎么手动改代理软件的规则配置（看不懂 Clash 覆写 / YAML / 策略组这些术语），请你帮我直接在这台 Mac 上把「**\(focusScenario.title)**」所需的代理分流配好！
 
-            ## 当前本机网络状态（由 Mac外区伴侣 \(appVersion) 只读采集，已脱敏）
+            ## 当前本机网络状态（由 Mac解锁助手 \(appVersion) 只读采集，已脱敏）
             - 识别到的代理客户端：\(clientHint)
             - 当前代理模式：\(s.probes.proxyMode.label)
             - Apple 出口（pep/gcc）：\(s.probes.pepGcc ?? "检测失败")
@@ -4456,7 +4456,7 @@ enum CompanionPromptGenerator {
             3. **需要置顶到所有 Apple-CN / DIRECT / 17.0.0.0/8 / GEOIP,CN 之前的规则**（把 `<我的海外分组>` 换成第 1 步查到的真实分组名；标 `DIRECT` 的静态 CDN 规则保持 `DIRECT`）：
             \(domainList)\(procBlock)\(directNote)
                - 如果是 Clash / Mihomo 且开了 fake-ip 导致 Siri/PCC 超时或模型下载慢，可在 `dns.fake-ip-filter` 追加 `+.cdn-apple.com`、`+.apple-relay.cloudflare.com`、`+.apple-relay.fastly-edge.com`、`+.apple-relay.apple.com`、`+.mask.icloud.com`、`cp4.cloudflare.com`、`guzzoni.apple.com`（注意 Mihomo 用 `+.` 前缀，不要用 `*.apple-relay.*`）。
-            4. **改完后帮我重新验证**：运行 `curl -sS --max-time 6 https://gspe1-ssl.ls.apple.com/pep/gcc` 等只读检查，告诉我结果，并教我下一步怎么回「Mac外区伴侣」点重新检测。
+            4. **改完后帮我重新验证**：运行 `curl -sS --max-time 6 https://gspe1-ssl.ls.apple.com/pep/gcc` 等只读检查，告诉我结果，并教我下一步怎么回「Mac解锁助手」点重新检测。
             """,
             ja: """
             プロキシアプリの手動ルール編集（Clash 上書き設定 / YAML / グループ名など）がよく分からないため、この Mac で「**\(focusScenario.title)**」に必要なプロキシ振り分け設定を安全に整えてください！
@@ -4561,7 +4561,7 @@ enum CompanionPromptGenerator {
         let builtInHint: String = {
             var parts = [
                 L(
-                    "Mac外区伴侣已内置定位/国家码引擎（与 MacGPS 备份互通，无需额外下载）及国行 enableMacosAI 解锁（Apache-2.0）",
+                    "Mac解锁助手已内置定位/国家码引擎（与 MacGPS 备份互通，无需额外下载）及国行 enableMacosAI 解锁（Apache-2.0）",
                     ja: "MacOverseas は位置・国コード制御エンジン（MacGPS とバックアップ共通）と中国本土版向け enableMacosAI（Apache-2.0）を内蔵しています",
                     en: "MacOverseas includes a built-in location/countryd engine (shares backup with MacGPS, no extra download needed) and China CH/A enableMacosAI unlock (Apache-2.0)"
                 )
@@ -4587,7 +4587,7 @@ enum CompanionPromptGenerator {
             """
             我想在这台 Mac 上把「**\(focusScenario.title)**」（\(focusScenario.subtitle)）整个流程一次搞定，但我不想自己研究各种术语和配置。请你作为运行在我这台 Mac 上的 AI 助手，**全程接管并一步步带我把剩下的步骤全部做完**！
 
-            ## 1. 当前进度（由 Mac外区伴侣 \(appVersion) 实时只读检测）
+            ## 1. 当前进度（由 Mac解锁助手 \(appVersion) 实时只读检测）
             - SIP 要求：**\(sipNote)**（不需要关 SIP 的场景千万别让我去关 SIP！）
             - 工具内置能力：\(builtInHint)
 
@@ -4611,7 +4611,7 @@ enum CompanionPromptGenerator {
                - 严禁删除 `/var/db/mac-location-preferences-probe/` 下的 MacGPS 原始备份；
                - 任何修改配置或 `sudo` 操作前，必须先备份并向我确认；
                - 如遇 Siri / PCC 报 `32001 / RATE_LIMITED` 限流，务必让我停手等待冷却，不要反复重试；
-               - 全部完成后，帮我跑一遍只读验收，并提醒我切回「Mac外区伴侣」点刷新确认全部变绿！
+               - 全部完成后，帮我跑一遍只读验收，并提醒我切回「Mac解锁助手」点刷新确认全部变绿！
             """,
             ja: """
             この Mac で「**\(focusScenario.title)**」（\(focusScenario.subtitle)）を最後までまとめて設定したいのですが、専門用語や設定ファイルの手動編集は避けたいです。この Mac 上の AI アシスタントとして、**残りの手順を一つずつ分かりやすくリードして完了させてください！**

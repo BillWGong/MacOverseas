@@ -5,13 +5,14 @@
 
 <img src="assets/icon.png" alt="MacOverseas アプリアイコン" width="96" />
 
-# MacOverseas（Mac外区伴侣）
+# MacOverseas（Mac解锁助手）
 
 <p>
   <a href="README.md">简体中文</a> · <b>日本語</b>
 </p>
 
-**Mac 向けのネイティブ Apple クロスリージョン診断＆海外機能アンロックランチャー。**
+**Mac 向けのネイティブ Apple クロスリージョン診断＆海外機能アンロックランチャー。**  
+<sub>Native macOS unlock tool to diagnose &amp; **unlock** Apple Intelligence, ChatGPT Extension, Siri Any-Model Bridge, Apple News, Global Maps &amp; iCloud+ Private Relay.</sub>
 
 起動時はパスワード不要の読み取り専用診断 · クロスリージョン位置・地域コード解除エンジン内蔵 · ネイティブ Liquid Glass UI · 简体中文 / 日本語 対応  
 Apple シリコン（M シリーズ）＆ Intel Mac 両対応 · macOS 13 以降対応（macOS 26 以降は Liquid Glass を自動有効化）  
@@ -79,12 +80,12 @@ Apple シリコン（M シリーズ）＆ Intel Mac 両対応 · macOS 13 以降
 > [!IMPORTANT]
 > **初回起動時に「壊れているため開けません」または「開発元を検証できません」と表示された場合**  
 > 本アプリは無料オープンソースで、Ad-hoc ローカル署名を採用しています（有料の Apple 公証未取得のため Gatekeeper にブロックされます）。**macOS 15 以降は右クリック「開く」だけでは解除できない**ため、以下のいずれかを初回のみ実行してください：
-> - **方法 1（ターミナル 1 行・最速）**：アプリを「アプリケーション」フォルダへドラッグ後、以下を**そのままコピー＆ペースト**して実行（日本語 macOS の Finder 上では `MacOverseas` と表示されますが、実ファイル名に簡体字「侣」を含むため手入力ではなくコピペ推奨）：
+> - **方法 1（ターミナル 1 行・最速）**：アプリを「アプリケーション」フォルダへドラッグ後、以下を**そのままコピー＆ペースト**して実行（日本語 macOS の Finder 上では `MacOverseas` と表示されますが、実ファイル名に簡体字「解锁」を含むため手入力ではなくコピペ推奨）：
 >   ```sh
->   xattr -dr com.apple.quarantine /Applications/Mac外区伴侣.app
+>   xattr -dr com.apple.quarantine /Applications/Mac解锁助手.app
 >   ```
 > - **方法 2（システム設定）**：一度ダブルクリックして「完了」を押し、**システム設定 → プライバシーとセキュリティ** の最下部にある **「このまま開く」**（または **「許可」**）をクリックしてパスワード承認します。
-> - **上書きアップデート時の注意**：デスクトップ AI 向け「自動 ⌘V 貼り付け」をお使いの場合、新バージョンへ上書き後に **プライバシーとセキュリティ → アクセシビリティ** でチェックを外して再度オンにしてください。
+> - **上書きアップデート時の注意**：旧版 `Mac外区伴侣.app` からの更新時は旧アプリを削除しても設定・バックアップは自動引き継ぎされます。デスクトップ AI 向け「自動 ⌘V 貼り付け」をお使いの場合、新バージョンへ更新後に **プライバシーとセキュリティ → アクセシビリティ** でチェックを外して再度オンにしてください。
 
 ---
 
@@ -131,7 +132,7 @@ Apple News や海外版マップのために誤って SIP を無効化したり�
 
 ## 使い方
 
-1. 上部の青いボタンから最新版の `MacOverseas-1.2.3-macOS-Universal.dmg` をダウンロード（または **[Releases](https://github.com/yushu-ing/MacOverseas/releases)** から `.zip` と SHA-256 チェックサムを取得）し、**`Mac外区伴侣.app`** を「アプリケーション」へドラッグします。
+1. 上部の青いボタンから最新版の `MacOverseas-1.2.3-macOS-Universal.dmg` をダウンロード（または **[Releases](https://github.com/yushu-ing/MacOverseas/releases)** から `.zip` と SHA-256 チェックサムを取得）し、**`Mac解锁助手.app`** を「アプリケーション」へドラッグします。
 2. 上部の Gatekeeper 案内に従って起動すると、**パスワード不要で自動的に読み取り専用診断を実行**し、端末の地域コード（中国本土版 `CH/A` / 偽装済み / 海外版）、OS 要件、ネットワーク清浄度、8 機能の準備状況を一目で表示します。
 3. **日本語・中国語の切り替え**：macOS のシステム言語が日本語の場合は自動で日本語表示になります。ツールバー右上の **「中/日」** カプセルボタンを**左クリックするだけ**で日本語 ↔ 简体中文を即座に切り替えられます（右クリック、または **「その他 (`…`)」／メニューバー「操作」** から「システムに従う」へ戻すことも可能です）。
 4. **Apple News / 海外版マップ / Spotlight & 天気のみを有効化**：**SIP 無効化不要**。該当タイルをクリックしてワンクリック海外位置設定を実行するだけです。
@@ -209,7 +210,7 @@ bash build.sh                 # 全単体テストを実行し Universal 2（arm
 bash Tools/package.sh         # Universal 2 DMG・ZIP および SHA-256 チェックサムを生成
 ```
 
-ビルド後、`dist/Mac外区伴侣.app` を `/Applications` へコピーすれば、最新 `main` の日本語 UI をすぐにご利用いただけます。
+ビルド後、`dist/Mac解锁助手.app` を `/Applications` へコピーすれば、最新 `main` の日本語 UI をすぐにご利用いただけます。
 
 リリース配布物の整合性は以下のコマンドで検証できます：
 

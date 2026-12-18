@@ -965,9 +965,9 @@ test("Japan/ja P0+P1+P2 regressions: Bundle preference, local-exit redaction, no
 
     // 5. P2-3: Japanese & English proxy rules emit localized comments while zh-Hans keeps byte-for-byte JS parity
     let jaRules = ProxyRuleGenerator.generate(client: .clashYAML, scenarios: [.appleIntelligence], proxyGroup: "JP-Proxy", language: .ja)
-    expect(jaRules.contains("# MacOverseas · Clash Verge Rev") && jaRules.contains("システム AI デーモン") && !jaRules.contains("Mac外区伴侣"), "Japanese Clash YAML rules use Japanese comments")
+    expect(jaRules.contains("# MacOverseas · Clash Verge Rev") && jaRules.contains("システム AI デーモン") && !jaRules.contains("Mac解锁助手"), "Japanese Clash YAML rules use Japanese comments")
     let enRules = ProxyRuleGenerator.generate(client: .clashYAML, scenarios: [.appleIntelligence, .chatgptExtension], proxyGroup: "US-Proxy", language: .en)
-    expect(enRules.contains("# MacOverseas · Clash Verge Rev") && enRules.contains("System AI daemons") && !enRules.contains("Mac外区伴侣"), "English Clash YAML rules use English comments")
+    expect(enRules.contains("# MacOverseas · Clash Verge Rev") && enRules.contains("System AI daemons") && !enRules.contains("Mac解锁助手"), "English Clash YAML rules use English comments")
 
     // 5b. English mode dynamic re-localization, cleanliness labels, reports, prompts, and zero CJK leakage
     AppLanguageManager.withLanguage(.en) {

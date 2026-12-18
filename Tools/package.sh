@@ -17,7 +17,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-APP_STAGE="$STAGE/Mac外区伴侣.app"
+APP_STAGE="$STAGE/Mac解锁助手.app"
 bash "$ROOT/build.sh" "$APP_STAGE"
 
 DMG_NAME="MacOverseas-${VERSION}-macOS-Universal.dmg"
@@ -31,9 +31,9 @@ ditto -c -k --sequesterRsrc --keepParent "$APP_STAGE" "$OUT_DIR/$ZIP_NAME"
 # 2) Build Universal 2 DMG with Applications symlink for drag-and-drop install
 DMG_SRC="$STAGE/dmg-src"
 RW_DMG="$STAGE/MacOverseas-rw.dmg"
-VOLUME_NAME="Mac外区伴侣"
+VOLUME_NAME="Mac解锁助手"
 mkdir -p "$DMG_SRC"
-ditto "$APP_STAGE" "$DMG_SRC/Mac外区伴侣.app"
+ditto "$APP_STAGE" "$DMG_SRC/Mac解锁助手.app"
 ln -s /Applications "$DMG_SRC/Applications"
 
 hdiutil create \
@@ -69,7 +69,7 @@ tell application "Finder"
     set arrangement of theViewOptions to not arranged
     set icon size of theViewOptions to 108
     set text size of theViewOptions to 13
-    set position of item "Mac外区伴侣.app" of container window to {155, 165}
+    set position of item "Mac解锁助手.app" of container window to {155, 165}
     set position of item "Applications" of container window to {405, 165}
     update without registering applications
     delay 1

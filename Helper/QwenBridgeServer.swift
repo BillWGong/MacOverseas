@@ -737,7 +737,7 @@ final class QwenBridgeOrchestrator {
 
         // Validate key / URL / model cleanly inside SSE so Siri gives actionable guidance.
         if cfg.normalizedBaseURL().isEmpty || cfg.effectiveModel.isEmpty {
-            let msg = "Mac外区伴侣千问桥接尚未配置完整（请检查服务商地址与模型名称）。"
+            let msg = "Mac解锁助手千问桥接尚未配置完整（请检查服务商地址与模型名称）。"
             return errorSSE(msg, parsed: parsed, sessionID: sessionID, resumed: resumed, continueURL: continueURL)
         }
 
