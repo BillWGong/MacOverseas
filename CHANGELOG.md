@@ -9,7 +9,7 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
   - 新增纯 Foundation 轻量多语言引擎（`Sources/Localization.swift`）及 `zh-Hans.lproj` / `ja.lproj` Bundle 本地化声明，默认自动跟随 macOS 系统语言（日语系统自动显示日本語），同时在顶栏「更多 (`…`)」与菜单栏「操作」新增「界面语言 / 言語」子菜单，支持随时免重启热切换 **简体中文** 与 **日本語**。
   - 全量完成主启动台、8 枚功能瓷砖、顶栏 5 枚液态玻璃胶囊、网络纯净度 6 维体检弹窗、Apple CDN 提速弹窗、安全回退弹窗、恢复模式引导、MacGPS 联动卡片、四渠道问题反馈弹窗、Star 引导弹窗、脱敏体检报告与全部多 AI 接管提示词的自然地道日语本地化；保持 `ProxyRuleGenerator` 规则输出与 `docs/engine.js` 逐字节一致。
   - 修复 `ScenarioEvaluator` 中 Apple 智能语言检测把非英文语言（如 `ja-JP`）硬编码显示为「中文」的问题，原生准确识别 macOS 15.4+ 日语/中文资格及 macOS 15.1–15.3 门禁提示。
-  - 新增完整日文项目主页 [`README.ja.md`](README.ja.md)，在 [`README.md`](README.md) 顶部添加「简体中文 · 日本語」切换入口、多语言徽章及 15.4+ 日语支持说明，同步更新 GitHub 仓库简介（下载按钮保持指向现有 `v1.1.0` Release，待验收后统一发新版）。
+  - 新增完整日文项目主页 [`README.ja.md`](README.ja.md)，在 [`README.md`](README.md) 顶部添加「简体中文 · 日本語」切换入口、多语言徽章及 15.4+ 日语支持说明，并将中/日主页与 GitHub 仓库定位标语由「专为中国大陆」调整为面向多地区用户的「原生 macOS 跨区 Apple 生态体检与解锁启动台」（下载按钮保持指向现有 `v1.1.0` Release，待验收后统一发新版）。
 - **升级 Loop 通知脚本支持飞书邮箱 SMTP 后台直发（`mode="smtp"`）**：在 `Tools/loop/notify_feishu.py` 新增标准 `smtplib` SSL/STARTTLS 邮件直发能力（默认适配飞书邮箱 `smtp.feishu.cn:465`，自动生成 `text/plain` + 苹果清爽风格 HTML 双版本邮件），并保留飞书 Webhook、`feishu-mcp` 与本地降级队列兼容；同步更新 `Tools/loop/README.md` 与 `AGENTS.md` 通知口径，邮箱凭据严格以 `0600` 权限存放在仓库外本机私有目录 `~/.yushu/macoverseas-loop/`。
 
 ### 修改内容

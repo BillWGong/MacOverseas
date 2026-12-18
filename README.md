@@ -8,9 +8,9 @@
   <b>简体中文</b> · <a href="README.ja.md">日本語</a>
 </p>
 
-**专为中国大陆 Mac 打造的原生外区生态体检与解锁启动台。**
+**原生 macOS 跨区 Apple 生态体检与解锁启动台。**
 
-开机免密码只读体检 · 内置海外定位与国行区码解锁 · 原生 Liquid Glass 质感 · 支持简体中文 / 日本語  
+开机免密码只读体检 · 内置跨区定位与硬件区码解锁 · 原生 Liquid Glass 质感 · 支持简体中文 / 日本語  
 支持 Apple Silicon（M 系列）与 Intel 芯片 · 需 macOS 13 及以上（macOS 26+ 自动启用液态玻璃）
 
 <p>
@@ -100,7 +100,7 @@
 |---|---|---|---|
 | **Siri AI / Apple 智能** | Apple Silicon + **macOS 15.1+**（中文 / 日语界面 **15.4+**） | 国行 `CH/A` 用内置 `enableMacosAI` 伪装 `LL/A` + 内置一键海外定位 + 外区 ID + 代理 TUN/PCC | 仅国行需调 SIP（外版免） |
 | **Siri ChatGPT 扩展** | Apple Silicon + **macOS 15.2+** | 依赖 Apple 智能前置 + OpenAI 支持地区节点（避开香港/大陆）+ 进程走 TUN | 同上 |
-| **Apple News & News+** | macOS 13+ | 软件内置一键切美区定位与地区（保留中文界面）+ 代理放行 | **无需关闭 SIP** |
+| **Apple News & News+** | macOS 13+ | 软件内置一键切美区定位与地区（保留中文/日语界面）+ 代理放行 | **无需关闭 SIP** |
 | **国际版苹果地图 & 3D** | macOS 13+ | 软件内置一键切旧金山解锁国际服、3D 建筑、街景与海外公交，去掉高德标 | **无需关闭 SIP** |
 | **聚焦搜索与国际天气** | macOS 13+ | 切换系统地区与 `countryd` 至海外 + 代理放行 `*.smoot.apple.com` | **无需关闭 SIP** |
 | **iCloud+ 私密代理** | macOS 13+ | 非云上贵州外区 iCloud+ 主账户 + 放行 `mask.icloud.com` / `*.apple-dns.net` | **无需关闭 SIP** |
