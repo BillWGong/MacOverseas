@@ -600,6 +600,7 @@ import QuartzCore
             findButton("纯净度 72 · 较纯净", inside: rootView)!,
             findButton("问题反馈", inside: rootView)!,
             findButton("给作者鼓励", inside: rootView)!,
+            findButton("中/日", inside: rootView)!,
             findButton("更多", inside: rootView)!,
         ]
         precondition(topPills[0].frame.minX >= 84, "topbar must leave clearance for macOS traffic lights")
@@ -607,6 +608,18 @@ import QuartzCore
             precondition(topPills[i].frame.maxX + 4 <= topPills[i + 1].frame.minX, "topbar pills must not overlap")
         }
         precondition(topPills.last!.frame.maxX <= rootView.bounds.width - 10)
+        for pill in topPills.dropLast() {
+            let font = pill.font ?? NSFont.systemFont(ofSize: 12, weight: .medium)
+            let textW = ceil((pill.title as NSString).size(withAttributes: [.font: font]).width)
+            let availW = pill.bounds.width - 20 - (pill.image?.size.width ?? 0) - 5
+            precondition(textW <= availW + 1, "Chinese topbar pill truncated: '\(pill.title)' needs \(textW)px > \(availW)px")
+        }
+        for worstZhLabel in ["纯净度 100 · 极纯净", "纯净度 25 · 风险高", "网络体检中…", "网络未检测"] {
+            let font = NSFont.systemFont(ofSize: 12, weight: .medium)
+            let textW = ceil((worstZhLabel as NSString).size(withAttributes: [.font: font]).width)
+            let availW = topPills[1].bounds.width - 20 - (topPills[1].image?.size.width ?? 0) - 5
+            precondition(textW <= availW + 1, "Chinese cleanliness pill label truncated: '\(worstZhLabel)' needs \(textW)px > \(availW)px")
+        }
 
         click("问题反馈")
         precondition(app.overlay != nil)
@@ -635,16 +648,19 @@ import QuartzCore
         click("关闭")
         precondition(app.overlay == nil && findButton("问题反馈", inside: rootView)!.isEnabled)
 
-        // Verify live Japanese UI switching, zero topbar overlap / text clipping, Japanese modals, and switching back to Chinese
-        app.setLanguagePreference(.ja)
+        // Verify 1-click topbar "中/日" toggle to Japanese, right-click language menu, zero topbar overlap / text clipping, Japanese modals, and 1-click toggle back to Chinese
+        let langPill = findButton("中/日", inside: rootView) as! LaunchActionButton
+        precondition(langPill.contextMenuBuilder?().items.count == 3, "language pill right-click menu must expose Follow System / zh-Hans / ja")
+        click("中/日")
         rootView.layoutSubtreeIfNeeded()
-        precondition(AppLanguageManager.current == .ja && app.window.title == "MacOverseas", "live switch to Japanese updates window title")
+        precondition(AppLanguageManager.current == .ja && app.window.title == "MacOverseas", "1-click topbar 中/日 toggle switches to Japanese and updates window title")
 
         let jaTopPills: [NSButton] = [
             findButton("MacGPS 位置", inside: rootView)!,
             findButton("清浄度 72 · 良好", inside: rootView)!,
             findButton("お問合せ", inside: rootView)!,
             findButton("Starで応援", inside: rootView) ?? findButton("応援に感謝", inside: rootView)!,
+            findButton("中/日", inside: rootView)!,
             findButton("その他", inside: rootView)!,
         ]
         precondition(jaTopPills[0].frame.minX >= 84, "Japanese topbar must leave clearance for traffic lights")
@@ -697,8 +713,8 @@ import QuartzCore
         click("閉じる")
         precondition(app.overlay == nil)
 
-        // Switch back to Chinese and verify full restoration
-        app.setLanguagePreference(.zhHans)
+        // 1-click topbar "中/日" toggle back to Chinese and verify full restoration
+        click("中/日")
         rootView.layoutSubtreeIfNeeded()
         precondition(AppLanguageManager.current == .zhHans && app.window.title == "Mac外区伴侣")
         precondition(findButton("MacGPS 定位", inside: rootView) != nil && findButton("问题反馈", inside: rootView) != nil)

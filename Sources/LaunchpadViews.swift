@@ -89,6 +89,11 @@ final class LaunchActionButton: NSButton {
     private(set) var isLoading = false
     private var pendingHide: DispatchWorkItem?
     private var tracking: NSTrackingArea?
+    var contextMenuBuilder: (() -> NSMenu)?
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        contextMenuBuilder?() ?? super.menu(for: event)
+    }
 
     override var isEnabled: Bool { didSet { if !isEnabled { hot = false } } }
     override var title: String {

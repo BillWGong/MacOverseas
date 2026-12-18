@@ -2,6 +2,25 @@
 
 All notable changes to **Mac外区伴侣（MacOverseas）** are documented in this file.
 
+## [Unreleased] - 2026-12-18
+
+### 更新内容
+- **顶栏新增独立「中/日」一键语言切换胶囊（不再藏在二级菜单中）**：
+  - 在主窗口顶栏「给作者鼓励」与「更多 (`…`)」之间新增原生 Liquid Glass **「中/日」** 胶囊按钮（带 `globe` 地球图标）：**左键单击即刻免重启热切简体中文 ↔ 日本語** 并弹出 HUD 反馈；**右键单击**弹出完整三项语言菜单（跟随系统 / 简体中文 / 日本語），原「更多 (`…`)」与菜单栏「操作」入口同步保留。
+  - 主窗口宽度由 `632×396` 微扩至 `700×396`，同步对称重排 6 枚顶栏胶囊（统一 `6px` 间距、左侧 `88px` 红绿灯安全区、右侧 `14px` 留白，顺手为 `纯净度 100 · 极纯净` 放宽至 `150px` 零截断）与 8 枚功能瓷砖（`28px` 左右对称边距、单砖宽 `152px`）。
+
+### 修改内容
+- `Sources/LaunchpadViews.swift`：为 `LaunchActionButton` 新增 `contextMenuBuilder` 与 `menu(for:)` 右键菜单支持。
+- `Sources/main.swift`：新增 `languageButton`（「中/日」）、`toggleLanguageQuickly()`、`updateLanguageButtonMetadata()`，接入入场动效与弹窗禁用态同步，窗口与顶栏/瓷砖按 `700×396` 对称排布。
+- `Tests/LaunchpadTests.swift`：新增顶栏「中/日」一键双向点击热切、右键 3 项语言菜单断言，以及中/日双语全部 6 枚顶栏胶囊零重叠与像素级零截断（含 `纯净度 100 · 极纯净` / `清浄度 100 · 優秀`）回归测试。
+- `README.md`、`README.ja.md`、`CHANGELOG.md`：同步更新中/日文主页语言切换说明与变更记录。
+
+### 原因与踩坑
+- 此前 `632px` 顶栏 5 枚胶囊净宽已达 `489px`，直接塞入第 6 枚胶囊会挤压间距并触发截断；将窗口宽度微扩 `68px` 至 `700px` 后，6 枚顶栏胶囊与下方 4×2 瓷砖网格同步实现左右对称留白与零截断，且现有 `GlassModalOverlay` 全量采用 Auto Layout 居中，零弹窗错位。
+
+### 验证方式
+- `bash build.sh /tmp/MacOverseas-langpill-verify.app`：0 警告通过，19/19 `CompanionCore` 与 Swift↔JS 逐字节一致性单测、Launchpad UI 顶栏「中/日」一键热切/右键菜单/双语 6 胶囊零重叠零截断回归测试、Universal 2（`x86_64` + `arm64`）编译及严格 Ad-hoc 验签全部通过；离线渲染中/日文主界面截图（就绪态 & 待办态）人工逐像素核验无误。
+
 ## [v1.2.0] - 2026-12-18
 
 ### 更新内容

@@ -15,7 +15,7 @@ private final class MenuClosureItem: NSMenuItem {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private let surface = LaunchpadBackdropView(frame: NSRect(x: 0, y: 0, width: 632, height: 396))
+    private let surface = LaunchpadBackdropView(frame: NSRect(x: 0, y: 0, width: 700, height: 396))
     private let defaults: UserDefaults
     private let pasteboard: NSPasteboard
     private let manualDoneKey = "manualCompletedStepsV11"
@@ -139,6 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var cleanlinessButton: LaunchActionButton!
     private var feedbackButton: LaunchActionButton!
     private var starButton: LaunchActionButton!
+    private var languageButton: LaunchActionButton!
     private var moreButton: LaunchActionButton!
     private var tiles: [ScenarioID: LaunchTileButton] = [:]
     private var cachedGitHubStars: Int?
@@ -171,7 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if GlassMotion.enabled {
             window.alphaValue = 0
             surface.layoutSubtreeIfNeeded()
-            let controls: [NSView] = [macGPSButton, cleanlinessButton, feedbackButton, starButton, moreButton, heading, statusBadge]
+            let controls: [NSView] = [macGPSButton, cleanlinessButton, feedbackButton, starButton, languageButton, moreButton, heading, statusBadge]
             for (index, control) in controls.enumerated() {
                 GlassMotion.enter(control, delay: Double(index) * 0.012)
             }
@@ -251,7 +252,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ) { [weak self] _ in
                 self?.showMacGPSModal()
             },
-            92, 8, 118, 29
+            88, 8, 118, 29
         )
         macGPSButton.font = .systemFont(ofSize: 12, weight: .medium)
         macGPSButton.toolTip = L(
@@ -267,7 +268,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ) { [weak self] _ in
                 self?.showProxyCleanlinessModal()
             },
-            218, 8, 146, 29
+            212, 8, 150, 29
         )
         cleanlinessButton.font = .systemFont(ofSize: 12, weight: .medium)
         cleanlinessButton.toolTip = L(
@@ -285,7 +286,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ) { [weak self] _ in
                 self?.showFeedbackModal()
             },
-            372, 8, 92, 29
+            368, 8, 92, 29
         )
         feedbackButton.font = .systemFont(ofSize: 12, weight: .medium)
         feedbackButton.toolTip = L(
@@ -302,7 +303,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ) { [weak self] _ in
                 self?.showStarSupportModal()
             },
-            472, 8, 104, 29
+            466, 8, 104, 29
         )
         starButton.font = .systemFont(ofSize: 12, weight: .medium)
         starButton.toolTip = L(
@@ -310,22 +311,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ja: "無料オープンソースです。GitHub で Star を押して継続開発を応援できます"
         )
 
+        languageButton = grid.place(
+            LaunchActionButton(
+                "中/日",
+                symbol: "globe",
+                symbolTint: .systemIndigo
+            ) { [weak self] _ in
+                self?.toggleLanguageQuickly()
+            },
+            576, 8, 72, 29
+        )
+        languageButton.font = .systemFont(ofSize: 12, weight: .medium)
+        languageButton.contextMenuBuilder = { [weak self] in
+            self?.buildLanguageMenu() ?? NSMenu()
+        }
+        updateLanguageButtonMetadata()
+
         moreButton = grid.place(
             LaunchActionButton(L("更多", ja: "その他"), symbol: "ellipsis", iconOnly: true) { [weak self] sender in
                 self?.showMoreMenu(sender)
             },
-            584, 8, 34, 29
+            654, 8, 32, 29
         )
-        heading = grid.addText(L("你要解锁什么？", ja: "何を有効にしますか？"), 26, 46, 390, 34, size: 23, weight: .bold, alignment: .left)
+        heading = grid.addText(L("你要解锁什么？", ja: "何を有効にしますか？"), 28, 46, 440, 34, size: 23, weight: .bold, alignment: .left)
         statusBadge = GlassBadgePill(text: L("正在体检…", ja: "診断中…"), tint: .secondaryLabelColor, fontSize: 10.5)
-        grid.place(statusBadge, 26, 80, 110, 20)
+        grid.place(statusBadge, 28, 80, 110, 20)
         statusBadge.setLoading(true)
 
         batchAIButton = grid.place(
             LaunchActionButton(L("交给 AI 全搞定", ja: "AI におまかせ"), symbol: "sparkles", primary: true) { [weak self] _ in
                 self?.handoffToAI(nil)
             },
-            452, 48, 154, 36
+            518, 48, 154, 36
         )
         batchAIButton.toolTip = L(
             "一键打包所有未完成待办，复制后发给电脑上的 AI 帮你全办完 (⇧⌘P)",
@@ -337,7 +354,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for (i, scenario) in ScenarioID.allCases.enumerated() {
             let tile = LaunchTileButton(scenario, index: i) { [weak self] in self?.openTile(scenario) }
             tile.toolTip = scenario.tileCaption
-            grid.place(tile, 25 + CGFloat(i % 4) * 148, 114 + CGFloat(i / 4) * 134, 138, 122)
+            grid.place(tile, 28 + CGFloat(i % 4) * 164, 114 + CGFloat(i / 4) * 134, 152, 122)
             tiles[scenario] = tile
         }
     }
@@ -348,6 +365,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         cleanlinessButton.setLoading(cleanlinessButton.isLoading)
         overlay?.updateBusyIndicator()
         updateStarRepoBadgeUI()
+    }
+
+    private func updateLanguageButtonMetadata() {
+        languageButton?.setAccessibilityLabel(
+            L("切换语言：中/日（当前简体中文）", ja: "言語切替：中/日（現在日本語）")
+        )
+        languageButton?.toolTip = L(
+            "一键切换为日本語（当前：简体中文；右键或在「…」菜单可设为跟随系统）",
+            ja: "ワンクリックで简体中文に切替（現在：日本語・右クリックまたは「…」でシステム言語連動）"
+        )
+    }
+
+    private func toggleLanguageQuickly() {
+        let next: AppLanguagePreference = AppLanguageManager.current == .ja ? .zhHans : .ja
+        setLanguagePreference(next)
     }
 
     private func buildLanguageMenu() -> NSMenu {
@@ -395,6 +427,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             "免费开源项目，去 GitHub 给作者点一颗 Star 支持持续更新",
             ja: "無料オープンソースです。GitHub で Star を押して継続開発を応援できます"
         )
+        updateLanguageButtonMetadata()
         moreButton?.setAccessibilityLabel(L("更多", ja: "その他"))
         moreButton?.toolTip = L("更多", ja: "その他")
         batchAIButton?.updateAppearance(title: L("交给 AI 全搞定", ja: "AI におまかせ"))
@@ -648,6 +681,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         cleanlinessButton.isEnabled = !checking
         feedbackButton.isEnabled = true
         starButton.isEnabled = true
+        languageButton.isEnabled = true
         moreButton.isEnabled = true
         batchAIButton.isEnabled = !checking && state?.pendingScenarios.isEmpty == false
         window.makeFirstResponder(nil)
@@ -670,6 +704,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         cleanlinessButton.isEnabled = false
         feedbackButton.isEnabled = false
         starButton.isEnabled = false
+        languageButton.isEnabled = false
         moreButton.isEnabled = false
         surface.grid.setAccessibilityHidden(true)
         let modal = GlassModalOverlay(over: surface, width: width, height: height, allowDismiss: allowDismiss) { [weak self] in
