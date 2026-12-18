@@ -2,22 +2,24 @@
 
 All notable changes to **Mac外区伴侣（MacOverseas）** are documented in this file.
 
-## [Unreleased] - 2026-12-18
+## [v1.2.3] - 2026-12-18
 
 ### 更新内容
+- **正式发布 `v1.2.3`（build `7`，Universal 2 DMG + ZIP + SHA-256，统一顶栏 Star 按钮文案为「鼓励作者」）**：
+  - 升级版本号至 `v1.2.3`（`CFBundleVersion=7`），同步刷新 `README.md`、`README.ja.md`、首页蓝底下载按钮图（`assets/btn-download.png`）与内置版本号常量（`Sources/NetworkProber.swift`）。
 - **统一顶栏右上角 Star 胶囊文案为「鼓励作者」**：
   - 将顶栏按钮在未点击与已点击 Star 两种状态下统一显示为「鼓励作者」（日语统一显示为「Starで応援」），不再在点击后切换为「感谢鼓励」/「応援に感謝」，同时继续通过空心/实心橙色星标（`star` / `star.fill`）区分状态并保留已 Star 防打扰标记。
 
 ### 修改内容
+- `Info.plist`、`Sources/NetworkProber.swift`、`assets/btn-download.png`、`README.md`、`README.ja.md`、`CHANGELOG.md`：升版 `v1.2.3`（`build 7`）并刷新首页下载按钮。
 - `Sources/main.swift`：新增 `AppDelegate.starButtonTitle` 统一初始化、热切语言及点击打开 GitHub 后的顶栏 Star 胶囊标题。
 - `Tests/LaunchpadTests.swift`：更新顶栏按钮断言并新增 `hasStarredAuthorV11 = true` 场景下中/日双语保持「鼓励作者」/「Starで応援」的回归测试。
-- `CHANGELOG.md`：记录本次文案调整。
 
 ### 原因与踩坑
 - 原先点击一次 Star 按钮后，顶栏永久变为「感谢鼓励」，不仅在截图/演示时容易误解按钮用途，也与「问题反馈」四字动词结构不对称；统一为四字「鼓励作者」并保留星标实心变化更直观克制。
 
 ### 验证方式
-- `bash build.sh /tmp/MacOverseas-verify.app`：规则同步、20 项 `CompanionCore` / Swift↔JS 一致性单测、Launchpad UI 单测（含已 Star 状态回归校验）、Universal 2 编译及严格 Ad-hoc 验签全部通过。
+- `bash Tools/package.sh`（`v1.2.3` 正式打包）：`plutil -lint Info.plist` OK，20/20 `CompanionCore` 与 Swift↔JS 一致性单测、Launchpad UI 单测（含已 Star 状态回归校验）、Universal 2（`x86_64` + `arm64`）编译、严格 Ad-hoc 验签、`hdiutil verify` DMG 完整性校验及 GitHub Release `v1.2.3` 3 份附件（`.dmg`/`.zip`/`SHA256.txt`）上传核对全部通过。
 
 ## [v1.2.2] - 2026-12-18
 
