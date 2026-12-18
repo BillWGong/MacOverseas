@@ -1,3 +1,6 @@
+> [!NOTE]
+> **最新动态**：作者正在测试 **macOS 27.3** 相关功能，即将发版，敬请期待。
+
 <div align="center">
 
 <img src="assets/icon.png" alt="Mac外区伴侣图标" width="96" />

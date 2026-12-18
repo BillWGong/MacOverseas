@@ -1,3 +1,6 @@
+> [!NOTE]
+> **最新情報**：開発者は現在 **macOS 27.3** 関連機能のテストを進めており、まもなく新バージョンをリリース予定です。
+
 <div align="center">
 
 <img src="assets/icon.png" alt="MacOverseas アプリアイコン" width="96" />

@@ -2,6 +2,21 @@
 
 All notable changes to **Mac外区伴侣（MacOverseas）** are documented in this file.
 
+## [Unreleased] - 2026-12-18
+
+### 更新内容
+- **中/日文项目主页顶部新增 macOS 27.3 测试与即将发版提示**：在 `README.md` 与 `README.ja.md` 顶部醒目位置添加 GitHub `[!NOTE]` 公告横幅，说明作者正在测试 macOS 27.3 相关功能并即将发布新版本。
+
+### 修改内容
+- `README.md`、`README.ja.md`：顶部新增双语 `> [!NOTE]` 测试与发版预告横幅（待新版本发布后可直接移除）。
+- `CHANGELOG.md`：补充本次主页公告变更留档。
+
+### 原因与踩坑
+- 放在 `<div align="center">` 首屏主视觉之前采用 GitHub 原生 `[!NOTE]` 提示框，确保桌面端与移动端均首屏直见、兼容深浅色模式，且不破坏居中头图排版结构。
+
+### 验证方式
+- 核对 `README.md`、`README.ja.md` 与 `CHANGELOG.md` 的 `git diff` 格式及双语一致性，推送至 `origin/main` 后确认 GitHub 主页正常显示。
+
 ## [v1.2.3] - 2026-12-18
 
 ### 更新内容
