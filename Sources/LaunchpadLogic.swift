@@ -56,6 +56,7 @@ enum LaunchTileStatus: Equatable {
     case unsupported
     case recovery
     case bridgeRunning
+    case bridgeNeedsUpgrade
     case bridgeNeedsQwen
     case bridgeStopped
     case bridgeReady
@@ -71,6 +72,7 @@ enum LaunchTileStatus: Equatable {
         case .unsupported: return L("暂不支持", ja: "非対応")
         case .recovery: return L("一键还原", ja: "ワンクリック復元")
         case .bridgeRunning: return L("运行中", ja: "稼働中")
+        case .bridgeNeedsUpgrade: return L("需更新组件", ja: "更新あり")
         case .bridgeNeedsQwen: return L("待开千问", ja: "Qwen 未有効")
         case .bridgeStopped: return L("未运行", ja: "停止中")
         case .bridgeReady: return L("免 SIP 可用", ja: "SIP 不要")
@@ -146,10 +148,13 @@ struct LaunchpadState {
         let qb = snapshot.qwenBridge
         if qb.running {
             if !qb.certTrusted || !qb.hostsActive { return .bridgeStopped }
+            if snapshot.qwenBridgeHelperOutdated { return .bridgeNeedsUpgrade }
             if snapshot.systemQwenExtension == .disabled { return .bridgeNeedsQwen }
             return .bridgeRunning
         }
-        if qb.installed { return .bridgeStopped }
+        if qb.installed {
+            return snapshot.qwenBridgeHelperOutdated ? .bridgeNeedsUpgrade : .bridgeStopped
+        }
         if snapshot.isEligibleForQwenBridgeUI { return .bridgeReady }
         if !snapshot.isAppleSilicon || (!snapshot.supportsChinaAITrackOS && !snapshot.eligibility.isChinaAITrackActive) {
             return .bridgeOSOnly

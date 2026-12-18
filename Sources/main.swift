@@ -48,6 +48,22 @@ private final class ClosureSmallButton: NSButton {
     @objc private func handleClick() { onClick?() }
 }
 
+private final class ClosureCheckBox: NSButton {
+    var onToggle: ((Bool) -> Void)?
+    init(title: String, on: Bool) {
+        super.init(frame: .zero)
+        setButtonType(.switch)
+        self.title = title
+        controlSize = .small
+        font = .systemFont(ofSize: 12)
+        state = on ? .on : .off
+        target = self
+        action = #selector(handleToggle)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    @objc private func handleToggle() { onToggle?(state == .on) }
+}
+
 private final class ModalFieldEndEditingDelegate: NSObject, NSTextFieldDelegate {
     var onEndEditing: ((NSTextField) -> Void)?
     func controlTextDidEndEditing(_ obj: Notification) {
@@ -210,6 +226,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.defaults = defaults
         self.pasteboard = pasteboard
         AppLanguageManager.syncFromDefaults(defaults)
+        LocalSystemInspector.expectedQwenBridgeHelperSHA256Provider = { expectedQwenBridgeHelperSHA256 }
         super.init()
     }
 
@@ -712,6 +729,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for (index, tileID) in LaunchpadTileID.allCases.enumerated() {
             tiles[tileID]?.setStatus(nextState.status(forTile: tileID), delay: Double(index) * 0.026)
         }
+        if let qbTile = tiles[.qwenBridge] {
+            if snapshot.qwenBridge.running && !snapshot.qwenBridge.model.isEmpty {
+                qbTile.toolTip = "\(LaunchpadTileID.qwenBridge.tileCaption) · \(snapshot.qwenBridge.model)"
+            } else {
+                qbTile.toolTip = LaunchpadTileID.qwenBridge.tileCaption
+            }
+        }
 
         let clean = nextState.cleanlinessReport
         let wasLoading = cleanlinessButton.isLoading
@@ -880,7 +904,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func openQwenBridgeTile() {
         guard !checking, !busyOperation, let state else { NSSound.beep(); return }
         switch state.status(forTile: .qwenBridge) {
-        case .bridgeRunning, .bridgeNeedsQwen, .bridgeStopped, .bridgeReady:
+        case .bridgeRunning, .bridgeNeedsUpgrade, .bridgeNeedsQwen, .bridgeStopped, .bridgeReady:
             showQwenBridgeModal()
         case .bridgeOSOnly:
             showNotice(
@@ -914,7 +938,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch state.status(for: scenario) {
         case .checking:
             return
-        case .bridgeRunning, .bridgeNeedsQwen, .bridgeStopped, .bridgeReady, .bridgeOSOnly, .bridgeNotNeeded:
+        case .bridgeRunning, .bridgeNeedsUpgrade, .bridgeNeedsQwen, .bridgeStopped, .bridgeReady, .bridgeOSOnly, .bridgeNotNeeded:
             openQwenBridgeTile()
             return
         case .available:
@@ -1675,10 +1699,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             22, 14, 490, 22, size: 15.5, weight: .semibold, alignment: .left
         )
 
-        let needsSystemQwenEnable = status.isHealthy && snap?.systemQwenExtension == .disabled
+        let needsHelperUpgrade = status.installed && (snap?.qwenBridgeHelperOutdated == true)
+        let needsSystemQwenEnable = !needsHelperUpgrade && status.isHealthy && snap?.systemQwenExtension == .disabled
         let subtitle: String
         let subColor: NSColor
-        if needsSystemQwenEnable {
+        if needsHelperUpgrade {
+            subtitle = L(
+                "⚠ 检测到新版桥接组件，点下方「升级并热更新」原地替换（保留配置与 CA）",
+                ja: "⚠ 新版コンポーネントあり。「更新して反映」で設定と CA を維持したまま更新"
+            )
+            subColor = .systemOrange
+        } else if needsSystemQwenEnable {
             subtitle = L(
                 "⚠ 桥接已运行，还差 1 步：去系统设置开启并登录「千问」",
                 ja: "⚠ 稼働中・あと 1 歩：設定で Qwen をオン＆サインイン"
@@ -1704,7 +1735,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             subColor = .secondaryLabelColor
         }
         let subField = NSTextField(labelWithString: subtitle)
-        subField.font = .systemFont(ofSize: 11.5, weight: (status.running || needsSystemQwenEnable) ? .medium : .regular)
+        subField.font = .systemFont(ofSize: 11.5, weight: (status.running || needsSystemQwenEnable || needsHelperUpgrade) ? .medium : .regular)
         subField.textColor = subColor
         subField.lineBreakMode = .byTruncatingTail
         body.place(subField, 22, 39, needsSystemQwenEnable ? 380 : 516, 18)
@@ -1743,7 +1774,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let providers = QwenBridgeProviderID.allCases
         let formats = QwenBridgeAPIFormat.allCases
-        let imageModes = QwenBridgeImageMode.allCases
+        let imageModes: [QwenBridgeImageMode] = [.followChat, .openai, .gemini, .grok, .disabled]
 
         let rawSavedProvider = QwenBridgeProviderID(rawValue: status.provider) ?? .openai
         // If a saved official provider used a non-official relay URL, show it under Custom/Relay so the URL stays editable.
@@ -1753,7 +1784,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ? .custom
             : rawSavedProvider
         let currentFormat = QwenBridgeAPIFormat(rawValue: status.apiFormat) ?? currentProvider.defaultAPIFormat
-        let currentImageMode = QwenBridgeImageMode(rawValue: status.imageMode) ?? .followChat
+        let rawSavedImageMode = QwenBridgeImageMode(rawValue: status.imageMode) ?? .followChat
+        let currentImageMode: QwenBridgeImageMode = (!status.enableImage)
+            ? .disabled
+            : (rawSavedImageMode == .custom ? .followChat : rawSavedImageMode)
 
         makeLabel(L("服务商", ja: "提供元"), 16, 66, 56)
         let providerPopup = ClosurePopUpButton(frame: .zero, pullsDown: false)
@@ -1799,11 +1833,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         body.place(switchRelayBtn, 446, 97, 92, 23)
 
         makeLabel("API Key", 16, 130, 56)
-        let apiKeyField = NSSecureTextField(string: "")
+        let savedLocalKey = QwenBridgeClientKeyStore.load(provider: currentProvider, baseURL: initialBaseURL) ?? ""
+        let apiKeyField = NSSecureTextField(string: savedLocalKey)
         apiKeyField.controlSize = .small
         apiKeyField.font = .monospacedSystemFont(ofSize: 11.5, weight: .regular)
         apiKeyField.placeholderString = status.hasAPIKey
-            ? L("已加密保存（留空不变）", ja: "保存済み（空欄で維持）")
+            ? L("已保存（留空沿用旧 Key）", ja: "保存済み（空欄で維持）")
             : L("粘贴你的 API Key", ja: "API Key を入力")
         body.place(apiKeyField, 78, 129, 186, 23)
 
@@ -1833,7 +1868,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .openai: "OpenAI (gpt-image)",
             .gemini: "Google Gemini",
             .grok: "xAI Grok",
-            .custom: L("自定义兼容", ja: "カスタム互換"),
             .disabled: L("关闭画图", ja: "画像生成オフ"),
         ]
         for m in imageModes { imageModePopup.addItem(withTitle: imgModeTitles[m] ?? m.rawValue) }
@@ -1851,10 +1885,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }()
         let imageModelCombo = makeModelCombo(
-            value: status.imageModel.isEmpty ? currentProvider.defaultImageModel : status.imageModel,
+            value: currentImageMode == .disabled ? "" : (status.imageModel.isEmpty ? currentProvider.defaultImageModel : status.imageModel),
             items: initialImgPresets,
             placeholder: L("留空按服务商默认", ja: "空欄で既定モデル")
         )
+        imageModelCombo.isEnabled = (currentImageMode != .disabled)
         body.place(imageModelCombo, 330, 161, 208, 23)
 
         func setComboItems(_ combo: NSComboBox, items: [String]) {
@@ -1864,11 +1899,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             combo.stringValue = current
         }
 
-        func makeCheck(_ title: String, on: Bool, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat) -> NSButton {
-            let cb = NSButton(checkboxWithTitle: title, target: nil, action: nil)
-            cb.controlSize = .small
-            cb.font = .systemFont(ofSize: 12)
-            cb.state = on ? .on : .off
+        func makeCheck(_ title: String, on: Bool, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat) -> ClosureCheckBox {
+            let cb = ClosureCheckBox(title: title, on: on)
             body.place(cb, x, y, w, 19)
             return cb
         }
@@ -1876,7 +1908,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let chatCB = makeCheck(L("Siri 对话与追问", ja: "Siri 会話・追質問"), on: status.enableChat, 22, 196, 166)
         let composeCB = makeCheck(L("写作工具「撰写」", ja: "作文ツール「作成」"), on: status.enableCompose, 196, 196, 166)
         let visionCB = makeCheck(L("视觉智能识图", ja: "ビジュアル認識"), on: status.enableVision, 370, 196, 168)
-        let imageCB = makeCheck(L("AI 画图与改图", ja: "AI 画像生成・編集"), on: status.enableImage, 22, 220, 166)
+        let imageCB = makeCheck(L("AI 画图与改图", ja: "AI 画像生成・編集"), on: currentImageMode != .disabled, 22, 220, 166)
         let webCB = makeCheck(L("联网搜索引用", ja: "Web 検索・出典"), on: status.enableWebSearch, 196, 220, 166)
         let acctCB = makeCheck(L("设置页显示模型名", ja: "設定にモデル名表示"), on: status.enableAccountLabel, 370, 220, 168)
 
@@ -1908,6 +1940,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 lastAutoFetchSignature = ""
                 if let fIdx = formats.firstIndex(of: p.defaultAPIFormat) { formatPopup.selectItem(at: fIdx) }
                 baseURLField.stringValue = isCustom ? "" : p.defaultBaseURL
+                apiKeyField.stringValue = QwenBridgeClientKeyStore.load(provider: p, baseURL: isCustom ? "" : p.defaultBaseURL) ?? ""
                 setComboItems(modelCombo, items: p.presetChatModels)
                 modelCombo.stringValue = isCustom ? "" : p.defaultModel
                 if imageModes[max(0, imageModePopup.indexOfSelectedItem)] == .followChat {
@@ -1942,9 +1975,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             applyProviderUIState(p, resetFields: true, focusURL: p == .custom)
         }
 
-        imageModePopup.onSelectionChange = { idx in
-            guard idx >= 0 && idx < imageModes.count else { return }
-            switch imageModes[idx] {
+        func syncImageModeUI(_ mode: QwenBridgeImageMode, resetModel: Bool) {
+            let enabled = (mode != .disabled)
+            imageCB.state = enabled ? .on : .off
+            imageModelCombo.isEnabled = enabled
+            guard resetModel else { return }
+            switch mode {
             case .followChat:
                 let p = providers[max(0, providerPopup.indexOfSelectedItem)]
                 setComboItems(imageModelCombo, items: p.presetImageModels)
@@ -1961,6 +1997,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case .custom, .disabled:
                 setComboItems(imageModelCombo, items: [])
                 imageModelCombo.stringValue = ""
+            }
+        }
+
+        imageModePopup.onSelectionChange = { idx in
+            guard idx >= 0 && idx < imageModes.count else { return }
+            syncImageModeUI(imageModes[idx], resetModel: true)
+        }
+
+        imageCB.onToggle = { isOn in
+            if !isOn {
+                if let disabledIdx = imageModes.firstIndex(of: .disabled) {
+                    imageModePopup.selectItem(at: disabledIdx)
+                }
+                syncImageModeUI(.disabled, resetModel: true)
+            } else {
+                let curMode = imageModes[max(0, imageModePopup.indexOfSelectedItem)]
+                let target: QwenBridgeImageMode = (curMode == .disabled) ? .followChat : curMode
+                if let idx = imageModes.firstIndex(of: target) {
+                    imageModePopup.selectItem(at: idx)
+                }
+                syncImageModeUI(target, resetModel: true)
             }
         }
 
@@ -1981,13 +2038,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             if rawKey.isEmpty {
                 if !silent {
-                    testLabel.textColor = status.hasAPIKey ? .systemOrange : .systemRed
-                    testLabel.stringValue = status.hasAPIKey
-                        ? L("API Key 受 root 0600 保护；如需拉取模型请在左侧粘贴一次 Key。", ja: "API Key は保護中のため、モデル取得時は左欄へ貼り付けてください。")
-                        : L("请先粘贴 API Key，再自动检测可用模型。", ja: "先に API Key を入力してからモデルを取得してください。")
+                    testLabel.textColor = .systemOrange
+                    testLabel.stringValue = L("请先在左侧粘贴一次 API Key，填入后自动记住，以后拉取模型与测连免重填。", ja: "先に API Key を入力してください（自動保存され次回から再入力不要です）。")
                 }
                 return
             }
+            QwenBridgeClientKeyStore.save(apiKey: rawKey, provider: p, baseURL: rawURL)
             var probeCfg = QwenBridgeConfig.defaultConfig
             probeCfg.provider = p
             probeCfg.apiFormat = f
@@ -2051,6 +2107,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let fieldDelegate = ModalFieldEndEditingDelegate()
         fieldDelegate.onEndEditing = { field in
             if field === apiKeyField || field === baseURLField {
+                let p = providers[max(0, providerPopup.indexOfSelectedItem)]
+                let u = (p == .custom) ? baseURLField.stringValue : p.defaultBaseURL
+                let k = apiKeyField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !k.isEmpty {
+                    QwenBridgeClientKeyStore.save(apiKey: k, provider: p, baseURL: u)
+                } else if field === baseURLField, let saved = QwenBridgeClientKeyStore.load(provider: p, baseURL: u) {
+                    apiKeyField.stringValue = saved
+                }
                 fetchModelsHandler?(true)
             }
         }
@@ -2107,18 +2171,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
         }
 
-        let runTest: () -> Void = {
+        let runTest: (NSButton) -> Void = { [weak body] sender in
             guard let cfg = collectConfig() else { return }
+            let origTitle = sender.title
+            if !cfg.apiKey.isEmpty {
+                QwenBridgeClientKeyStore.save(apiKey: cfg.apiKey, provider: cfg.provider, baseURL: cfg.baseURL)
+            }
             if cfg.keepExistingAPIKey && cfg.apiKey.isEmpty {
-                testLabel.textColor = .systemOrange
-                testLabel.stringValue = L("API Key 保存在 root 0600 配置中；如需测试连通请在上方重新粘贴一次 Key（免密码直测）。", ja: "API Key は root 0600 保護中のため、接続テスト時は上に Key を貼り付けて実行してください。")
+                guard status.isHealthy else {
+                    testLabel.textColor = .systemOrange
+                    testLabel.stringValue = L("请先在上方粘贴一次 API Key（填入后自动记住，以后测连与拉模型免重填）。", ja: "先に API Key を一度入力してください（自動保存され次回から再入力不要です）。")
+                    return
+                }
+                sender.isEnabled = false
+                sender.title = L("测试中…", ja: "テスト中…")
+                testLabel.textColor = .secondaryLabelColor
+                testLabel.stringValue = L("正在通过本机 443 桥接实测全链路（CA 信任 + 已存 Key + \(cfg.effectiveModel)）…", ja: "ローカル 443 ブリッジ経由で全経路テスト中（\(cfg.effectiveModel)）…")
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let res = BuiltInQwenBridgeRunner.testLocalBridgeEndToEnd(modelLabel: cfg.effectiveModel)
+                    DispatchQueue.main.async {
+                        guard body != nil else { return }
+                        sender.isEnabled = true
+                        sender.title = origTitle
+                        testLabel.textColor = res.ok ? .systemGreen : .systemRed
+                        testLabel.stringValue = (res.ok ? "✓ " : "✗ ") + res.summary
+                    }
+                }
                 return
             }
+            sender.isEnabled = false
+            sender.title = L("测试中…", ja: "テスト中…")
             testLabel.textColor = .secondaryLabelColor
             testLabel.stringValue = L("正在直连测试 \(cfg.provider.shortLabel) · \(cfg.effectiveModel)…", ja: "\(cfg.provider.shortLabel) · \(cfg.effectiveModel) へ接続テスト中…")
             DispatchQueue.global(qos: .userInitiated).async {
                 let res = BuiltInQwenBridgeRunner.testConnection(config: cfg)
                 DispatchQueue.main.async {
+                    guard body != nil else { return }
+                    sender.isEnabled = true
+                    sender.title = origTitle
                     testLabel.textColor = res.ok ? .systemGreen : .systemRed
                     testLabel.stringValue = (res.ok ? "✓ " : "✗ ") + res.summary
                 }
@@ -2127,12 +2217,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if status.installed {
             body.place(
-                LaunchActionButton(L("测试连通", ja: "接続テスト"), symbol: "antenna.radiowaves.left.and.right") { _ in runTest() },
+                LaunchActionButton(L("测试连通", ja: "接続テスト"), symbol: "antenna.radiowaves.left.and.right") { sender in runTest(sender) },
                 22, 300, 122, 36
             )
+            let primarySaveTitle: String = {
+                if needsHelperUpgrade { return L("升级并热更新", ja: "更新して反映") }
+                return status.running ? L("保存并热更新", ja: "保存して反映") : L("重新启用桥接", ja: "ブリッジを再起動")
+            }()
             body.place(
                 LaunchActionButton(
-                    status.running ? L("保存并热更新", ja: "保存して反映") : L("重新启用桥接", ja: "ブリッジを再起動"),
+                    primarySaveTitle,
                     symbol: "checkmark.shield.fill",
                     primary: true
                 ) { [weak self] _ in
@@ -2149,7 +2243,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
         } else {
             body.place(
-                LaunchActionButton(L("测试连通（免密码）", ja: "接続テスト"), symbol: "antenna.radiowaves.left.and.right") { _ in runTest() },
+                LaunchActionButton(L("测试连通（免密码）", ja: "接続テスト"), symbol: "antenna.radiowaves.left.and.right") { sender in runTest(sender) },
                 22, 300, 166, 36
             )
             body.place(
@@ -2163,12 +2257,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func executeQwenBridgeInstallOrUpdate(config: QwenBridgeConfig, isUpdate: Bool) {
+        if !config.apiKey.isEmpty {
+            QwenBridgeClientKeyStore.save(apiKey: config.apiKey, provider: config.provider, baseURL: config.baseURL)
+        }
         busyOperation = true
         showBusyModal(
             title: isUpdate
                 ? L("正在热更新千问桥接配置…", ja: "Qwen ブリッジ設定を更新中…")
                 : L("正在启用免关 SIP 千问桥接…", ja: "SIP 不要 Qwen ブリッジを導入中…"),
-            detail: L("请在弹窗中确认管理员授权与本机限定 CA 信任（仅限千问 3 域名，绝不影响其他站点）。", ja: "ダイアログで管理者認証とローカル限定 CA の信頼を許可してください（Qwen 3 ドメイン限定）。")
+            detail: isUpdate
+                ? L("请在弹窗中确认管理员授权以更新配置并热重载本地服务。", ja: "ダイアログで管理者認証を許可し、設定を更新・反映してください。")
+                : L("首次启用将依次弹出 2 次系统认证（① 管理员密码安装服务、② 指纹/密码信任仅限千问 3 域名的本地 CA）。", ja: "初回は 2 回の認証（① 管理者認証で導入、② Qwen 3 ドメイン限定 CA の信頼許可）が順に開きます。")
         )
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let outcome = isUpdate

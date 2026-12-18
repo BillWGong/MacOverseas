@@ -103,7 +103,8 @@ func makeSnapshot(
     eligibilityLockedFiles: [EligibilityLockedFile] = [],
     probes: NetworkProbeSnapshot = makeProbes(),
     qwenBridge: QwenBridgePublicStatus = .notInstalled,
-    systemQwenExtension: SystemQwenExtensionState = .unknown
+    systemQwenExtension: SystemQwenExtensionState = .unknown,
+    qwenBridgeHelperOutdated: Bool = false
 ) -> SystemEnvironmentSnapshot {
     SystemEnvironmentSnapshot(
         hardwareModel: "Mac15,9",
@@ -132,7 +133,8 @@ func makeSnapshot(
         eligibilityLockedFiles: eligibilityLockedFiles,
         probes: probes,
         qwenBridge: qwenBridge,
-        systemQwenExtension: systemQwenExtension
+        systemQwenExtension: systemQwenExtension,
+        qwenBridgeHelperOutdated: qwenBridgeHelperOutdated
     )
 }
 
@@ -1235,6 +1237,26 @@ test("System Settings Qwen extension state parser & QwenBridge step2 guidance wo
     let evEnabled = ScenarioEvaluator.evaluate(.chatgptExtension, snapshot: snapEnabled, probesLoading: false)
     expect(evEnabled.readiness == .ready && evEnabled.steps.first(where: { $0.id == "gpt.step2" })?.completed == true, "healthy bridge + enabled System Qwen must auto-complete gpt.step2")
     expect(CompanionPromptGenerator.diagnosticReport(snapshot: snapEnabled, appVersion: "test").contains("SystemQwen=enabled"), "diagnostic report must include SystemQwen=enabled")
+
+    // 5. Zero-sudo installed helper outdated SHA-256 detection & diagnostic report flag
+    let tmpHelper = FileManager.default.temporaryDirectory.appendingPathComponent("macoverseas-helper-sha-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: tmpHelper) }
+    try! Data("hello-helper".utf8).write(to: tmpHelper)
+    // SHA-256 of "hello-helper"
+    let shaProc = Process()
+    let shaPipe = Pipe()
+    shaProc.executableURL = URL(fileURLWithPath: "/usr/bin/shasum")
+    shaProc.arguments = ["-a", "256", tmpHelper.path]
+    shaProc.standardOutput = shaPipe
+    try! shaProc.run()
+    let exactSHA = String(decoding: shaPipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).split(separator: " ").first.map(String.init) ?? ""
+    shaProc.waitUntilExit()
+    expect(!LocalSystemInspector.isInstalledQwenBridgeHelperOutdated(installedPath: tmpHelper.path, expectedSHA256: exactSHA), "matching helper SHA-256 must not be marked outdated")
+    expect(LocalSystemInspector.isInstalledQwenBridgeHelperOutdated(installedPath: tmpHelper.path, expectedSHA256: String(repeating: "a", count: 64)), "mismatched helper SHA-256 must be marked outdated")
+    expect(LocalSystemInspector.isInstalledQwenBridgeHelperOutdated(installedPath: tmpHelper.path + ".missing", expectedSHA256: exactSHA), "missing installed helper must be marked outdated")
+    expect(!LocalSystemInspector.isInstalledQwenBridgeHelperOutdated(installedPath: tmpHelper.path, expectedSHA256: nil), "nil expected SHA-256 must gracefully return false")
+    let outdatedSnap = makeSnapshot(region: .chinaMainland(code: "CH/A"), eligibility: cnElig, qwenBridge: healthyBridge, systemQwenExtension: .enabled, qwenBridgeHelperOutdated: true)
+    expect(CompanionPromptGenerator.diagnosticReport(snapshot: outdatedSnap, appVersion: "test").contains("HelperOutdated=true"), "diagnostic report must flag HelperOutdated=true")
 }
 
 print("\(passed) CompanionCore & Swift<->JS parity tests passed.")

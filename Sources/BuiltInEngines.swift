@@ -747,6 +747,82 @@ enum BuiltInQwenBridgeOutcome: Equatable {
     case failed(String)
 }
 
+enum QwenBridgeClientKeyStore {
+    /// Overridable in unit tests so tests never touch the user's real Application Support directory.
+    static var testStorageURL: URL?
+
+    private struct Payload: Codable {
+        var bySlot: [String: String]
+    }
+
+    static var storageURL: URL {
+        if let testStorageURL { return testStorageURL }
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
+        return appSupport
+            .appendingPathComponent("MacOverseas", isDirectory: true)
+            .appendingPathComponent("qwenbridge-client.json")
+    }
+
+    private static func normalizedSlotURL(_ raw: String) -> String {
+        raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            .lowercased()
+    }
+
+    private static func readPayload() -> Payload {
+        guard let data = try? Data(contentsOf: storageURL),
+              let payload = try? JSONDecoder().decode(Payload.self, from: data) else {
+            return Payload(bySlot: [:])
+        }
+        return payload
+    }
+
+    private static func writePayload(_ payload: Payload) {
+        let url = storageURL
+        let dir = url.deletingLastPathComponent()
+        let fm = FileManager.default
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        guard let data = try? JSONEncoder().encode(payload) else { return }
+        let tmp = dir.appendingPathComponent(".qwenbridge-client-\(UUID().uuidString).tmp")
+        fm.createFile(atPath: tmp.path, contents: data, attributes: [.posixPermissions: 0o600])
+        chmod(tmp.path, 0o600)
+        if rename(tmp.path, url.path) != 0 {
+            try? fm.removeItem(at: tmp)
+        } else {
+            chmod(url.path, 0o600)
+        }
+    }
+
+    static func save(apiKey: String, provider: QwenBridgeProviderID, baseURL: String) {
+        let trimmed = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        var payload = readPayload()
+        let normURL = normalizedSlotURL(baseURL)
+        if !normURL.isEmpty {
+            payload.bySlot["\(provider.rawValue)|\(normURL)"] = trimmed
+        }
+        payload.bySlot[provider.rawValue] = trimmed
+        writePayload(payload)
+    }
+
+    static func load(provider: QwenBridgeProviderID, baseURL: String) -> String? {
+        let payload = readPayload()
+        let normURL = normalizedSlotURL(baseURL)
+        if !normURL.isEmpty, let exact = payload.bySlot["\(provider.rawValue)|\(normURL)"], !exact.isEmpty {
+            return exact
+        }
+        if let byProvider = payload.bySlot[provider.rawValue], !byProvider.isEmpty {
+            return byProvider
+        }
+        return nil
+    }
+
+    static func clearAll() {
+        try? FileManager.default.removeItem(at: storageURL)
+    }
+}
+
 enum BuiltInQwenBridgeRunner {
     private static let stageAndRun = #"""
     set -eu
@@ -845,7 +921,11 @@ enum BuiltInQwenBridgeRunner {
                 ja: "MacOverseas は Qwen ブリッジの停止、ローカル限定 CA の削除、/etc/hosts の復元のために管理者権限を必要とします。"
             )
             let (code, output) = try executeHelper(promptText: promptText, args: ["uninstall", "--skip-trust-remove"])
-            return parseOutput(command: "uninstall", exitCode: code, rawOutput: output)
+            let outcome = parseOutput(command: "uninstall", exitCode: code, rawOutput: output)
+            if case .uninstalled = outcome {
+                QwenBridgeClientKeyStore.clearAll()
+            }
+            return outcome
         } catch {
             return .failed(error.localizedDescription)
         }
@@ -853,6 +933,91 @@ enum BuiltInQwenBridgeRunner {
 
     static func testConnection(config: QwenBridgeConfig) -> (ok: Bool, summary: String) {
         QwenBridgeLLMClient.testConnection(config: config)
+    }
+
+    /// Runs a zero-sudo end-to-end probe against the live local 443 QwenBridge daemon
+    /// (`https://prod-yabuli.qianwen.com/v1/sessions/responses`), verifying system CA trust,
+    /// TLS handshake, saved root `0600` API Key, and upstream model reply in one shot.
+    static func testLocalBridgeEndToEnd(modelLabel: String, timeout: TimeInterval = 25) -> (ok: Bool, summary: String) {
+        guard let url = URL(string: "https://\(QwenBridgeConstants.siriHost)/v1/sessions/responses") else {
+            return (false, L("本地桥接测试地址无效。", ja: "ローカルブリッジのテスト URL が無効です。"))
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = timeout
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("Siri/27.3 MacOverseasProbe", forHTTPHeaderField: "User-Agent")
+        let bodyObj: [String: Any] = [
+            "input": [[
+                "type": "message",
+                "message": [
+                    "role": "user",
+                    "content": [["type": "text", "text": "Reply with OK only."]],
+                ],
+            ]],
+        ]
+        req.httpBody = try? JSONSerialization.data(withJSONObject: bodyObj)
+
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = timeout
+        cfg.timeoutIntervalForResource = timeout
+        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        cfg.connectionProxyDictionary = [:] // Always hit local /etc/hosts -> 127.0.0.1:443 directly
+        let session = URLSession(configuration: cfg)
+        defer { session.finishTasksAndInvalidate() }
+
+        let sem = DispatchSemaphore(value: 0)
+        var statusCode = 0
+        var respData = Data()
+        var respError: Error?
+        let task = session.dataTask(with: req) { data, resp, err in
+            if let err { respError = err }
+            if let http = resp as? HTTPURLResponse { statusCode = http.statusCode }
+            if let data { respData = data }
+            sem.signal()
+        }
+        task.resume()
+        if sem.wait(timeout: .now() + timeout + 2) == .timedOut {
+            task.cancel()
+            return (false, L("本机 443 桥接响应超时，请检查代理节点或模型服务。", ja: "ローカル 443 ブリッジがタイムアウトしました。"))
+        }
+        if let respError {
+            return (false, L(
+                "本机 443 桥接握手失败（\(respError.localizedDescription)），请点下方「保存并热更新」或检查 CA 信任。",
+                ja: "ローカル 443 ブリッジの接続に失敗しました（\(respError.localizedDescription)）。"
+            ))
+        }
+        let sse = String(decoding: respData, as: UTF8.self)
+        guard statusCode == 200, sse.contains("session.created") else {
+            return (false, L(
+                "本机 443 桥接返回异常（HTTP \(statusCode)），请点下方「保存并热更新」恢复。",
+                ja: "ローカル 443 ブリッジから異常応答（HTTP \(statusCode)）がありました。"
+            ))
+        }
+        if sse.contains("大模型调用失败") || sse.contains("尚未配置完整") {
+            let errDetail = extractLocalBridgeErrorFromSSE(sse)
+            return (false, errDetail)
+        }
+        let label = modelLabel.isEmpty ? "已配置模型" : modelLabel
+        return (true, L(
+            "全链路已通（CA 信任 + 443 守护进程 + 已存 Key + \(label) 正常响应）",
+            ja: "全経路テスト成功（CA 信頼 + 443 サービス + 保存済み Key + \(label) 応答 OK）"
+        ))
+    }
+
+    static func extractLocalBridgeErrorFromSSE(_ sse: String) -> String {
+        for line in sse.components(separatedBy: "\n") where line.hasPrefix("data: ") && line.contains("text.value.done") {
+            let payloadStr = String(line.dropFirst(6))
+            if let d = payloadStr.data(using: .utf8),
+               let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+               let valueStr = (obj["session.response.choices[].items[].message.content[].text.value.done"] as? [String: Any])?["value"] as? String,
+               let vd = valueStr.data(using: .utf8),
+               let inner = try? JSONSerialization.jsonObject(with: vd) as? [String: Any],
+               let content = inner["content"] as? String, !content.isEmpty {
+                return content.replacingOccurrences(of: "\n", with: " ")
+            }
+        }
+        return L("本机桥接调用上游模型失败，请检查 API Key、接口地址或模型名称。", ja: "ローカルブリッジからモデル呼び出しに失敗しました。API Key・URL・モデル名を確認してください。")
     }
 
     static func fetchAvailableModels(config: QwenBridgeConfig) -> (ok: Bool, chatModels: [String], imageModels: [String], summary: String) {

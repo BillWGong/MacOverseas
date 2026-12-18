@@ -764,6 +764,103 @@ qTest("Port 443 inspector parses lsof/netstat accurately, ignores non-loopback &
     qExpect(!QwenBridgeTrustTool.trustSettingsArrayGrantsRootTrust([[kSecTrustSettingsResult as String: NSNumber(value: SecTrustSettingsResult.deny.rawValue)]]), "explicit deny must NOT grant root trust")
 }
 
+// MARK: - 7. Real-Time Streaming SSE, LiveTextFilter, Tool-Call Deferral & OAuth 302 HTTP->HTTPS Upgrade
+
+qTest("7. Real-time streaming SSE, LiveTextFilter <think> stripping, tool-call deferral & OAuth 302 HTTPS rewrite") {
+    // (a) LiveTextFilter strips chunk-split <think>...</think>, preserves trailing spaces, and holds JSON wrapper
+    var filter = QwenBridgeLLMClient.LiveTextFilter()
+    qExpect(filter.push("  <thi") == "", "partial <think> prefix must buffer")
+    qExpect(filter.push("nk>secret reasoning</thi") == "", "inside <think> must be suppressed")
+    qExpect(filter.push("nk>\nHello ") == "Hello ", "after </think>, normal text must flush preserving trailing space")
+    qExpect(filter.push("world!") == "world!", "subsequent passthrough chunks must emit immediately")
+
+    var jsonFilter = QwenBridgeLLMClient.LiveTextFilter()
+    qExpect(jsonFilter.push("{\"content\":\"wrapped\"}") == "", "JSON-wrapped reply must hold during streaming for clean unwrapping")
+
+    // (b) buildChatRequest(..., stream: true) sets streaming params across all 4 wire formats
+    var sCfg = QwenBridgeConfig.defaultConfig
+    sCfg.apiKey = "sk-stream"
+    let sMsgs = [QwenMessage(role: "user", parts: [.text("hi")])]
+    for fmt in QwenBridgeAPIFormat.allCases {
+        sCfg.apiFormat = fmt
+        switch fmt {
+        case .openaiResponses, .openaiChat:
+            sCfg.provider = .openai; sCfg.baseURL = "https://api.openai.com/v1"; sCfg.model = "gpt-5.4"
+        case .anthropic:
+            sCfg.provider = .claude; sCfg.baseURL = "https://api.anthropic.com/v1"; sCfg.model = "claude-sonnet-4-6"
+        case .gemini:
+            sCfg.provider = .gemini; sCfg.baseURL = "https://generativelanguage.googleapis.com/v1beta"; sCfg.model = "gemini-3.5-flash-lite"
+        }
+        let req = try QwenBridgeLLMClient.buildChatRequest(config: sCfg, systemPrompt: "sys", messages: sMsgs, includeImageTool: false, includeWebSearch: false, stream: true)
+        qExpect((req.value(forHTTPHeaderField: "Accept") ?? "").contains("text/event-stream"), "stream request must accept text/event-stream for \(fmt.rawValue)")
+        if fmt == .gemini {
+            qExpect(req.url?.absoluteString.contains(":streamGenerateContent?alt=sse") == true, "Gemini stream URL must use streamGenerateContent?alt=sse")
+        } else {
+            let bodyJSON = (try? JSONSerialization.jsonObject(with: req.httpBody ?? Data()) as? [String: Any]) ?? [:]
+            qExpect((bodyJSON["stream"] as? Bool) == true, "\(fmt.rawValue) stream request body must set stream=true")
+        }
+    }
+
+    // (c) OAuth 302 Location: http://oauth2-open.qianwen.com/... is upgraded to https:// (Safari port-80 guard)
+    let raw302 = Data("HTTP/1.1 302 Found\r\nContent-Length: 4\r\nlocation: http://oauth2-open.qianwen.com/gateway/oauth/login?a=1\r\n\r\nBODY".utf8)
+    let rewritten = QwenDirectPassthrough.rewriteRedirectLocationToHTTPS(raw302, host: "oauth2-open.qianwen.com")
+    let rewrittenStr = String(decoding: rewritten, as: UTF8.self)
+    qExpect(rewrittenStr.contains("location: https://oauth2-open.qianwen.com/gateway/oauth/login?a=1"), "302 Location to same host over http:// must upgrade to https://")
+    qExpect(rewrittenStr.hasSuffix("\r\n\r\nBODY"), "302 rewrite must preserve exact response body bytes")
+
+    let otherHost302 = Data("HTTP/1.1 302 Found\r\nLocation: http://example.com/login\r\n\r\n".utf8)
+    qExpect(QwenDirectPassthrough.rewriteRedirectLocationToHTTPS(otherHost302, host: "oauth2-open.qianwen.com") == otherHost302, "302 to unrelated host must remain untouched")
+
+    let ok200 = Data("HTTP/1.1 200 OK\r\nLocation: http://oauth2-open.qianwen.com/x\r\n\r\n".utf8)
+    qExpect(QwenDirectPassthrough.rewriteRedirectLocationToHTTPS(ok200, host: "oauth2-open.qianwen.com") == ok200, "non-3xx responses must remain untouched")
+
+    // (d) Live loopback TLS streaming server emits incremental text deltas AND defers cleanly for generate_image tool call
+    var liveCfg = QwenBridgeConfig.defaultConfig
+    liveCfg.provider = .openai
+    liveCfg.model = "gpt-5.4"
+    liveCfg.apiKey = "sk-live-stream"
+    liveCfg.imageMode = .followChat
+    liveCfg.imageModel = "gpt-image-1"
+
+    let streamOrchestrator = QwenBridgeOrchestrator(
+        config: liveCfg,
+        streamingChatExecutor: { _, _, messages, allowImg, _, onDelta in
+            let lastText = messages.last?.parts.compactMap(\.textValue).joined(separator: " ") ?? ""
+            if allowImg && lastText.contains("画图") {
+                return QwenLLMReply(
+                    text: "",
+                    toolCalls: [QwenToolCall(name: "generate_image", arguments: ["prompt": "blue sky", "caption": "已画好蓝天"])],
+                    citations: []
+                )
+            }
+            onDelta("你好")
+            onDelta("，流式")
+            onDelta("世界！")
+            return QwenLLMReply(
+                text: "你好，流式世界！",
+                toolCalls: [],
+                citations: [QwenURLCitation(url: "https://example.com", title: "Example", index: 0)]
+            )
+        },
+        imageExecutor: { _, _, _ in samplePNG1x1 }
+    )
+    let streamServer = QwenBridgeTLSServer(identity: loadedIdentity, orchestrator: streamOrchestrator)
+    try streamServer.start(port: 0, bindIPv6: false)
+    defer { streamServer.stop() }
+
+    let sBody = #"{"input":[{"type":"message","message":{"role":"user","content":"测试流式输出"}}]}"#
+    let sReq = "POST /v1/sessions/responses HTTP/1.1\r\nHost: prod-yabuli.qianwen.com\r\nContent-Length: \(sBody.utf8.count)\r\n\r\n\(sBody)"
+    let sRes = try runLiveTLSRequest(port: streamServer.boundPort, sniHost: "prod-yabuli.qianwen.com", caCert: loadedCACert, rawHTTPRequest: sReq)
+    let sSSE = String(decoding: sRes.body, as: UTF8.self)
+    qExpect(sRes.statusCode == 200 && sSSE.contains("event: session.created") && sSSE.contains("你好") && sSSE.contains("，流式") && sSSE.contains("世界！") && sSSE.contains("https://example.com"), "live streaming SSE must emit all incremental deltas & citations")
+
+    let dBody = #"{"input":[{"type":"message","message":{"role":"user","content":"帮我画图"}}]}"#
+    let dReq = "POST /v1/sessions/responses HTTP/1.1\r\nHost: prod-yabuli.qianwen.com\r\nContent-Length: \(dBody.utf8.count)\r\n\r\n\(dBody)"
+    let dRes = try runLiveTLSRequest(port: streamServer.boundPort, sniHost: "prod-yabuli.qianwen.com", caCert: loadedCACert, rawHTTPRequest: dReq)
+    let dSSE = String(decoding: dRes.body, as: UTF8.self)
+    qExpect(dRes.statusCode == 200 && dSSE.contains("image_generator_image") && dSSE.contains("已画好蓝天"), "streaming orchestrator must still handle generate_image tool calls cleanly when 0 text deltas flushed")
+}
+
         print("ALL \(qwenPassed) QWENBRIDGE UNIT & LIVE LOOPBACK TLS TESTS PASSED.")
     }
 }

@@ -10,7 +10,15 @@ import QuartzCore
         let suite = "MacOverseas.OfficialTest." + UUID().uuidString
         let prefs = UserDefaults(suiteName: suite)!
         let board = NSPasteboard.withUniqueName()
-        defer { board.releaseGlobally(); prefs.removePersistentDomain(forName: suite) }
+        let keyStoreTmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MacOverseasKeyStoreTest-\(UUID().uuidString).json")
+        QwenBridgeClientKeyStore.testStorageURL = keyStoreTmp
+        defer {
+            board.releaseGlobally()
+            prefs.removePersistentDomain(forName: suite)
+            QwenBridgeClientKeyStore.clearAll()
+            QwenBridgeClientKeyStore.testStorageURL = nil
+        }
 
         // 0. Built-in RegionSpoof bundled file SHA-256 verification & output classifier (zero sudo)
         if CommandLine.arguments.count > 1 {
@@ -1125,6 +1133,57 @@ import QuartzCore
         }
         click("关闭")
 
+        // Verify QwenBridgeClientKeyStore (0600 local persistence), modal key auto-prefill, imageMode/checkbox sync, helper outdated banner & tile tooltip
+        QwenBridgeClientKeyStore.save(apiKey: "sk-saved-openai", provider: .openai, baseURL: "https://api.openai.com/v1")
+        QwenBridgeClientKeyStore.save(apiKey: "sk-saved-relay", provider: .custom, baseURL: "https://relay.example.test/v1")
+        precondition(QwenBridgeClientKeyStore.load(provider: .openai, baseURL: "https://api.openai.com/v1") == "sk-saved-openai", "client key store must recall exact OpenAI key")
+        precondition(QwenBridgeClientKeyStore.load(provider: .custom, baseURL: "https://relay.example.test/v1") == "sk-saved-relay", "client key store must recall exact custom relay key")
+        let ksAttrs = try? FileManager.default.attributesOfItem(atPath: keyStoreTmp.path)
+        let ksPerm = (ksAttrs?[.posixPermissions] as? NSNumber)?.intValue ?? 0
+        precondition((ksPerm & 0o777) == 0o600, "client key store file must enforce 0600 permissions (got \(String(ksPerm, radix: 8)))")
+
+        let outdatedBridgeSnap = makeSnapshot(
+            region: .chinaMainland(code: "CH/A"),
+            kextDisabled: false,
+            eligibility: qwenCHLocked.eligibility,
+            qwenBridge: healthyBridge,
+            systemQwenExtension: .enabled,
+            qwenBridgeHelperOutdated: true
+        )
+        app.apply(snapshot: outdatedBridgeSnap, confirmed: ["gpt.step2"])
+        rootView.layoutSubtreeIfNeeded()
+        precondition(tiles[2].status == .bridgeNeedsUpgrade && tiles[2].status?.label == "需更新组件", "outdated helper must surface orange 需更新组件 on QwenBridge tile")
+        precondition(tiles[2].toolTip?.contains("gpt-5.4") == true, "running QwenBridge tile tooltip must display active model name")
+        tiles[2].performClick(nil)
+        precondition(app.overlay != nil && findButton("升级并热更新", inside: app.overlay!.body) != nil, "outdated helper modal must show 升级并热更新 primary button")
+        let outdatedFields = collectSubviews(of: NSTextField.self, inside: app.overlay!.body)
+        if let upSub = outdatedFields.first(where: { $0.stringValue.contains("新版桥接组件") }) {
+            let neededW = ceil(upSub.sizeThatFits(NSSize(width: 2000, height: 24)).width)
+            precondition(neededW <= upSub.frame.width + 2, "outdated helper subtitle truncated: \(neededW) > \(upSub.frame.width)")
+        } else {
+            fatalError("expected outdated helper orange subtitle in modal")
+        }
+        let secureFields = collectSubviews(of: NSSecureTextField.self, inside: app.overlay!.body)
+        precondition(secureFields.first?.stringValue == "sk-saved-openai", "QwenBridge modal must auto-prefill saved local API Key without asking user to re-paste")
+        let modalPopups = collectSubviews(of: NSPopUpButton.self, inside: app.overlay!.body)
+        let imagePopup = modalPopups.first { $0.itemTitles.contains("关闭画图") }!
+        precondition(!imagePopup.itemTitles.contains("自定义兼容"), "image mode popup must not expose non-functional 自定义兼容 option")
+        let modalCombos = collectSubviews(of: NSComboBox.self, inside: app.overlay!.body)
+        let imgCombo = modalCombos[1]
+        let imgCB = findButton("AI 画图与改图", inside: app.overlay!.body)!
+        precondition(imgCB.state == .on && imgCombo.isEnabled, "image checkbox and combo should start enabled")
+        imgCB.performClick(nil)
+        precondition(imgCB.state == .off && !imgCombo.isEnabled && imagePopup.selectedItem?.title == "关闭画图", "unchecking AI 画图与改图 must switch popup to 关闭画图 and disable image model combo")
+        imgCB.performClick(nil)
+        precondition(imgCB.state == .on && imgCombo.isEnabled && imagePopup.selectedItem?.title == "跟随对话服务商", "re-checking AI 画图与改图 must restore 跟随对话服务商 and enable image model combo")
+        click("关闭")
+
+        // Verify local SSE error extractor
+        let errSSE = "data: {\"session.response.choices[].items[].message.content[].text.value.done\":{\"value\":\"{\\\"content\\\":\\\"大模型调用失败：invalid_api_key\\\"}\"}}\n"
+        precondition(BuiltInQwenBridgeRunner.extractLocalBridgeErrorFromSSE(errSSE).contains("invalid_api_key"), "local bridge SSE error extractor must parse inner content error")
+        QwenBridgeClientKeyStore.clearAll()
+        precondition(!FileManager.default.fileExists(atPath: keyStoreTmp.path), "clearAll must remove local client key store cleanly")
+
         // Japanese localization + header geometry check + QwenBridge 27.3+ tile & Recovery button
         app.apply(snapshot: qwenCHLocked, confirmed: ["gpt.step2"])
         click("中/日")
@@ -1156,6 +1215,20 @@ import QuartzCore
         click("閉じる")
 
         // Japanese disabled-Qwen guidance check (tile status, modal inline button, outcome notice)
+        app.apply(snapshot: outdatedBridgeSnap, confirmed: ["gpt.step2"])
+        rootView.layoutSubtreeIfNeeded()
+        precondition(tiles[2].status == .bridgeNeedsUpgrade && tiles[2].status?.label == "更新あり", "Japanese outdated helper status must be 更新あり")
+        tiles[2].performClick(nil)
+        precondition(app.overlay != nil && findButton("更新して反映", inside: app.overlay!.body) != nil, "Japanese outdated helper modal must show 更新して反映 button")
+        let jaUpFields = collectSubviews(of: NSTextField.self, inside: app.overlay!.body)
+        if let jaUpSub = jaUpFields.first(where: { $0.stringValue.contains("新版コンポーネント") }) {
+            let neededW = ceil(jaUpSub.sizeThatFits(NSSize(width: 2000, height: 24)).width)
+            precondition(neededW <= jaUpSub.frame.width + 2, "ja outdated helper subtitle truncated: \(neededW) > \(jaUpSub.frame.width)")
+        } else {
+            fatalError("expected Japanese outdated helper subtitle")
+        }
+        click("閉じる")
+
         app.apply(snapshot: qwenBridgedDisabledSnap, confirmed: ["gpt.step2"])
         rootView.layoutSubtreeIfNeeded()
         precondition(tiles[2].status == .bridgeNeedsQwen && tiles[2].status?.label == "Qwen 未有効", "Japanese disabled-Qwen tile status must be Qwen 未有効")

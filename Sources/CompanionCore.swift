@@ -1,3 +1,4 @@
+import CommonCrypto
 import Darwin
 import Foundation
 import IOKit
@@ -1330,6 +1331,7 @@ struct SystemEnvironmentSnapshot: Equatable {
     let appleCDNSpeedup: AppleCDNSpeedupState
     let qwenBridge: QwenBridgePublicStatus
     let systemQwenExtension: SystemQwenExtensionState
+    let qwenBridgeHelperOutdated: Bool
 
     var supportsAppleIntelligenceOS: Bool {
         osMajorVersion > 15 || (osMajorVersion == 15 && osMinorVersion >= 1)
@@ -1422,7 +1424,8 @@ struct SystemEnvironmentSnapshot: Equatable {
         probes: NetworkProbeSnapshot,
         appleCDNSpeedup: AppleCDNSpeedupState = .empty,
         qwenBridge: QwenBridgePublicStatus = .notInstalled,
-        systemQwenExtension: SystemQwenExtensionState = .unknown
+        systemQwenExtension: SystemQwenExtensionState = .unknown,
+        qwenBridgeHelperOutdated: Bool = false
     ) {
         let parsedVer = CompanionParsers.parseOSVersion(from: osVersionString)
         let resolvedBuild = osBuildVersion ?? parsedVer.build
@@ -1458,6 +1461,7 @@ struct SystemEnvironmentSnapshot: Equatable {
         self.appleCDNSpeedup = appleCDNSpeedup
         self.qwenBridge = qwenBridge
         self.systemQwenExtension = systemQwenExtension
+        self.qwenBridgeHelperOutdated = qwenBridgeHelperOutdated
     }
 
     var macGPSInstalledPath: String? { macGPS?.path }
@@ -2228,6 +2232,11 @@ enum LocalSystemInspector {
         let cdnSpeedup = readAppleCDNSpeedupState()
         let qwenBridge = readQwenBridgeStatus()
         let systemQwenExtension = readSystemQwenExtensionState()
+        let qwenBridgeHelperOutdated = qwenBridge.installed
+            && isInstalledQwenBridgeHelperOutdated(
+                installedPath: QwenBridgeConstants.helperInstallPath,
+                expectedSHA256: expectedQwenBridgeHelperSHA256Provider?()
+            )
 
         return SystemEnvironmentSnapshot(
             hardwareModel: model,
@@ -2261,8 +2270,29 @@ enum LocalSystemInspector {
             probes: probes,
             appleCDNSpeedup: cdnSpeedup,
             qwenBridge: qwenBridge,
-            systemQwenExtension: systemQwenExtension
+            systemQwenExtension: systemQwenExtension,
+            qwenBridgeHelperOutdated: qwenBridgeHelperOutdated
         )
+    }
+
+    /// Wired by the app target to `expectedQwenBridgeHelperSHA256` from build-time `PinnedAssets.swift`
+    /// so zero-sudo diagnostics can detect when an upgraded app carries a newer helper binary.
+    static var expectedQwenBridgeHelperSHA256Provider: (() -> String?)?
+
+    static func isInstalledQwenBridgeHelperOutdated(installedPath: String, expectedSHA256: String?) -> Bool {
+        guard let expected = expectedSHA256?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              expected.count == 64 else {
+            return false
+        }
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: installedPath)), !data.isEmpty else {
+            return true
+        }
+        var digest = [UInt8](repeating: 0, count: Int(CC_SHA256_DIGEST_LENGTH))
+        data.withUnsafeBytes { buf in
+            _ = CC_SHA256(buf.baseAddress, CC_LONG(data.count), &digest)
+        }
+        let actual = digest.map { String(format: "%02x", $0) }.joined()
+        return actual != expected
     }
 
     static func readSystemQwenExtensionState() -> SystemQwenExtensionState {
@@ -4006,7 +4036,7 @@ enum CompanionPromptGenerator {
         let bembidionVal = s.eligibility.bembidion.map { String($0.answer) } ?? "none"
         let gmsRegionVal = s.eligibility.gmsOptedInRegion ?? "none"
         let qwenBridgeSummary = s.qwenBridge.installed
-            ? "installed=yes | running=\(s.qwenBridge.running) | hosts=\(s.qwenBridge.hostsActive) | cert=\(s.qwenBridge.certTrusted) | provider=\(s.qwenBridge.provider) | model=\(s.qwenBridge.model) | SystemQwen=\(s.systemQwenExtension.rawValue)"
+            ? "installed=yes | running=\(s.qwenBridge.running) | hosts=\(s.qwenBridge.hostsActive) | cert=\(s.qwenBridge.certTrusted) | provider=\(s.qwenBridge.provider) | model=\(s.qwenBridge.model) | SystemQwen=\(s.systemQwenExtension.rawValue)\(s.qwenBridgeHelperOutdated ? " | HelperOutdated=true" : "")"
             : "not_installed | SystemQwen=\(s.systemQwenExtension.rawValue)"
         let header = L(
             "Mac外区伴侣（MacOverseas \(appVersion)）脱敏体检报告（不含个人坐标、IP、密码或订阅链接）",
