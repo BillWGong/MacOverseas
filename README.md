@@ -20,7 +20,6 @@
   <img src="https://img.shields.io/badge/Version-v1.2.0-EA580C?style=flat-square" alt="Version v1.2.0" />
   <img src="https://img.shields.io/badge/Languages-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87%20%7C%20%E6%97%A5%E6%9C%AC%E8%AA%9E-7C3AED?style=flat-square" alt="Languages 简体中文 | 日本語" />
   <img src="https://img.shields.io/badge/License-MIT%20%2F%20Apache--2.0-16A34A?style=flat-square" alt="License" />
-  <a href="https://x.com/xiaoyuboi"><img src="https://img.shields.io/badge/%40xiaoyuboi-111827?style=flat-square&logo=x&logoColor=white" alt="X @xiaoyuboi" /></a>
 </p>
 
 <p>
@@ -29,7 +28,19 @@
 
 [📦 全部版本 / ZIP](https://github.com/yushu-ing/MacOverseas/releases) · [💬 问题反馈](#问题反馈与交流) · [✨ 8 大解锁场景](#覆盖的-8-大外区解锁场景) · [🚀 快速上手](#怎么用) · [🛡 权限与隐私](#权限边界风险声明与网络隐私披露)
 
-<br />
+<p>
+  <a href="https://yushu.ing"><picture><source
+    media="(prefers-color-scheme: dark)" srcset="assets/studio/yushu.svg#dark" /><img
+    src="assets/studio/yushu.svg" width="24%" height="76" alt="宇数工作室 · yushu.ing" /></picture></a><a href="assets/qr-wechat.png"><picture><source
+    media="(prefers-color-scheme: dark)" srcset="assets/studio/wechat.svg#dark" /><img
+    src="assets/studio/wechat.svg" width="19%" height="76" alt="公众号 · 小宇黑科技，查看二维码" /></picture></a><a href="https://space.bilibili.com/82363089"><picture><source
+    media="(prefers-color-scheme: dark)" srcset="assets/studio/bilibili.svg#dark" /><img
+    src="assets/studio/bilibili.svg" width="19%" height="76" alt="B 站 · 小宇Boi" /></picture></a><a href="https://x.com/xiaoyuboi"><picture><source
+    media="(prefers-color-scheme: dark)" srcset="assets/studio/x.svg#dark" /><img
+    src="assets/studio/x.svg" width="19%" height="76" alt="X · @xiaoyuboi" /></picture></a><a href="https://github.com/yushu-ing/.github/blob/main/profile/QQ.md"><picture><source
+    media="(prefers-color-scheme: dark)" srcset="assets/studio/qq.svg#dark" /><img
+    src="assets/studio/qq.svg" width="19%" height="76" alt="QQ · 复制号码或加入频道" /></picture></a>
+</p>
 
 <img src="assets/preview-home.png" alt="Mac外区伴侣主界面：全部已就绪与 8 项外区能力" width="760" />
 
