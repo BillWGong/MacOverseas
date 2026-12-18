@@ -17,19 +17,17 @@ Apple シリコン（M シリーズ）＆ Intel Mac 両対応 · macOS 13 以降
 <p>
   <img src="https://img.shields.io/badge/macOS-13%2B%20%7C%20Liquid%20Glass%2026%2B-111827?style=flat-square&logo=apple&logoColor=white" alt="macOS 13+" />
   <img src="https://img.shields.io/badge/Arch-Apple%20Silicon%20%26%20Intel-2563EB?style=flat-square" alt="Universal 2" />
-  <img src="https://img.shields.io/badge/Version-v1.1.0-EA580C?style=flat-square" alt="Version v1.1.0" />
+  <img src="https://img.shields.io/badge/Version-v1.2.0-EA580C?style=flat-square" alt="Version v1.2.0" />
   <img src="https://img.shields.io/badge/Languages-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87%20%7C%20%E6%97%A5%E6%9C%AC%E8%AA%9E-7C3AED?style=flat-square" alt="Languages 简体中文 | 日本語" />
   <img src="https://img.shields.io/badge/License-MIT%20%2F%20Apache--2.0-16A34A?style=flat-square" alt="License" />
   <a href="https://x.com/xiaoyuboi"><img src="https://img.shields.io/badge/%40xiaoyuboi-111827?style=flat-square&logo=x&logoColor=white" alt="X @xiaoyuboi" /></a>
 </p>
 
 <p>
-  <a href="https://github.com/yushu-ing/MacOverseas/releases/download/v1.1.0/MacOverseas-1.1.0-macOS-Universal.dmg"><img src="assets/btn-download.png" alt="最新リリース v1.1.0 をダウンロード (Universal 2 DMG)" width="368" /></a>
+  <a href="https://github.com/yushu-ing/MacOverseas/releases/download/v1.2.0/MacOverseas-1.2.0-macOS-Universal.dmg"><img src="assets/btn-download.png" alt="最新リリース v1.2.0 をダウンロード (Universal 2 DMG)" width="368" /></a>
 </p>
 
-<sub>※ 日本語 UI 対応は <code>main</code> ブランチに統合済みです（下の<a href="#ソースからのビルド">ソースからのビルド</a>で今すぐお試しいただけます。次回正式リリースにも同梱予定です）。</sub>
-
-<br /><br />
+<br />
 
 [📦 全リリース / ZIP](https://github.com/yushu-ing/MacOverseas/releases) · [💬 フィードバック](#フィードバックお問い合わせ) · [✨ 8 つの対応シナリオ](#対応する-8-つの海外機能シナリオ) · [🚀 使い方](#使い方) · [🛡 権限とプライバシー](#権限の範囲リスクおよびプライバシー開示)
 
@@ -119,7 +117,7 @@ Apple News や海外版マップのために誤って SIP を無効化したり�
 
 ## 使い方
 
-1. 上部の青いボタンから最新版の `MacOverseas-1.1.0-macOS-Universal.dmg` をダウンロード（または **[Releases](https://github.com/yushu-ing/MacOverseas/releases)** から `.zip` と SHA-256 チェックサムを取得）し、**`Mac外区伴侣.app`** を「アプリケーション」へドラッグします。（※ 日本語 UI をすぐにお試しになりたい場合は、下の「ソースからのビルド」を実行してください。）
+1. 上部の青いボタンから最新版の `MacOverseas-1.2.0-macOS-Universal.dmg` をダウンロード（または **[Releases](https://github.com/yushu-ing/MacOverseas/releases)** から `.zip` と SHA-256 チェックサムを取得）し、**`Mac外区伴侣.app`** を「アプリケーション」へドラッグします。
 2. 上部の Gatekeeper 案内に従って起動すると、**パスワード不要で自動的に読み取り専用診断を実行**し、端末の地域コード（中国本土版 `CH/A` / 偽装済み / 海外版）、OS 要件、ネットワーク清浄度、8 機能の準備状況を一目で表示します。
 3. **日本語・中国語の切り替え**：macOS のシステム言語が日本語の場合は自動で日本語表示になります。ツールバー右上の **「その他 (`…`) → 表示言語 / 语言」** またはメニューバー **「操作 → 表示言語 / 语言」** から、いつでもリアルタイムに切り替え可能です。
 4. **Apple News / 海外版マップ / Spotlight & 天気のみを有効化**：**SIP 無効化不要**。該当タイルをクリックしてワンクリック海外位置設定を実行するだけです。
@@ -182,7 +180,7 @@ bash Tools/package.sh         # Universal 2 DMG・ZIP および SHA-256 チェ�
 リリース配布物の整合性は以下のコマンドで検証できます：
 
 ```sh
-shasum -a 256 MacOverseas-1.1.0-macOS-Universal.dmg
+shasum -a 256 MacOverseas-1.2.0-macOS-Universal.dmg
 ```
 
 </details>
