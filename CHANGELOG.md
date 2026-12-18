@@ -5,17 +5,19 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 ## [Unreleased] - 2026-12-18
 
 ### 更新内容
+- **将「复杂排障 AI 陪跑提示词优先 + 诚实界定更新能力」融入 Loop 1 / Loop 2 回复规范**：在 `AGENTS.md`、`Tools/loop/README.md` 及 T3 Code 定时任务（Loop 1 / Loop 2）中新增约定——遇到需多步终端/权限/恢复模式操作的反馈时，回复草稿优先附一条带安全护栏的「可直接复制给任意 AI 一步步陪跑解决的提示词」，并如实区分「等新版更新可自动解决」与「受 macOS 系统保护仍需 AI/手动解一次」。
 - **中/日文项目主页顶部新增 macOS 27.3 测试与即将发版提示**：在 `README.md` 与 `README.ja.md` 顶部醒目位置添加 GitHub `[!NOTE]` 公告横幅，说明作者正在测试 macOS 27.3 相关功能并即将发布新版本。
 
 ### 修改内容
+- `AGENTS.md`、`Tools/loop/README.md`、`CHANGELOG.md` 及 Loop 1 / Loop 2 定时任务配置。
 - `README.md`、`README.ja.md`：顶部新增双语 `> [!NOTE]` 测试与发版预告横幅（待新版本发布后可直接移除）。
-- `CHANGELOG.md`：补充本次主页公告变更留档。
 
 ### 原因与踩坑
+- 面对恢复模式、`chflags`/SIP 权限等繁琐多步排障，直接给普通用户贴一大段终端命令门槛偏高、容易劝退；提供带安全边界的现成 AI 陪跑提示词能显著降低实操心理负担，同时诚实界定新版本能力边界避免误导。
 - 放在 `<div align="center">` 首屏主视觉之前采用 GitHub 原生 `[!NOTE]` 提示框，确保桌面端与移动端均首屏直见、兼容深浅色模式，且不破坏居中头图排版结构。
 
 ### 验证方式
-- 核对 `README.md`、`README.ja.md` 与 `CHANGELOG.md` 的 `git diff` 格式及双语一致性，推送至 `origin/main` 后确认 GitHub 主页正常显示。
+- 核对 `AGENTS.md`、`Tools/loop/README.md`、`CHANGELOG.md` 差异与 T3 Code Loop 1 / Loop 2 定时任务更新结果。
 
 ## [v1.2.3] - 2026-12-18
 
