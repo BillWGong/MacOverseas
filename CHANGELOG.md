@@ -2,6 +2,24 @@
 
 All notable changes to **Mac外区伴侣（MacOverseas）** are documented in this file.
 
+## [Unreleased] - 2026-12-18
+
+### 更新内容
+- **确立「建议一概不听，反馈积极吸纳」与 Bug「先复现再修复」维护铁律，并同步升级 3 条自动化 Loop 规则**：
+  - 在 `AGENTS.md` 新增产品取舍与 Bug 处理铁律：严格区分「用户功能建议（默认拒绝、坚决取舍，不迎合堆砌不必要功能）」与「真实使用反馈（积极吸纳）」；所有 Bug 必须先努力复现、能复现再修，复现不了的非恶性问题严禁盲改代码（仅收集信息），唯有特别恶性 P0 问题（安全/提权/备份损坏/隐私泄漏/启动崩溃/系统无法恢复）才在未稳定复现时做防御性修复加固。
+  - 同步更新 `Tools/loop/README.md` 及 Loop 1 / Loop 2 / Loop 3 定时巡检提示词，确保轻模型初筛直接滤除纯功能建议、主模型严格执行先复现门禁、Loop 3 夜间审计纠偏迎合建议或盲修的 PR。
+
+### 修改内容
+- `AGENTS.md`：第 1 节新增「反馈与建议铁律与 Bug 先复现门禁」，第 6 节补齐「暂未复现的非恶性 Bug」与「不必要功能建议婉拒」标准草稿口径。
+- `Tools/loop/README.md`、`CHANGELOG.md`：同步三条 Loop 分工与红线说明。
+- T3 Code 定时任务（`macoverseas-loop1-github-triage-v1`、`macoverseas-loop2-x-feedback-v1`、`macoverseas-loop3-daily-audit-v1`）：更新提示词落地上述取舍与复现门禁。
+
+### 原因与踩坑
+- 开源走红后社媒与 Issue 涌入大量个人拍脑袋的功能建议与无复现环境的零散异常，若 AI Loop 不做严格取舍，极易引入多余开关或针对不可复现偶发问题的防御性屎山；把「不听建议只收反馈 + 先复现再修（未复现仅特别恶性才修）」固化进 `AGENTS.md` 与三条 Loop 提示词，能从源头守住产品极简品味与代码洁癖。
+
+### 验证方式
+- 核对 `AGENTS.md`、`Tools/loop/README.md` 与三条 T3 Code 定时任务配置更新生效，检查 `git diff` 无无关改动。
+
 ## [v1.2.1] - 2026-12-18
 
 ### 更新内容
