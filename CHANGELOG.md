@@ -2,16 +2,18 @@
 
 All notable changes to **Mac外区伴侣（MacOverseas）** are documented in this file.
 
-## [Unreleased] - 2026-12-18
+## [v1.2.1] - 2026-12-18
 
 ### 更新内容
-- **修复日区与双语环境的 P0/P1 严重缺陷并完成高 ROI 体验优化（Gemini 4 Neon × Claude Opus 5.5 联合审计）**：
+- **正式发布 `v1.2.1`（build `5`，Universal 2 DMG + ZIP + SHA-256，聚焦移除首屏弹窗与日区/双语 P0+P1+P2 加固）**：
+  - 升级版本号至 `v1.2.1`（`CFBundleVersion=5`），同步刷新 `README.md`、`README.ja.md`、首页蓝底下载按钮图（`assets/btn-download.png`）与内置版本号常量（`Sources/NetworkProber.swift`）。
+- **修复日区与双语环境的 P0/P1 严重缺陷并完成高 ROI 体验优化（[#7](https://github.com/yushu-ing/MacOverseas/pull/7)，Gemini 4 Neon × Claude Opus 5.5 联合审计）**：
   - **P0 修复（`@rg=` / `@sd=` 切地区假成功死循环）**：`BuiltInLocaleHelper.targetLocale` 写入目标地区时自动剥离 ICU 地区覆盖修饰符（`rg=` / `sd=`，保留 `calendar=japanese` 等用户习惯），写入后复读 `Locale.region` 校验真伪；「安全回退」卡片新增**免密码「仅还原系统地区」**按钮。
   - **P1 修复（系统语言优先级错位）**：`AppLanguageManager.resolve` 改为按优先级扫描完整 `Locale.preferredLanguages`，让 `["en-US", "ja-JP"]` 正确匹配日语界面（与 macOS 菜单栏 `.lproj` 一致），同时保证 `["zh-Hant-TW", "ja-JP"]` / `["yue-Hant-HK", "ja-JP"]` 保持中文界面不误跳日语。
   - **P1 修复（日本等海外直连隐私脱敏红线）**：`ProxyCleanlinessEvaluator` 与脱敏诊断报告在非代理本地直连场景（如日本家宽直连、匹配物理 `countrydWiFi` 或无代理客户端直连）下同样隐藏真实居住城市、宽带运营商、ASN 与 IP，杜绝脱敏报告暴露海外家庭网络隐私（同时不误伤国内软路由透明网关代理调试）。
   - **P1 修复（日本本地用户零 `sudo` 分流）**：非大陆本地环境（`pep/gcc ≠ CN` 且无 CN Wi-Fi 信号）在 `countryd` 未生成或为空时，Apple News / 聚焦天气直接走免密码切地区、`ai.step3` 自动放行，不再误导日本用户 `sudo` 伪装定位到美国。
   - **P2 体验打磨**：修复中/日热切后已缓存探针与 CDN 节点名中日混杂（且不重置 `lastChecked`）；`rules.json` 与 `ProxyRuleGenerator` 新增日语规则注释（简体中文与 `docs/engine.js` 继续保持逐字节一致）；修复日本酒店/热点慢速直连误报 Apple CDN 慢速代理；Apple News 补充非阻断式 News+ 订阅账号地区提示；`evaluateAppleIntelligence` 尊重 `DEVICE_LANGUAGE == 2` 拦截（覆盖 macOS 15.1 `en-JP`/`en-GB`）；`Info.plist` 补齐 `LSHasLocalizedDisplayName` 并优化 `README.ja.md` Gatekeeper 复制提示；日语模式下「Web ガイド」直达 `README.ja.md`、问题反馈优先展示 GitHub → X DM、Web AI 优先排序 ChatGPT/Claude/Gemini，并将「純正海外モデル」等中国中心表述打磨为自然日语。
-- **移除首次启动的阻塞式 Star 引导弹窗（响应 Issue #5）**：
+- **移除首次启动的阻塞式 Star 引导弹窗（响应 Issue #5，[#6](https://github.com/yushu-ing/MacOverseas/pull/6)）**：
   - 首次打开 App 不再弹出「欢迎使用 · 先测一下 GitHub / 打开 GitHub 验网并点 Star」阻塞弹窗，启动即零遮挡直达 8 大场景体检启动台并静默完成后台网络检测。
   - 保留「Apple 智能解锁成功（`aiUnlocked`）」与「8 大场景全解锁（`allUnlocked`）」两次里程碑轻量致谢弹窗，以及顶栏「给作者鼓励」和菜单项常驻手动入口。
 
@@ -30,8 +32,7 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 - 响应 GitHub Issue #5 用户真实反馈：软件涉及系统提权与 `kext`，首次打开尚未交付任何体检价值就先用阻塞弹窗求 Star 容易引起反感；移除首屏拦截、改为仅在真正完成功能解锁后再轻量致谢，既符合开源工具克制审美，也避免无谓消耗用户信任。
 
 ### 验证方式
-- `plutil -lint Info.plist`：OK；`bash build.sh /tmp/MacOverseas-ja-hardening.app && rm -rf /tmp/MacOverseas-ja-hardening.app`：0 警告通过，20/20 `CompanionCore` 与 Swift↔JS 逐字节一致性单测、Launchpad UI 全套单测（含 `@rg=` 剥离、日本直连脱敏、空 `countryd` 零 `sudo` 切地区、热切双向本地化、日语反馈/AI 排序与免密码地区还原）、Universal 2（`x86_64` + `arm64`）编译及严格 Ad-hoc 验签全部通过。
-- `bash build.sh /tmp/MacOverseas-pr6-verify.app && rm -rf /tmp/MacOverseas-pr6-verify.app`：0 警告通过，19/19 `CompanionCore` 与 Swift↔JS 逐字节一致性单测、Launchpad UI（含首屏零弹窗、`aiUnlocked`/`allUnlocked`/`manualSupport` 弹窗及双语布局）单测、Universal 2（`x86_64` + `arm64`）编译及严格 Ad-hoc 验签全部通过。
+- `bash Tools/package.sh`（`v1.2.1` 正式打包）：`plutil -lint Info.plist` OK，0 警告通过，20/20 `CompanionCore` 与 Swift↔JS 逐字节一致性单测、Launchpad UI 全套单测（含首屏零弹窗、`@rg=` 剥离、日本直连脱敏、空 `countryd` 零 `sudo` 切地区、热切双向本地化、日语反馈/AI 排序与免密码地区还原）、Universal 2（`x86_64` + `arm64`）编译、严格 Ad-hoc 验签、`hdiutil verify` DMG 完整性校验（VALID）及 GitHub Release `v1.2.1` 3 份附件（`.dmg`/`.zip`/`SHA256.txt`）上传核对全部通过。
 
 ## [v1.2.0] - 2026-12-18
 
