@@ -888,4 +888,113 @@ test("EXTERNAL_BOOT_DRIVE eligibility block is humanized and flagged in both zh-
     }
 }
 
+test("Japan/ja P0+P1+P2 regressions: Bundle preference, local-exit redaction, non-CN countryd, hot-switch i18n, CDN & rules") {
+    // 1. P1-1: Match macOS Bundle `.lproj` order (["en-US", "ja-JP"] -> .ja!)
+    expect(AppLanguageManager.resolve(preference: .system, preferredLanguages: ["en-US", "ja-JP"]) == .ja, "en-US + ja-JP resolves to .ja matching macOS Bundle")
+    expect(AppLanguageManager.resolve(preference: .system, preferredLanguages: ["en-US", "zh-Hans-CN"]) == .zhHans, "en-US + zh-Hans-CN resolves to .zhHans")
+    expect(AppLanguageManager.resolve(preference: .system, preferredLanguages: ["zh-Hant-TW", "ja-JP"]) == .zhHans, "zh-Hant-TW + ja-JP resolves to .zhHans")
+
+    // 2. P1-2: Direct Japanese home broadband redacts city/ISP/ASN/IP in both cleanliness & diagnostic reports
+    let jpDirectClean = ProxyCleanlinessSnapshot(
+        status: .ok(detail: "IPPure"), sourceName: "IPPure", maskedIP: "126.15.*.*",
+        countryCode: "JP", regionName: "Tokyo", cityName: "Shibuya", asn: 2516,
+        organization: "KDDI CORPORATION", fraudScore: 4, isResidential: true, isBroadcast: false,
+        cloudflareLoc: "JP", cloudflareColo: "NRT", cloudflareWarp: "off", splitExitIPDetected: false
+    )
+    let jpDirectProbes = makeProbes(pepGcc: "JP", proxyMode: .directOrRouter, cleanliness: jpDirectClean)
+    let jpDirectSnap = SystemEnvironmentSnapshot(
+        hardwareModel: "Mac16,10", architecture: "Apple Silicon (arm64)", isAppleSilicon: true,
+        osVersionString: "Version 15.5 (Build 24F74)",
+        regionClass: .nativeOverseas(code: "J/A"),
+        sip: SIPStatusInfo(rawSummary: "Enabled", isEnabled: true, isCustom: false, kextSigningDisabled: false),
+        hasRegionSpoofKext: false, amfiBypassDetected: false, macGPS: nil,
+        detectedProxyClient: nil, detectedProxyAppName: nil, detectedProxyAppPath: nil,
+        primaryLanguage: "ja-JP", localeIdentifier: "ja_JP", systemRegionCode: "JP",
+        countrydPresent: true, countrydLocked: false, countrydCombined: [], countrydWiFi: ["JP"], countrydGeoIP: ["JP"],
+        geoServicesCountryCode: "JP", tileGroupStatus: .international,
+        eligibility: .empty, probes: jpDirectProbes
+    )
+    AppLanguageManager.withLanguage(.ja) {
+        let cleanReport = CompanionPromptGenerator.proxyCleanlinessReport(snapshot: jpDirectSnap, appVersion: "1.2.1")
+        expect(!cleanReport.contains("Shibuya") && !cleanReport.contains("KDDI") && !cleanReport.contains("AS2516") && !cleanReport.contains("126.15"), "JP direct cleanliness report redacts real home city/ISP/ASN/IP")
+        let diagReport = CompanionPromptGenerator.diagnosticReport(snapshot: jpDirectSnap, appVersion: "1.2.1")
+        expect(!diagReport.contains("AS2516") && !diagReport.contains("Shibuya"), "JP direct diagnostic report omits home ASN")
+    }
+    // Transparent router exiting US datacenter from CN Wi-Fi must NOT over-redact proxy ASN
+    let cnRouterUSClean = ProxyCleanlinessSnapshot(
+        status: .ok(detail: "IPPure"), sourceName: "IPPure", maskedIP: "45.78.*.*",
+        countryCode: "US", regionName: "California", cityName: "Los Angeles", asn: 25820,
+        organization: "Cluster Logic Inc", fraudScore: 28, isResidential: false, isBroadcast: true,
+        cloudflareLoc: "US", cloudflareColo: "LAX", cloudflareWarp: "off", splitExitIPDetected: false
+    )
+    let cnRouterSnap = SystemEnvironmentSnapshot(
+        hardwareModel: "Mac16,10", architecture: "Apple Silicon (arm64)", isAppleSilicon: true,
+        osVersionString: "Version 15.5 (Build 24F74)",
+        regionClass: .nativeOverseas(code: "LL/A"),
+        sip: SIPStatusInfo(rawSummary: "Enabled", isEnabled: true, isCustom: false, kextSigningDisabled: false),
+        hasRegionSpoofKext: false, amfiBypassDetected: false, macGPS: nil,
+        detectedProxyClient: nil, detectedProxyAppName: nil, detectedProxyAppPath: nil,
+        primaryLanguage: "zh-Hans-CN", localeIdentifier: "zh-Hans_US", systemRegionCode: "US",
+        countrydPresent: true, countrydLocked: false, countrydCombined: ["US"], countrydWiFi: ["CN"], countrydGeoIP: ["US"],
+        geoServicesCountryCode: "US", tileGroupStatus: .international,
+        eligibility: .empty, probes: makeProbes(pepGcc: "US", proxyMode: .directOrRouter, cleanliness: cnRouterUSClean)
+    )
+    expect(CompanionPromptGenerator.diagnosticReport(snapshot: cnRouterSnap, appVersion: "1.2.1").contains("AS25820"), "CN soft-router exiting US datacenter keeps proxy ASN for debugging")
+
+    // 3. P1-3: Non-CN local Japan Mac with empty countrydCombined does NOT trigger ai.step3 sudo GPS spoofing
+    let jpAIEval = ScenarioEvaluator.evaluate(.appleIntelligence, snapshot: jpDirectSnap, probesLoading: false)
+    expect(jpAIEval.steps[2].completed == true, "non-CN local Japan Mac passes ai.step3 when countrydCombined is empty")
+
+    // 4. P2-1: Cached Chinese probe & CDN labels re-localize dynamically on hot-switch to Japanese
+    AppLanguageManager.withLanguage(.ja) {
+        expect(ProbeOutcome.ok(detail: "连通").shortText == "接続OK", "cached zh ProbeOutcome .ok re-localizes to Japanese")
+        expect(ProbeOutcome.blocked(detail: "出口 HK（OpenAI 不支持）").shortText == "出口 HK（OpenAI 非対応）", "cached zh ChatGPT blocked text re-localizes to Japanese")
+        expect(AppleCDNRouteStatus.fastDirect(edgeLabel: "日本东京边缘", handshakeMs: 42).shortText == "日本・東京エッジ · 42ms", "cached zh CDN edge re-localizes to Japanese")
+        expect(LocalSystemInspector.localizedWebGuideURL == LocalSystemInspector.webGuideURLJa, "Japanese mode routes Web guide to README.ja.md")
+    }
+    expect(LocalSystemInspector.localizedWebGuideURL == LocalSystemInspector.webGuideURL, "Chinese mode routes Web guide to docs site")
+
+    // 5. P2-3: Japanese proxy rules emit localized comments while zh-Hans keeps byte-for-byte JS parity
+    let jaRules = ProxyRuleGenerator.generate(client: .clashYAML, scenarios: [.appleIntelligence], proxyGroup: "JP-Proxy", language: .ja)
+    expect(jaRules.contains("# MacOverseas · Clash Verge Rev") && jaRules.contains("システム AI デーモン") && !jaRules.contains("Mac外区伴侣"), "Japanese Clash YAML rules use Japanese comments")
+
+    // 6. P2-4: Slow direct Japan hotel/cellular Wi-Fi does NOT false-positive as slowProxied
+    let jpHotelCDN = CompanionParsers.classifyAppleCDNProbe(
+        statusCode: 403,
+        headers: ["Via": "https/1.1 jpnrt1-edge-fx-001.ts.apple.com (acdn/29.17865)"],
+        handshakeMs: 480,
+        totalMs: 650,
+        fakeIP: false,
+        allowSlowProxyHeuristic: false
+    )
+    expect(jpHotelCDN.status.isFast && !jpHotelCDN.status.isSlowProxied, "slow direct Japan hotel Wi-Fi is never flagged as slowProxied")
+
+    // 7. P2-5: Apple News+ JP account info note (non-blocking) & macOS 15.1 en-JP device language gate
+    let jpNewsElig = EligibilitySnapshot(
+        greymatter: EligibilityDomainInfo(
+            domain: "OS_ELIGIBILITY_DOMAIN_GREYMATTER",
+            answer: 2,
+            status: ["OS_ELIGIBILITY_INPUT_DEVICE_LANGUAGE": 2, "OS_ELIGIBILITY_INPUT_SIRI_LANGUAGE": 3],
+            eligibleSiriLanguage: nil,
+            linwoodAvailability: nil
+        ),
+        americium: nil, foundationModels: nil, siriWithAppIntents: nil, personalQA: nil,
+        countryLocationCodes: ["JP"], countryLocationSetter: "countryd(1)",
+        iCloudCountryCode: "JP", appStoreCountryCode: "JP", billingCountryCode: "JP",
+        deviceLocaleInput: "JP", linwoodAvailabilityInput: nil
+    )
+    let jpNewsSnap = makeSnapshot(
+        region: .nativeOverseas(code: "J/A"),
+        primaryLanguage: "en-JP",
+        locale: "en_US",
+        regionCode: "US",
+        countrydCombined: ["JP"],
+        eligibility: jpNewsElig
+    )
+    let newsEval = ScenarioEvaluator.evaluate(.appleNews, snapshot: jpNewsSnap, probesLoading: false)
+    expect(newsEval.readiness == .ready && newsEval.checks.contains(where: { $0.status == .info && $0.value.contains("News+") }), "JP App Store shows non-blocking News+ subscription hint while keeping free News ready")
+    let enJPBlockedEval = ScenarioEvaluator.evaluate(.appleIntelligence, snapshot: jpNewsSnap, probesLoading: false)
+    expect(enJPBlockedEval.steps[1].completed == false, "en-JP explicitly rejected by GREYMATTER DEVICE_LANGUAGE==2 must fail step 2")
+}
+
 print("\(passed) CompanionCore & Swift<->JS parity tests passed.")

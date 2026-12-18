@@ -65,7 +65,7 @@ private final class AppleTLSMITMInspector: NSObject, URLSessionDelegate, URLSess
                 lock.lock()
                 if inspection.detected {
                     detectedNonApple = true
-                    inspectedIssuer = inspection.issuer ?? inspectedIssuer ?? L("非 Apple 根证书", ja: "非 Apple ルート証明書")
+                    inspectedIssuer = inspection.issuer ?? inspectedIssuer
                 } else if inspectedIssuer == nil {
                     inspectedIssuer = inspection.issuer
                 }
@@ -497,7 +497,8 @@ enum LiveNetworkProber {
                     handshakeMs: cdnMetrics.handshakeMs,
                     totalMs: cdnMetrics.totalMs ?? cdnWallMs,
                     fakeIP: cdnFakeIP,
-                    errorDetail: cdnErrorDetail
+                    errorDetail: cdnErrorDetail,
+                    allowSlowProxyHeuristic: proxyMode != .directOrRouter || cdnFakeIP
                 )
                 let snap = NetworkProbeSnapshot(
                     pepGcc: pepCode,

@@ -46,6 +46,7 @@ def main() -> None:
         "struct RuleSectionSpec: Equatable {",
         "    let id: String",
         "    let title: String",
+        "    let titleJa: String",
         "    let scenarios: Set<ScenarioID>",
         "    let rules: [RuleEntrySpec]",
         "}",
@@ -56,9 +57,11 @@ def main() -> None:
     ]
     for sec in data["sections"]:
         sc_list = ", ".join(f'ScenarioID(rawValue: {swift_str(s)})!' for s in sec["scenarios"])
+        title_ja = sec.get("titleJa", sec["title"])
         lines.append("        RuleSectionSpec(")
         lines.append(f"            id: {swift_str(sec['id'])},")
         lines.append(f"            title: {swift_str(sec['title'])},")
+        lines.append(f"            titleJa: {swift_str(title_ja)},")
         lines.append(f"            scenarios: [{sc_list}],")
         lines.append("            rules: [")
         for r in sec["rules"]:

@@ -16,8 +16,23 @@ enum BuiltInLocaleHelper {
     static func targetLocale(currentLocale: String, targetRegion: String) -> String {
         let region = targetRegion.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard region.count == 2 else { return currentLocale }
-        let base = currentLocale.split(separator: "@", maxSplits: 1).first.map(String.init) ?? currentLocale
-        let suffix = currentLocale.contains("@") ? "@" + (currentLocale.split(separator: "@", maxSplits: 1).last.map(String.init) ?? "") : ""
+        let atParts = currentLocale.split(separator: "@", maxSplits: 1, omittingEmptySubsequences: false)
+        let base = atParts.first.map(String.init) ?? currentLocale
+        // Strip ICU region-override modifiers (`rg=jpzzzz`, `sd=jp13`) that take precedence over
+        // the base `_US` region subtag in Foundation's `Locale.region` on macOS 14+, while keeping
+        // harmless user preferences such as `calendar=japanese`, `numbers=latn`, or `hours=h24`.
+        let suffix: String = {
+            guard atParts.count > 1 else { return "" }
+            let kept = atParts[1]
+                .split(separator: ";")
+                .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { item in
+                    guard !item.isEmpty else { return false }
+                    let key = item.split(separator: "=", maxSplits: 1).first?.lowercased() ?? ""
+                    return key != "rg" && key != "sd"
+                }
+            return kept.isEmpty ? "" : "@" + kept.joined(separator: ";")
+        }()
         // Preserve script subtags like "zh_Hans_CN" -> "zh_Hans_US" and "zh-Hans_CN" -> "zh-Hans_US"
         // by stripping only the trailing region subtag after the last "_" (2 ASCII letters or 3 digits).
         let langPart: String
@@ -45,16 +60,29 @@ enum BuiltInLocaleHelper {
         return global
     }
 
-    static func switchRegion(to regionCode: String, defaults: UserDefaults = .standard) -> (previous: String, updated: String) {
+    static func hasBackedUpLocale(defaults: UserDefaults = .standard) -> Bool {
+        guard let saved = defaults.string(forKey: backupKey) else { return false }
+        return !saved.isEmpty
+    }
+
+    static func backedUpLocaleDisplay(defaults: UserDefaults = .standard) -> String? {
+        guard let saved = defaults.string(forKey: backupKey), !saved.isEmpty else { return nil }
+        return saved == absentSentinel ? L("系统默认", ja: "システム既定") : saved
+    }
+
+    static func switchRegion(to regionCode: String, defaults: UserDefaults = .standard) -> (previous: String, updated: String, verified: Bool) {
+        let region = regionCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let explicit = explicitGlobalAppleLocale()
         let current = explicit ?? Locale.current.identifier
         if defaults.string(forKey: backupKey)?.isEmpty != false {
             defaults.set(explicit ?? absentSentinel, forKey: backupKey)
         }
-        let target = targetLocale(currentLocale: current, targetRegion: regionCode)
+        let target = targetLocale(currentLocale: current, targetRegion: region)
         CFPreferencesSetValue("AppleLocale" as CFString, target as CFString, kCFPreferencesAnyApplication, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
         CFPreferencesSynchronize(kCFPreferencesAnyApplication, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
-        return (current, target)
+        let readBack = explicitGlobalAppleLocale() ?? target
+        let verified = CompanionParsers.extractRegionCode(from: readBack) == region
+        return (current, readBack, verified)
     }
 
     @discardableResult
@@ -260,7 +288,9 @@ enum BuiltInLocationRunner {
             var localeNote = ""
             if switchRegionToUS {
                 let res = BuiltInLocaleHelper.switchRegion(to: "US", defaults: defaults)
-                localeNote = L("，系统地区已切换为 \(res.updated)（保留中文界面）", ja: "。システム地域を \(res.updated) へ切替済み（表示言語は維持）")
+                localeNote = res.verified
+                    ? L("，系统地区已切换为 \(res.updated)（保留原语言）", ja: "。システム地域を \(res.updated) へ切替済み（表示言語は維持）")
+                    : L("，但系统地区校验未生效（当前仍为 \(res.updated)，请在系统设置手动切为美国）", ja: "（ただしシステム地域の反映確認に失敗：\(res.updated)。システム設定から米国へ手動切替してください）")
             }
             return parseApplyOutput(output, preset: preset, localeNote: localeNote)
         } catch {

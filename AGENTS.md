@@ -23,7 +23,7 @@
 | 模块 | 关键路径 | 硬性约束 |
 |---|---|---|
 | 共享规则 SSOT | `rules.json` → `Tools/sync-rules.py` → `Sources/GeneratedRules.swift` & `docs/rules.generated.js` | 修改任何规则后必须运行 `python3 Tools/sync-rules.py`，并确保 Swift↔JS 一致性单测全部通过，禁止手改生成文件。 |
-| 核心只读体检 | `Sources/CompanionCore.swift`、`Sources/NetworkProber.swift` | 必须 100% 零 `sudo`、纯只读；所有公网 IP 仅在内存中比对并立即脱敏为 `a.b.*.*`，出口 `CN` 时隐藏 ASN 与城市。 |
+| 核心只读体检 | `Sources/CompanionCore.swift`、`Sources/NetworkProber.swift` | 必须 100% 零 `sudo`、纯只读；所有公网 IP 仅在内存中比对并立即脱敏为 `a.b.*.*`，出口为 `CN` 或非代理本地直连（如日本等海外家宽直连，无代理客户端或出口国匹配物理 `countrydWiFi`）时隐藏城市、运营商与 ASN。 |
 | 提权执行引擎 | `Helper/`、`Vendor/enableMacosAI/`、`Sources/BuiltInEngines.swift` | **高危安全区**。编译期在 `PinnedAssets.swift` 固化 SHA-256 指纹，提权前后双重校验并拒绝符号链接与多余文件；国行开机加载脚本必须位于 root 专属 `/Library/Application Support/MacOverseas/`，严禁放回 `/usr/local/bin`。 |
 | 原生 UI 与动效 | `Sources/GlassUI.swift`、`Sources/LaunchpadViews.swift`、`Sources/LaunchpadLogic.swift`、`Sources/main.swift` | `GlassMotion` 只动 presentation layer，保持 AppKit frame 与 hit-testing 权威；二维码与卡片必须深浅色可读、无截断。 |
 | 图标资源链 | `Tools/AppIcon.svg`、`Tools/AppIcon-1024.png`、`Tools/make-icon.swift`、`AppIcon.icns` | `make-icon.swift` 以 `Tools/AppIcon-1024.png` 为主栅格派生全部 iconset，不可依赖 CoreGraphics 直接解析带滤镜的 SVG。 |

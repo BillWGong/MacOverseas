@@ -116,6 +116,29 @@ import QuartzCore
         precondition(BuiltInLocaleHelper.targetLocale(currentLocale: "zh_Hant_TW@calendar=gregorian", targetRegion: "US") == "zh_Hant_US@calendar=gregorian")
         precondition(BuiltInLocaleHelper.targetLocale(currentLocale: "ja_CN", targetRegion: "US") == "ja_US")
         precondition(BuiltInLocaleHelper.targetLocale(currentLocale: "ja_JP@calendar=japanese", targetRegion: "US") == "ja_US@calendar=japanese")
+        // P0-1: Strip ICU @rg= and @sd= overrides (macOS 14+ when display language != region) while keeping calendar
+        let rgJP = BuiltInLocaleHelper.targetLocale(currentLocale: "en_US@rg=jpzzzz", targetRegion: "US")
+        precondition(rgJP == "en_US" && CompanionParsers.extractRegionCode(from: rgJP) == "US", "en_US@rg=jpzzzz must resolve to US, got \(rgJP)")
+        let rgCalJP = BuiltInLocaleHelper.targetLocale(currentLocale: "ja_JP@calendar=japanese;rg=jpzzzz", targetRegion: "US")
+        precondition(rgCalJP == "ja_US@calendar=japanese" && CompanionParsers.extractRegionCode(from: rgCalJP) == "US", "ja_JP@calendar=japanese;rg=jpzzzz must strip rg and keep calendar, got \(rgCalJP)")
+        let rgCN = BuiltInLocaleHelper.targetLocale(currentLocale: "en_US@rg=cnzzzz;sd=cn11", targetRegion: "US")
+        precondition(rgCN == "en_US" && CompanionParsers.extractRegionCode(from: rgCN) == "US", "en_US@rg=cnzzzz;sd=cn11 must strip rg and sd, got \(rgCN)")
+        // P1-3: Non-CN local Japan user with empty countryd must route Apple News to zero-sudo region switch (never sudo GPS spoof)
+        let jpEmptyCountrydSnap = SystemEnvironmentSnapshot(
+            hardwareModel: "Mac16,10", architecture: "Apple Silicon (arm64)", isAppleSilicon: true,
+            osVersionString: "Version 15.5 (Build 24F74)",
+            regionClass: .nativeOverseas(code: "J/A"),
+            sip: SIPStatusInfo(rawSummary: "Enabled", isEnabled: true, isCustom: false, kextSigningDisabled: false),
+            hasRegionSpoofKext: false, amfiBypassDetected: false, macGPS: nil,
+            detectedProxyClient: nil, detectedProxyAppName: nil, detectedProxyAppPath: nil,
+            primaryLanguage: "ja-JP", localeIdentifier: "ja_JP", systemRegionCode: "JP",
+            countrydPresent: false, countrydLocked: false, countrydCombined: [], countrydWiFi: [], countrydGeoIP: [],
+            geoServicesCountryCode: nil, tileGroupStatus: .international,
+            eligibility: .empty, probes: makeProbes(pepGcc: "JP", proxyMode: .directOrRouter)
+        )
+        let jpNewsState = LaunchpadState(snapshot: jpEmptyCountrydSnap, manualConfirmed: [])
+        let jpNewsStep = jpNewsState.remainingSteps(for: .appleNews).first!
+        precondition(jpNewsState.nextAction(for: jpNewsStep).destination == .builtInSwitchRegionToUS, "local JP user with empty countryd must use zero-sudo region switch for Apple News")
 
         // Verify helper partial-failure output parsing never silently reports success
         if case .partialWarning = BuiltInLocationRunner.parseApplyOutput("applied|country_error:已被其他工具锁定", preset: .applePark, localeNote: "") {} else {
@@ -696,10 +719,29 @@ import QuartzCore
         precondition(app.overlay != nil)
         precondition(findButton("GitHub で Issue を投稿", inside: app.overlay!.body) != nil)
         precondition(findButton("匿名化レポートをコピー", inside: app.overlay!.body) != nil)
-        precondition(findButton("ID をコピー", inside: app.overlay!.body) != nil)
+        let jaXBtn = findButton("X で DM", inside: app.overlay!.body)!
+        let jaQQBtn = findButton("ID をコピー", inside: app.overlay!.body)!
+        precondition(
+            jaXBtn.convert(jaXBtn.bounds, to: app.overlay!.body).minY < jaQQBtn.convert(jaQQBtn.bounds, to: app.overlay!.body).minY,
+            "Japanese feedback modal must promote X DM above QQ/WeChat cards"
+        )
         precondition(findButton("QR を拡大", inside: app.overlay!.body) != nil)
-        precondition(findButton("X で DM", inside: app.overlay!.body) != nil)
         click("閉じる")
+        precondition(app.overlay == nil)
+
+        // Verify Japanese web AI order prioritizes global platforms (ChatGPT / Claude / Gemini)
+        precondition(
+            Array(AIAssistantCatalog.webTargets.prefix(3).map(\.id)) == [.chatgptWeb, .claudeWeb, .geminiWeb],
+            "Japanese web AI list must prioritize ChatGPT, Claude, and Gemini"
+        )
+
+        // Verify zero-sudo locale restore button surfaces in Recovery modal when AppleLocale backup exists
+        prefs.set("ja_JP", forKey: "originalAppleLocaleBackup")
+        tiles[7].performClick(nil)
+        rootView.layoutSubtreeIfNeeded()
+        precondition(findButton("システム地域のみ復元（パスワード不要）", inside: app.overlay!.body) != nil, "Recovery modal exposes zero-sudo region restore when backed up")
+        click("閉じる")
+        prefs.removeObject(forKey: "originalAppleLocaleBackup")
         precondition(app.overlay == nil)
 
         app.apply(snapshot: snap, confirmed: ["gpt.step2"])

@@ -16,7 +16,7 @@ enum DeviceRegionClass: Equatable {
         switch self {
         case .chinaMainland(let code): return L("国行机型（\(code)）", ja: "中国本土モデル（\(code)）")
         case .spoofedByKext(let code): return L("已通过 kext 伪装（\(code)）", ja: "kext で偽装済み（\(code)）")
-        case .nativeOverseas(let code): return L("原生外版（\(code)）", ja: "純正海外モデル（\(code)）")
+        case .nativeOverseas(let code): return L("原生外版（\(code)）", ja: "非中国本土モデル（\(code)）")
         case .unknown: return L("未能读取销售区码", ja: "販売地域コードを取得できません")
         }
     }
@@ -25,7 +25,7 @@ enum DeviceRegionClass: Equatable {
         switch self {
         case .chinaMainland(let code): return L("国行 \(code)", ja: "中国版 \(code)")
         case .spoofedByKext(let code): return L("已伪装 \(code)", ja: "偽装済 \(code)")
-        case .nativeOverseas(let code): return L("外版 \(code)", ja: "海外版 \(code)")
+        case .nativeOverseas(let code): return L("外版 \(code)", ja: "グローバル \(code)")
         case .unknown: return L("未知区码", ja: "地域不明")
         }
     }
@@ -160,23 +160,50 @@ enum ProbeOutcome: Equatable {
         }
     }
 
+    private static func localizeDetail(_ raw: String) -> String {
+        switch raw {
+        case "连通", "接続OK":
+            return L("连通", ja: "接続OK")
+        case "可达":
+            return L("可达", ja: "接続OK")
+        case "连接失败", "接続失敗":
+            return L("连接失败", ja: "接続失敗")
+        case "无响应", "応答なし":
+            return L("无响应", ja: "応答なし")
+        case "超时", "タイムアウト":
+            return L("超时", ja: "タイムアウト")
+        case "HTTP 403（地区/风控受限）", "HTTP 403（地域・リスク制限）":
+            return L("HTTP 403（地区/风控受限）", ja: "HTTP 403（地域・リスク制限）")
+        default:
+            if raw.hasPrefix("出口 ") && raw.hasSuffix("（OpenAI 不支持）") {
+                let cc = raw.dropFirst("出口 ".count).dropLast("（OpenAI 不支持）".count)
+                return L("出口 \(cc)（OpenAI 不支持）", ja: "出口 \(cc)（OpenAI 非対応）")
+            }
+            if raw.hasPrefix("出口 ") && raw.hasSuffix("（OpenAI 非対応）") {
+                let cc = raw.dropFirst("出口 ".count).dropLast("（OpenAI 非対応）".count)
+                return L("出口 \(cc)（OpenAI 不支持）", ja: "出口 \(cc)（OpenAI 非対応）")
+            }
+            return raw
+        }
+    }
+
     var shortText: String {
         switch self {
         case .pending: return L("检测中", ja: "診断中")
-        case .ok(let d): return d.isEmpty ? L("连通", ja: "接続OK") : d
-        case .blocked(let d): return d.isEmpty ? L("地区受限", ja: "地域制限") : d
+        case .ok(let d): return d.isEmpty ? L("连通", ja: "接続OK") : Self.localizeDetail(d)
+        case .blocked(let d): return d.isEmpty ? L("地区受限", ja: "地域制限") : Self.localizeDetail(d)
         case .timeout: return L("超时", ja: "タイムアウト")
-        case .failed(let d): return d.isEmpty ? L("失败", ja: "失敗") : d
+        case .failed(let d): return d.isEmpty ? L("失败", ja: "失敗") : Self.localizeDetail(d)
         }
     }
 
     var reportCode: String {
         switch self {
         case .pending: return "pending"
-        case .ok(let d): return d.isEmpty ? "OK" : "OK(\(d))"
-        case .blocked(let d): return d.isEmpty ? "BLOCKED" : "BLOCKED(\(d))"
+        case .ok(let d): return d.isEmpty ? "OK" : "OK(\(Self.localizeDetail(d)))"
+        case .blocked(let d): return d.isEmpty ? "BLOCKED" : "BLOCKED(\(Self.localizeDetail(d)))"
         case .timeout: return "TIMEOUT"
-        case .failed(let d): return d.isEmpty ? "FAIL" : "FAIL(\(d))"
+        case .failed(let d): return d.isEmpty ? "FAIL" : "FAIL(\(Self.localizeDetail(d)))"
         }
     }
 }
@@ -291,6 +318,11 @@ struct EligibilitySnapshot: Equatable {
     var isGreymatterLanguageMismatch: Bool {
         guard let gm = greymatter, !gm.isEligible else { return false }
         return gm.status["OS_ELIGIBILITY_INPUT_DEVICE_AND_SIRI_LANGUAGE_MATCH"] == 2
+    }
+
+    var isGreymatterDeviceLanguageBlocked: Bool {
+        guard let gm = greymatter, !gm.isEligible else { return false }
+        return gm.status["OS_ELIGIBILITY_INPUT_DEVICE_LANGUAGE"] == 2
     }
 
     var isGreymatterSiriLanguageBlocked: Bool {
@@ -515,21 +547,62 @@ enum AppleCDNRouteStatus: Equatable {
         return false
     }
 
+    private static let bilingualEdgePairs: [(zh: String, ja: String)] = [
+        ("金山云国内 CDN", "中国国内 CDN（KS-Cloud）"),
+        ("阿里昆仑国内 CDN", "中国国内 CDN（Ali Kunlun）"),
+        ("网宿国内 CDN", "中国国内 CDN（Wangsu）"),
+        ("国内高速 CDN", "国内高速 CDN"),
+        ("Apple 国内边缘", "Apple 中国エッジ"),
+        ("美国洛杉矶边缘", "米国ロサンゼルスエッジ"),
+        ("美国圣何塞边缘", "米国サンノゼエッジ"),
+        ("美国边缘", "米国エッジ"),
+        ("美国纽约边缘", "米国ニューヨークエッジ"),
+        ("美国芝加哥边缘", "米国シカゴエッジ"),
+        ("美国达拉斯边缘", "米国ダラスエッジ"),
+        ("美国西雅图边缘", "米国シアトルエッジ"),
+        ("美国迈阿密边缘", "米国マイアミエッジ"),
+        ("美国亚特兰大边缘", "米国アトランタエッジ"),
+        ("美国华盛顿边缘", "米国ワシントンエッジ"),
+        ("英国伦敦边缘", "英国ロンドンエッジ"),
+        ("德国法兰克福边缘", "ドイツ・フランクフルトエッジ"),
+        ("荷兰阿姆斯特丹边缘", "オランダ・アムステルダムエッジ"),
+        ("法国巴黎边缘", "フランス・パリエッジ"),
+        ("日本东京边缘", "日本・東京エッジ"),
+        ("日本大阪边缘", "日本・大阪エッジ"),
+        ("新加坡边缘", "シンガポールエッジ"),
+        ("Fake-IP 代理节点", "Fake-IP プロキシノード"),
+        ("高速直连 CDN", "高速直結 CDN"),
+        ("连接失败", "接続失敗"),
+        ("超时", "タイムアウト"),
+    ]
+
+    static func localizeEdgeLabel(_ raw: String) -> String {
+        if let pair = bilingualEdgePairs.first(where: { $0.zh == raw || $0.ja == raw }) {
+            return L(pair.zh, ja: pair.ja)
+        }
+        return raw
+    }
+
     var shortText: String {
         switch self {
         case .pending: return L("检测中", ja: "診断中")
-        case .fastDirect(let edge, let ms): return ms > 0 ? "\(edge) · \(ms)ms" : edge
-        case .slowProxied(let edge, let ms, _): return L("误走慢速代理（\(edge) · \(ms)ms）", ja: "低速プロキシ経由（\(edge) · \(ms)ms）")
-        case .failed(let detail): return detail.isEmpty ? L("检测失败", ja: "診断失敗") : detail
+        case .fastDirect(let edge, let ms):
+            let loc = Self.localizeEdgeLabel(edge)
+            return ms > 0 ? "\(loc) · \(ms)ms" : loc
+        case .slowProxied(let edge, let ms, _):
+            let loc = Self.localizeEdgeLabel(edge)
+            return L("误走慢速代理（\(loc) · \(ms)ms）", ja: "低速プロキシ経由（\(loc) · \(ms)ms）")
+        case .failed(let detail):
+            return detail.isEmpty ? L("检测失败", ja: "診断失敗") : Self.localizeEdgeLabel(detail)
         }
     }
 
     var reportCode: String {
         switch self {
         case .pending: return "pending"
-        case .fastDirect(let edge, let ms): return "fast_direct(\(edge),\(ms)ms)"
-        case .slowProxied(let edge, let ms, let fakeIP): return "slow_proxied(\(edge),\(ms)ms,fakeIP=\(fakeIP))"
-        case .failed(let detail): return "FAIL(\(detail))"
+        case .fastDirect(let edge, let ms): return "fast_direct(\(Self.localizeEdgeLabel(edge)),\(ms)ms)"
+        case .slowProxied(let edge, let ms, let fakeIP): return "slow_proxied(\(Self.localizeEdgeLabel(edge)),\(ms)ms,fakeIP=\(fakeIP))"
+        case .failed(let detail): return "FAIL(\(Self.localizeEdgeLabel(detail)))"
         }
     }
 }
@@ -726,7 +799,32 @@ struct ProxyCleanlinessReport: Equatable {
 }
 
 enum ProxyCleanlinessEvaluator {
-    static func evaluate(probes: NetworkProbeSnapshot) -> ProxyCleanlinessReport {
+    /// Returns true when the exit IP likely belongs to the user's real local/home broadband rather than
+    /// a remote proxy node (CN exit, or direct non-TUN connection matching physical Wi-Fi country /
+    /// residential home ISP / no detected proxy client). In all such cases city, ISP, ASN, and IP must be redacted.
+    static func shouldRedactLocalExitDetails(
+        probes: NetworkProbeSnapshot,
+        countrydWiFi: [String] = [],
+        detectedProxyAppName: String? = nil
+    ) -> Bool {
+        let exitCC = (probes.cleanliness.countryCode ?? probes.pepGcc ?? "").uppercased()
+        if exitCC == "CN" || probes.pepGcc?.uppercased() == "CN" {
+            return true
+        }
+        guard probes.proxyMode == .directOrRouter else { return false }
+        if probes.cleanliness.isResidential == true { return true }
+        if !exitCC.isEmpty && countrydWiFi.map({ $0.uppercased() }).contains(exitCC) { return true }
+        if probes.cleanliness.isResidential == nil && detectedProxyAppName == nil && !countrydWiFi.map({ $0.uppercased() }).contains("CN") {
+            return true
+        }
+        return false
+    }
+
+    static func evaluate(
+        probes: NetworkProbeSnapshot,
+        countrydWiFi: [String] = [],
+        detectedProxyAppName: String? = nil
+    ) -> ProxyCleanlinessReport {
         let c = probes.cleanliness
         if case .pending = c.status {
             return ProxyCleanlinessReport(
@@ -916,10 +1014,22 @@ enum ProxyCleanlinessEvaluator {
             ProxyCleanlinessMetric(title: L("加密与 AI 连通", ja: "暗号化・AI 接続"), value: aiSecValue, status: aiSecStatus),
         ]
 
-        // 5. Subtitle & actionable advice (redact real home city/ISP/ASN on CN direct exit)
+        // 5. Subtitle & actionable advice (redact real home city/ISP/ASN on CN exit OR local direct broadband)
+        let redactHomeExit = shouldRedactLocalExitDetails(
+            probes: probes,
+            countrydWiFi: countrydWiFi,
+            detectedProxyAppName: detectedProxyAppName
+        )
         let subtitle: String
-        if c.countryCode == "CN" {
+        if c.countryCode?.uppercased() == "CN" {
             subtitle = L("CN（国内直连，已自动隐藏城市、运营商与 IP）", ja: "CN（中国本土直接接続・プライバシー保護のため都市/ISP/IP を自動マスク済み）")
+        } else if redactHomeExit {
+            let cc = (c.countryCode ?? probes.pepGcc ?? "").uppercased()
+            let ccLabel = cc.isEmpty ? L("本地直连", ja: "ローカル直結") : cc
+            subtitle = L(
+                "\(ccLabel)（本地直连，已自动隐藏城市、运营商、ASN 与 IP）",
+                ja: "\(ccLabel)（直接接続・プライバシー保護のため都市/ISP/ASN/IP を自動マスク済み）"
+            )
         } else {
             var subParts: [String] = [c.locationSummary]
             if !c.asnSummary.isEmpty { subParts.append(c.asnSummary) }
@@ -1202,6 +1312,16 @@ struct SystemEnvironmentSnapshot: Equatable {
     }
 
     var macGPSInstalledPath: String? { macGPS?.path }
+
+    /// True when the Mac appears to be physically outside Mainland China on a non-CN network
+    /// (e.g. local Japan/US/EU user), so zero-sudo region switches should never escalate to GPS spoofing.
+    var isLikelyNonChinaLocalEnvironment: Bool {
+        !countrydCombined.contains("CN")
+            && !countrydWiFi.contains("CN")
+            && !eligibility.isCountryLocationBlockedByEligibility
+            && probes.pepGcc != nil
+            && probes.pepGcc != "CN"
+    }
 }
 
 enum CompanionParsers {
@@ -1485,7 +1605,8 @@ enum CompanionParsers {
         handshakeMs: Int?,
         totalMs: Int?,
         fakeIP: Bool,
-        errorDetail: String? = nil
+        errorDetail: String? = nil,
+        allowSlowProxyHeuristic: Bool = true
     ) -> AppleCDNProbeSnapshot {
         guard statusCode != nil else {
             return AppleCDNProbeSnapshot(
@@ -1556,9 +1677,9 @@ enum CompanionParsers {
         let overseasEdge = overseasPrefixes.first(where: { allHeaderBlob.contains($0.prefix) })?.label
         let isSlow = effectiveMs >= 350
 
-        // Never false-positive if user is physically overseas or on an ultra-fast <350ms line
-        // or a slow direct broadband line without overseas-edge / Fake-IP evidence!
-        if (overseasEdge != nil && isSlow) || (fakeIP && isSlow) {
+        // Never false-positive if user is physically overseas on direct broadband/hotel Wi-Fi,
+        // on an ultra-fast <350ms line, or on a slow direct line without overseas-edge / Fake-IP evidence!
+        if allowSlowProxyHeuristic && ((overseasEdge != nil && isSlow) || (fakeIP && isSlow)) {
             let edge = overseasEdge ?? L("Fake-IP 代理节点", ja: "Fake-IP プロキシノード")
             return AppleCDNProbeSnapshot(
                 status: .slowProxied(edgeLabel: edge, handshakeMs: effectiveMs, fakeIP: fakeIP),
@@ -1813,6 +1934,10 @@ enum LocalSystemInspector {
     static let projectNewIssueURL = "https://github.com/yushu-ing/MacOverseas/issues/new"
     static let projectStarAPIURL = "https://api.github.com/repos/yushu-ing/MacOverseas"
     static let webGuideURL = "https://yushu-ing.github.io/MacOverseas/"
+    static let webGuideURLJa = "https://github.com/yushu-ing/MacOverseas/blob/main/README.ja.md"
+    static var localizedWebGuideURL: String {
+        AppLanguageManager.current == .ja ? webGuideURLJa : webGuideURL
+    }
     static let feedbackQQChannelName = "小宇黑科技"
     static let feedbackQQChannelID = "XiaoyuBoi001"
     static let feedbackXProfileURL = "https://x.com/xiaoyuboi"
@@ -2252,33 +2377,41 @@ enum ProxyRuleGenerator {
     static func generate(
         client: ProxyClientKind,
         scenarios: [ScenarioID],
-        proxyGroup: String = "PROXY"
+        proxyGroup: String = "PROXY",
+        language: AppLanguage = AppLanguageManager.current
     ) -> String {
         let active = Set(scenarios.isEmpty ? ScenarioID.allCases : scenarios)
         let group = sanitizeGroup(proxyGroup)
         let matched = SharedRuleCatalog.sections.filter { !$0.scenarios.isDisjoint(with: active) }
         let needsAIProcs = active.contains(.appleIntelligence) || active.contains(.chatgptExtension)
+        let isJa = (language == .ja)
 
         var out: [String] = []
         switch client {
         case .clashYAML:
-            out.append("# Mac外区伴侣 · Clash Verge Rev / Mihomo 覆写规则（可直接粘贴到「全局扩展覆写配置 / Merge」）")
-            out.append("# 1. 重要：请务必把下面所有 \(group) 替换为你订阅中真实存在的海外策略组名（不存在会导致配置加载失败）")
-            out.append("# 2. prepend-rules 会自动插在所有 DIRECT / Apple-CN / 17.0.0.0/8 / GEOIP,CN 之前；开启 TUN + udp: true，关闭 Apple MITM")
+            if isJa {
+                out.append("# MacOverseas · Clash Verge Rev / Mihomo 上書きルール（「グローバル拡張上書き設定 / Merge」へそのまま貼り付け可能）")
+                out.append("# 1. 重要：以下の \(group) を購読設定に実在する海外グループ名へ必ず置き換えてください（存在しない名前だと読み込みに失敗します）")
+                out.append("# 2. prepend-rules はすべての DIRECT / Apple-CN / 17.0.0.0/8 / GEOIP,CN より先頭へ挿入されます。TUN + udp: true を有効にし、Apple MITM はオフにしてください")
+            } else {
+                out.append("# Mac外区伴侣 · Clash Verge Rev / Mihomo 覆写规则（可直接粘贴到「全局扩展覆写配置 / Merge」）")
+                out.append("# 1. 重要：请务必把下面所有 \(group) 替换为你订阅中真实存在的海外策略组名（不存在会导致配置加载失败）")
+                out.append("# 2. prepend-rules 会自动插在所有 DIRECT / Apple-CN / 17.0.0.0/8 / GEOIP,CN 之前；开启 TUN + udp: true，关闭 Apple MITM")
+            }
             out.append("prepend-rules:")
             for sec in matched {
-                out.append("  # \(sec.title)")
+                out.append("  # \(isJa ? sec.titleJa : sec.title)")
                 for r in sec.rules {
                     out.append("  - '\(r.type),\(r.value),\(r.policy ?? group)'")
                 }
             }
             if needsAIProcs {
-                out.append("  # 系统 AI 守护进程（防直连 17.0.0.0/8）")
+                out.append(isJa ? "  # システム AI デーモン（17.0.0.0/8 直結回避）" : "  # 系统 AI 守护进程（防直连 17.0.0.0/8）")
                 for p in SharedRuleCatalog.aiProcesses {
                     out.append("  - 'PROCESS-NAME,\(p),\(group)'")
                 }
                 out.append("")
-                out.append("# 如开启 fake-ip 且 Siri/PCC 超时，可取消下方 dns.fake-ip-filter 注释（Mihomo 使用 '+.' 前缀）：")
+                out.append(isJa ? "# fake-ip 有効時に Siri/PCC がタイムアウトする場合は下の dns.fake-ip-filter のコメントを外してください（Mihomo は '+.' 形式）：" : "# 如开启 fake-ip 且 Siri/PCC 超时，可取消下方 dns.fake-ip-filter 注释（Mihomo 使用 '+.' 前缀）：")
                 out.append("# dns:")
                 out.append("#   fake-ip-filter:")
                 for f in SharedRuleCatalog.mihomoFakeIPFilter {
@@ -2298,7 +2431,7 @@ enum ProxyRuleGenerator {
                     ruleStrings.append("PROCESS-NAME,\(p),\(group)")
                 }
             }
-            out.append("// Mac外区伴侣 · Clash Verge Rev 全局扩展脚本（直接粘贴到「全局扩展脚本」）")
+            out.append(isJa ? "// MacOverseas · Clash Verge Rev グローバル拡張スクリプト（「グローバル拡張スクリプト」へ貼り付け）" : "// Mac外区伴侣 · Clash Verge Rev 全局扩展脚本（直接粘贴到「全局扩展脚本」）")
             out.append("function main(config) {")
             out.append("  const extraRules = [")
             for line in ruleStrings {
@@ -2308,7 +2441,7 @@ enum ProxyRuleGenerator {
             out.append("  config.rules = [...extraRules, ...(config.rules || [])];")
             if needsAIProcs {
                 let filterJSON = "[" + SharedRuleCatalog.mihomoFakeIPFilter.map(jsonQuoted).joined(separator: ",") + "]"
-                out.append("  // 如 Siri / PCC 在 fake-ip 下超时，取消下方注释以放行真实 DNS 解析：")
+                out.append(isJa ? "  // fake-ip 下で Siri / PCC がタイムアウトする場合は下のコメントを外して実 DNS を許可：" : "  // 如 Siri / PCC 在 fake-ip 下超时，取消下方注释以放行真实 DNS 解析：")
                 out.append("  // config.dns = config.dns || {};")
                 out.append("  // const extraFilter = \(filterJSON);")
                 out.append("  // config.dns['fake-ip-filter'] = [...new Set([...(config.dns['fake-ip-filter'] || []), ...extraFilter])];")
@@ -2317,28 +2450,38 @@ enum ProxyRuleGenerator {
             out.append("}")
 
         case .surgeSGModule:
-            out.append("#!name=Mac外区伴侣（Apple 外区生态置顶分流）")
-            out.append("#!desc=适用于 Surge for Mac / Shadowrocket 模块。Surge 请只开「增强模式」，关闭「设为系统代理」，并确保关闭 Apple MITM。")
+            if isJa {
+                out.append("#!name=MacOverseas（Apple 海外機能向け先頭ルーティング）")
+                out.append("#!desc=Surge for Mac / Shadowrocket 用モジュール。Surge は「Enhanced Mode」のみ有効にし、「Set as System Proxy」と Apple MITM をオフにしてください。")
+            } else {
+                out.append("#!name=Mac外区伴侣（Apple 外区生态置顶分流）")
+                out.append("#!desc=适用于 Surge for Mac / Shadowrocket 模块。Surge 请只开「增强模式」，关闭「设为系统代理」，并确保关闭 Apple MITM。")
+            }
             out.append("")
             out.append("[Rule]")
             for sec in matched {
-                out.append("# \(sec.title)")
+                out.append("# \(isJa ? sec.titleJa : sec.title)")
                 for r in sec.rules {
                     out.append("\(r.type),\(r.value),\(r.policy ?? group)")
                 }
             }
             if needsAIProcs {
-                out.append("# 系统 AI 守护进程（防直连 17.0.0.0/8）")
+                out.append(isJa ? "# システム AI デーモン（17.0.0.0/8 直結回避）" : "# 系统 AI 守护进程（防直连 17.0.0.0/8）")
                 for p in SharedRuleCatalog.aiProcesses {
                     out.append("PROCESS-NAME,\(p),\(group)")
                 }
             }
 
         case .routerTransparent:
-            out.append("# Mac外区伴侣 · 软路由 / 旁路由透明网关规则片段（OpenClash / ShellCrash / PassWall）")
-            out.append("# 放到所有直连与 Apple-CN 规则之前，确认旁路由已放行 UDP 443（QUIC / OHTTP）")
+            if isJa {
+                out.append("# MacOverseas · ソフトルーター / 透過ゲートウェイ用ルール（OpenClash / ShellCrash / PassWall）")
+                out.append("# すべての DIRECT / Apple-CN ルールより先頭に配置し、UDP 443（QUIC / OHTTP）が通過することを確認してください")
+            } else {
+                out.append("# Mac外区伴侣 · 软路由 / 旁路由透明网关规则片段（OpenClash / ShellCrash / PassWall）")
+                out.append("# 放到所有直连与 Apple-CN 规则之前，确认旁路由已放行 UDP 443（QUIC / OHTTP）")
+            }
             for sec in matched {
-                out.append("# \(sec.title)")
+                out.append("# \(isJa ? sec.titleJa : sec.title)")
                 for r in sec.rules {
                     out.append("\(r.type),\(r.value),\(r.policy ?? group)")
                 }
@@ -2404,21 +2547,21 @@ enum ScenarioEvaluator {
         let billingRegion = s.eligibility.effectiveAppStoreRegion
         let billingOK = billingRegion.map { $0 != "CN" } ?? true
         let langMismatch = s.eligibility.isGreymatterLanguageMismatch
+        let deviceLangBlocked = s.eligibility.isGreymatterDeviceLanguageBlocked
         let siriLangBlocked = s.eligibility.isGreymatterSiriLanguageBlocked
-        let langSupportedByOS = isEnglish || (s.supportsExtendedAppleIntelligenceLanguagesOS && s.eligibility.greymatterAcceptsCurrentLanguage)
-        let gmLangOK = !langMismatch && !siriLangBlocked && langSupportedByOS
+        let langSupportedByOS = (isEnglish && !deviceLangBlocked) || (s.supportsExtendedAppleIntelligenceLanguagesOS && s.eligibility.greymatterAcceptsCurrentLanguage)
+        let gmLangOK = !langMismatch && !deviceLangBlocked && !siriLangBlocked && langSupportedByOS
         let step2OK = billingOK && gmLangOK
 
         // Step 3: Location & countryd (NEVER false-positive on ActiveTileGroup.pbd or Wi-Fi 802.11d memory noise!)
         // Once countryCodeCache.plist is overseas and locked (uchg), OR Apple's own GREYMATTER already reports
         // eligible (answer=4), Step 3 must pass without looping. If countryd plist exists but could not be parsed,
-        // fall back to nil (manual confirmation) instead of permanent red failure.
+        // pass automatically when confirmed outside CN (e.g. local Japan Mac) or GREYMATTER == 4 instead of prompting sudo.
         let countrydCacheOverseas = !s.countrydCombined.contains("CN") && !s.countrydCombined.isEmpty
         let countrydOK: Bool?
         if s.countrydPresent {
             if s.countrydCombined.isEmpty {
-                // Plist exists but unreadable/empty: trust GREYMATTER == 4 if eligible, else ask manual confirmation.
-                countrydOK = (s.eligibility.greymatter?.isEligible == true) ? true : nil
+                countrydOK = (s.eligibility.greymatter?.isEligible == true || (s.isLikelyNonChinaLocalEnvironment && !s.regionClass.isChinaMainland)) ? true : nil
             } else {
                 countrydOK = countrydCacheOverseas && (s.countrydLocked || !s.eligibility.isGreymatterCountryLocationBlocking)
             }
@@ -2506,10 +2649,10 @@ enum ScenarioEvaluator {
             langValue = L("\(s.primaryLanguage.isEmpty ? "未知" : s.primaryLanguage)（与 Siri 语言不一致）", ja: "\(s.primaryLanguage.isEmpty ? "不明" : s.primaryLanguage)（Siri 言語と不一致）")
             langStatus = .fail
             langHint = L("系统语言与 Siri 语言不一致，请在「系统设置 → Apple 智能与 Siri」将 Siri 语言改为与系统一致。", ja: "システム言語と Siri 言語が一致していません。「システム設定 → Apple Intelligence と Siri」で同じ言語に揃えてください。")
-        } else if siriLangBlocked {
-            langValue = L("\(s.primaryLanguage.isEmpty ? "未知" : s.primaryLanguage)（Siri 语言未获支持）", ja: "\(s.primaryLanguage.isEmpty ? "不明" : s.primaryLanguage)（Siri 言語非対応）")
+        } else if deviceLangBlocked || siriLangBlocked {
+            langValue = L("\(s.primaryLanguage.isEmpty ? "未知" : s.primaryLanguage)（当前语言未获支持）", ja: "\(s.primaryLanguage.isEmpty ? "不明" : s.primaryLanguage)（現在の言語は非対応）")
             langStatus = .fail
-            langHint = L("当前 Siri 语言不受支持，请在「系统设置 → Apple 智能与 Siri」切换为支持语言（如简体中文、日语或 English US）。", ja: "現在の Siri 言語は非対応です。「システム設定 → Apple Intelligence と Siri」で対応言語（日本語・中国語・English US など）へ切り替えてください。")
+            langHint = L("当前系统或 Siri 语言不受当前 macOS 版本的 Apple 智能支持，请在「系统设置 → Apple 智能与 Siri」切换为支持语言（如 English US，macOS 15.4+ 支持简体中文与日语）。", ja: "現在のシステム言語または Siri 言語はこの macOS の Apple Intelligence に非対応です。「システム設定 → Apple Intelligence と Siri」で対応言語（English US、macOS 15.4 以降は日本語・中国語）へ切り替えてください。")
         } else if isEnglish {
             langValue = L("\(s.primaryLanguage)（全功能支持）", ja: "\(s.primaryLanguage)（全機能対応）")
             langStatus = .pass
@@ -2629,7 +2772,7 @@ enum ScenarioEvaluator {
         let step1DoneText: String = {
             switch s.regionClass {
             case .spoofedByKext(let c): return L("已伪装 \(c)（无需重装）", ja: "\(c) 偽装済み（再インストール不要）")
-            case .nativeOverseas(let c): return L("原生外版 \(c)（免关 SIP）", ja: "純正海外版 \(c)（SIP 無効化不要）")
+            case .nativeOverseas(let c): return L("原生外版 \(c)（免关 SIP）", ja: "非中国本土版 \(c)（SIP 無効化不要）")
             default: return L("硬件区码已通过", ja: "ハードウェア地域コード確認済み")
             }
         }()
@@ -2637,7 +2780,7 @@ enum ScenarioEvaluator {
         let step2Blocker: String? = {
             if !billingOK { return L("当前 App Store 账号为国区（CN），需切换外区 Apple ID", ja: "現在の App Store アカウントが中国本土（CN）です。海外 Apple Account へ切り替えてください") }
             if langMismatch { return L("系统语言与 Siri 语言不一致，请在 Siri 设置中改为相同语言", ja: "システム言語と Siri 言語が一致していません。Siri 設定で同じ言語に揃えてください") }
-            if siriLangBlocked { return L("当前 Siri 语言不受支持，请在 Siri 设置中切换支持语言", ja: "現在の Siri 言語は非対応です。Siri 設定で対応言語へ切り替えてください") }
+            if deviceLangBlocked || siriLangBlocked { return L("当前系统或 Siri 语言不受当前 macOS 版本支持，请在设置中切换为 English (US) 或升级至 macOS 15.4+", ja: "現在のシステム／Siri 言語はこの macOS では非対応です。English (US) へ切り替えるか macOS 15.4 以降へ更新してください") }
             if !s.supportsExtendedAppleIntelligenceLanguagesOS && !isEnglish {
                 return L("macOS \(s.osMajorVersion).\(s.osMinorVersion) 暂不支持\(currentLangLabel) Apple 智能，请将语言设为 English (US) 或升级至 macOS 15.4+", ja: "macOS \(s.osMajorVersion).\(s.osMinorVersion) は\(currentLangLabel)の Apple Intelligence に未対応です。English (US) に設定するか macOS 15.4 以降へアップデートしてください")
             }
@@ -2878,12 +3021,13 @@ enum ScenarioEvaluator {
         let step1OK = localeOK && countrydOK
         let step2OK = !probesLoading && pepOK && tunOK
 
-        let checks1: [ScenarioCheckItem] = [
+        let storeCC = s.eligibility.effectiveAppStoreRegion
+        var checks1: [ScenarioCheckItem] = [
             ScenarioCheckItem(
                 title: L("系统地区（AppleLocale）", ja: "システム地域（AppleLocale）"),
                 value: "\(s.localeIdentifier)（\(s.systemRegionCode.isEmpty ? L("未知", ja: "不明") : s.systemRegionCode)）",
                 status: localeOK ? .pass : .fail,
-                hint: localeOK ? nil : L("Apple News 仅对 US / GB / CA / AU 开放；可在 MacGPS 一键切美区并保留中文界面。", ja: "Apple News は US / GB / CA / AU 限定です。アプリ内で表示言語を維持したまま米国地域へ切り替えられます。")
+                hint: localeOK ? nil : L("Apple News 仅对 US / GB / CA / AU 开放；可在软件内免密码切美区并保留原语言界面。", ja: "Apple News はシステム地域 US / GB / CA / AU が必要です。アプリ内で表示言語を維持したままパスワード不要で米国地域へ切り替えられます。")
             ),
             ScenarioCheckItem(
                 title: L("countryd 国家码", ja: "countryd 国コード"),
@@ -2892,6 +3036,14 @@ enum ScenarioEvaluator {
                 hint: countrydOK ? nil : L("周边 Wi-Fi 广播 CN 会导致 News 提示当前地区不可用，用 MacGPS 锁定海外即可根治。", ja: "周囲の Wi-Fi の CN 信号により Apple News が地域外扱いになります。海外位置ロックで根本解決できます。")
             ),
         ]
+        if let storeCC, !storeCC.isEmpty, !CompanionParsers.newsSupportedRegions.contains(storeCC.uppercased()) {
+            checks1.append(ScenarioCheckItem(
+                title: L("Apple News+ 订阅账号地区", ja: "Apple News+ サブスクリプション地域"),
+                value: L("\(storeCC)（免费版可用 · 订阅 News+ 需 US/GB/CA/AU 账号）", ja: "\(storeCC)（無料記事は利用可 · News+ 購読は US/GB/CA/AU アカウントが必要）"),
+                status: .info,
+                hint: L("切换系统地区即可免费阅读 Apple News；如需付费订阅 Apple News+，媒体与购买项目需使用美/英/加/澳 Apple ID。", ja: "システム地域を US へ切り替えるだけで無料の Apple News を読めます。有料の Apple News+ を契約する場合のみ US/GB/CA/AU の Apple Account が必要です。")
+            ))
+        }
         let checks2: [ScenarioCheckItem] = [
             ScenarioCheckItem(
                 title: L("Apple 出口国家（pep/gcc）", ja: "Apple 出口国（pep/gcc）"),
@@ -3163,7 +3315,7 @@ enum ScenarioEvaluator {
         let checks1: [ScenarioCheckItem] = [
             ScenarioCheckItem(
                 title: L("主 iCloud 账户地区", ja: "メイン iCloud アカウント地域"),
-                value: iCloudCC.map { $0 == "CN" ? L("CN（云上贵州，不支持）", ja: "CN（GCBD・非対応）") : L("\($0)（非云上贵州）", ja: "\($0)（海外アカウント）") } ?? L("未能自动读取（请手动确认）", ja: "自動取得不可（手動確認してください）"),
+                value: iCloudCC.map { $0 == "CN" ? L("CN（云上贵州，不支持）", ja: "CN（GCBD・非対応）") : L("\($0)（非云上贵州）", ja: "\($0)（対応地域）") } ?? L("未能自动读取（请手动确认）", ja: "自動取得不可（手動確認してください）"),
                 status: iCloudOK == true ? .pass : (iCloudOK == false ? .fail : .info),
                 hint: iCloudOK == true ? nil : L("私密代理只看主 iCloud 账户是否为非云上贵州的外区 iCloud+，与系统地区或定位无关。", ja: "プライベートリレーはメインの iCloud+ アカウント地域（非 CN）のみで決まり、システム地域や位置情報とは無関係です。")
             ),
@@ -3240,7 +3392,7 @@ enum ScenarioEvaluator {
         let checks1: [ScenarioCheckItem] = [
             ScenarioCheckItem(
                 title: L("媒体与购买项目地区（App Store）", ja: "メディアと購入の地域（App Store）"),
-                value: storeCC.map { $0 == "CN" ? L("CN（国区）", ja: "CN（中国本土）") : L("\($0)（外区）", ja: "\($0)（海外）") } ?? L("未能自动读取（请手动确认）", ja: "自動取得不可（手動確認してください）"),
+                value: storeCC.map { $0 == "CN" ? L("CN（国区）", ja: "CN（中国本土）") : L("\($0)（外区）", ja: "\($0)（中国本土以外）") } ?? L("未能自动读取（请手动确认）", ja: "自動取得不可（手動確認してください）"),
                 status: storeOK == true ? .pass : (storeOK == false ? .fail : .info),
                 hint: storeOK == true ? nil : L("只需切换「媒体与购买项目」为外区 Apple ID，无需退出主 iCloud。", ja: "「メディアと購入」のみ海外 Apple Account へ切り替えれば十分で、メイン iCloud からサインアウトする必要はありません。")
             ),
@@ -3402,12 +3554,20 @@ enum CompanionPromptGenerator {
         let setter = s.eligibility.countryLocationSetter ?? "unknown"
         let storeCC = s.eligibility.effectiveAppStoreRegion ?? "unknown"
         let iCloudCC = s.eligibility.effectiveICloudRegion ?? "unknown"
-        let cleanReport = ProxyCleanlinessEvaluator.evaluate(probes: p)
-        let isCNExit = (p.pepGcc == "CN") || (p.cleanliness.countryCode == "CN")
+        let cleanReport = ProxyCleanlinessEvaluator.evaluate(
+            probes: p,
+            countrydWiFi: s.countrydWiFi,
+            detectedProxyAppName: s.detectedProxyAppName
+        )
+        let redactExit = ProxyCleanlinessEvaluator.shouldRedactLocalExitDetails(
+            probes: p,
+            countrydWiFi: s.countrydWiFi,
+            detectedProxyAppName: s.detectedProxyAppName
+        )
         let cleanSummary: String = {
             if let sc = cleanReport.purityScore {
                 let fraudPart = p.cleanliness.fraudScore.map { " | FraudScore=\($0)" } ?? ""
-                let asnPart = (!isCNExit ? p.cleanliness.asn.map { " | ASN=AS\($0)" } : nil) ?? ""
+                let asnPart = (!redactExit ? p.cleanliness.asn.map { " | ASN=AS\($0)" } : nil) ?? ""
                 let srcPart = p.cleanliness.sourceName.map { " | Source=\($0)" } ?? ""
                 return "\(sc)/100 (\(cleanReport.grade.label))\(fraudPart) | Type=\(p.cleanliness.ipTypeLabel) | Origin=\(p.cleanliness.ipOriginLabel) | Exit=\(p.cleanliness.countryCode ?? "?")(Apple=\(p.pepGcc ?? "?"), CF=\(p.cleanliness.cloudflareLoc ?? "?"))\(asnPart)\(srcPart)"
             }
@@ -3442,7 +3602,11 @@ enum CompanionPromptGenerator {
     static func proxyCleanlinessReport(snapshot s: SystemEnvironmentSnapshot, appVersion: String) -> String {
         let p = s.probes
         let c = p.cleanliness
-        let eval = ProxyCleanlinessEvaluator.evaluate(probes: p)
+        let eval = ProxyCleanlinessEvaluator.evaluate(
+            probes: p,
+            countrydWiFi: s.countrydWiFi,
+            detectedProxyAppName: s.detectedProxyAppName
+        )
         let metricLines = eval.metrics.map { "- \($0.title)：\($0.value)" }.joined(separator: "\n")
         let cdnLine = L(
             "- Apple 模型下载 CDN（updates.cdn-apple.com）：\(p.appleCDN.status.shortText)\(s.appleCDNSpeedup.hostsSpeedupActive ? "（本机临时提速生效中）" : "")",

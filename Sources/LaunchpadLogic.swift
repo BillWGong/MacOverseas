@@ -273,19 +273,19 @@ struct LaunchpadState {
 
         case "news.step1":
             if !snapshot.countrydCombined.contains("CN"),
-               !snapshot.countrydCombined.isEmpty,
+               (!snapshot.countrydCombined.isEmpty || snapshot.isLikelyNonChinaLocalEnvironment),
                !CompanionParsers.newsSupportedRegions.contains(snapshot.systemRegionCode) {
                 return LaunchNextAction(
-                    summary: L("海外定位已就绪！免密码、免关 SIP，点下方一键将系统地区切为美国（仍保留中文界面）。", ja: "海外位置は準備済み！パスワード・SIP 不要で、表示言語を保ったままシステム地域を US へ切り替えます。"),
-                    buttonLabel: L("一键切美区地区（保中文）", ja: "地域を US に切替（言語維持）"),
+                    summary: L("海外定位已就绪！免密码、免关 SIP，点下方一键将系统地区切为美国（保留原界面语言）。", ja: "位置設定は問題ありません！パスワード・SIP 不要で、表示言語を保ったままシステム地域を US へ切り替えます。"),
+                    buttonLabel: L("一键切美区地区（保原语言）", ja: "地域を US に切替（言語維持）"),
                     destination: .builtInSwitchRegionToUS,
                     canRefreshPCC: false,
                     canCopyProxyAI: false
                 )
             }
             return LaunchNextAction(
-                summary: L("免关 SIP！直接在本软件内一键定位美区并将系统地区切为 US（保留中文界面），完事重启即可。", ja: "SIP 不要！米国位置ロックと地域 US 切替を一括実行します（表示言語はそのまま維持）。完了後再起動してください。"),
-                buttonLabel: L("一键切美区定位（保中文）", ja: "米国位置＋地域 US に切替"),
+                summary: L("免关 SIP！直接在本软件内一键定位美区并将系统地区切为 US（保留原界面语言），完事重启即可。", ja: "SIP 不要！米国位置ロックと地域 US 切替を一括実行します（表示言語はそのまま維持）。完了後再起動してください。"),
+                buttonLabel: L("一键切美区定位（保原语言）", ja: "米国位置＋地域 US に切替"),
                 destination: .builtInLocation(preset: .applePark, switchRegionToUS: true),
                 canRefreshPCC: false,
                 canCopyProxyAI: false
@@ -311,11 +311,11 @@ struct LaunchpadState {
 
         case "spot.step1":
             if !snapshot.countrydCombined.contains("CN"),
-               !snapshot.countrydCombined.isEmpty,
+               (!snapshot.countrydCombined.isEmpty || snapshot.isLikelyNonChinaLocalEnvironment),
                (snapshot.systemRegionCode == "CN" || snapshot.systemRegionCode.isEmpty) {
                 return LaunchNextAction(
-                    summary: L("海外定位已就绪！免密码一键将系统地区切为美国（保留中文界面），即可恢复海外搜索与天气。", ja: "海外位置は準備済み！パスワード不要でシステム地域を US へ切り替え（表示言語維持）、海外検索と天気を復元します。"),
-                    buttonLabel: L("一键切美区地区（保中文）", ja: "地域を US に切替（言語維持）"),
+                    summary: L("海外定位已就绪！免密码一键将系统地区切为美国（保留原界面语言），即可恢复海外搜索与天气。", ja: "位置設定は問題ありません！パスワード不要でシステム地域を US へ切り替え（表示言語維持）、海外検索と天気を復元します。"),
+                    buttonLabel: L("一键切美区地区（保原语言）", ja: "地域を US に切替（言語維持）"),
                     destination: .builtInSwitchRegionToUS,
                     canRefreshPCC: false,
                     canCopyProxyAI: false
@@ -374,7 +374,11 @@ struct LaunchpadState {
     }
 
     var cleanlinessReport: ProxyCleanlinessReport {
-        ProxyCleanlinessEvaluator.evaluate(probes: snapshot.probes)
+        ProxyCleanlinessEvaluator.evaluate(
+            probes: snapshot.probes,
+            countrydWiFi: snapshot.countrydWiFi,
+            detectedProxyAppName: snapshot.detectedProxyAppName
+        )
     }
 
     var sanitizedCleanlinessReport: String {

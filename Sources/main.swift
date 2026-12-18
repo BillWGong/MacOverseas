@@ -431,7 +431,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupMainMenu()
 
         if let currentState = state, !checking {
-            apply(snapshot: currentState.snapshot, confirmed: currentState.manualConfirmed)
+            apply(snapshot: currentState.snapshot, confirmed: currentState.manualConfirmed, preserveLastChecked: true)
         } else {
             heading?.stringValue = L("你要解锁什么？", ja: "何を有効にしますか？")
             cleanlinessButton?.updateAppearance(title: L("网络体检中…", ja: "回線診断中…"), symbol: "ellipsis.circle", symbolTint: .secondaryLabelColor)
@@ -476,7 +476,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         aiAll.keyEquivalentModifierMask = [.command, .shift]
         tools.addItem(aiAll)
         tools.addItem(MenuClosureItem(L("MacGPS 定位工具", ja: "MacGPS 位置ツール"), key: "l") { [weak self] in self?.showMacGPSModal() })
-        tools.addItem(MenuClosureItem(L("打开网页版指南", ja: "Web ガイドを開く"), key: "g") { [weak self] in self?.openExternalURL(LocalSystemInspector.webGuideURL) })
+        tools.addItem(MenuClosureItem(L("打开网页版指南", ja: "Web ガイドを開く"), key: "g") { [weak self] in self?.openExternalURL(LocalSystemInspector.localizedWebGuideURL) })
         tools.addItem(.separator())
         let langTitle = L("界面语言 / 言語", ja: "表示言語 / 语言")
         tools.addItem(withTitle: langTitle, action: nil, keyEquivalent: "").submenu = buildLanguageMenu()
@@ -532,7 +532,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         menu.addItem(.separator())
         menu.addItem(MenuClosureItem(L("需要地图自由选点？打开 MacGPS", ja: "地図で自由に地点指定？ MacGPS を開く")) { [weak self] in self?.openExternalMacGPS() })
-        menu.addItem(MenuClosureItem(L("打开网页版指南", ja: "Web ガイドを開く")) { [weak self] in self?.openExternalURL(LocalSystemInspector.webGuideURL) })
+        menu.addItem(MenuClosureItem(L("打开网页版指南", ja: "Web ガイドを開く")) { [weak self] in self?.openExternalURL(LocalSystemInspector.localizedWebGuideURL) })
         menu.addItem(MenuClosureItem(L("问题反馈…", ja: "不具合報告・お問合せ…"), key: "/") { [weak self] in self?.showFeedbackModal() })
         menu.addItem(MenuClosureItem(L("给作者加 Star（GitHub）", ja: "GitHub で Star 応援")) { [weak self] in self?.showStarSupportModal() })
         menu.addItem(MenuClosureItem(L("关于与开源致谢", ja: "このアプリと謝辞")) { [weak self] in self?.showAbout() })
@@ -602,10 +602,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func apply(snapshot: SystemEnvironmentSnapshot, confirmed: Set<String>) {
+    func apply(snapshot: SystemEnvironmentSnapshot, confirmed: Set<String>, preserveLastChecked: Bool = false) {
         let previousState = self.state
         checking = false
-        lastChecked = Date()
+        if !preserveLastChecked {
+            lastChecked = Date()
+        }
         let nextState = LaunchpadState(snapshot: snapshot, manualConfirmed: confirmed)
         self.state = nextState
 
@@ -1298,10 +1300,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func showRecoveryCard(_ snap: SystemEnvironmentSnapshot) {
         let hasKext = snap.hasRegionSpoofKext
         let hasCDNSpeedup = snap.appleCDNSpeedup.hostsSpeedupActive
-        let extraCount = (hasKext ? 1 : 0) + (hasCDNSpeedup ? 1 : 0)
+        let hasLocaleBackup = BuiltInLocaleHelper.hasBackedUpLocale(defaults: defaults)
+        let extraCount = (hasKext ? 1 : 0) + (hasCDNSpeedup ? 1 : 0) + (hasLocaleBackup ? 1 : 0)
         var notes: [String] = []
         if snap.countrydLocked {
             notes.append(L("国家码已锁定（升级 macOS 前建议先一键恢复）", ja: "国コードがロック中です（macOS 更新前に復元をおすすめします）"))
+        }
+        if hasLocaleBackup, let origLocale = BuiltInLocaleHelper.backedUpLocaleDisplay(defaults: defaults) {
+            notes.append(L("系统地区（AppleLocale）已修改并备份原值（\(origLocale)），可免密码随时还原", ja: "システム地域（AppleLocale）を変更済み（バックアップ：\(origLocale)）。パスワード不要でいつでも復元できます"))
         }
         if hasKext {
             notes.append(L("已安装国行区码扩展（每次系统大版本/Beta 升级后可能需重刷资格；完全还原请先卸载并在恢复模式切回完整安全性）", ja: "地域コード拡張が導入済みです（大型 OS／Beta 更新後に資格再更新が必要な場合があります。完全復元はアンインストール後にリカバリで完全セキュリティへ戻してください）"))
@@ -1317,7 +1323,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let noteText = notes.joined(separator: L("；", ja: "。")) + "。"
         let noteH: CGFloat = noteText.count > 68 ? 64 : 46
-        let modalH: CGFloat = 182 + noteH + CGFloat(extraCount) * 42
+        let modalH: CGFloat = min(384, 182 + noteH + CGFloat(extraCount) * 42)
         let body = presentPopover(width: 432, height: modalH)
         body.addText(L("安全回退与系统升级准备", ja: "安全な復元・macOS 更新準備"), 34, 18, 364, 26, size: 17, weight: .semibold)
         body.addText(noteText, 22, 50, 388, noteH, size: 12, secondary: true)
@@ -1329,7 +1335,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             },
             81, y, 270, 36
         )
-        y += 44
+        if hasLocaleBackup {
+            y += 42
+            body.place(
+                LaunchActionButton(L("仅还原系统地区（免密码）", ja: "システム地域のみ復元（パスワード不要）"), symbol: "globe") { [weak self] _ in
+                    guard let self else { return }
+                    let restored = BuiltInLocaleHelper.restoreIfBackedUp(defaults: self.defaults)
+                    self.showNotice(
+                        title: L("系统地区已还原", ja: "システム地域を復元しました"),
+                        details: restored.map {
+                            L("已免密码将 AppleLocale 还原为 \($0)。", ja: "パスワード不要で AppleLocale を \($0) へ復元しました。")
+                        } ?? L("未检测到地区修改备份。", ja: "システム地域の変更バックアップは見つかりませんでした。"),
+                        glyph: "checkmark.circle.fill",
+                        tint: .systemGreen,
+                        primaryTitle: L("刷新状态", ja: "状態を再確認"),
+                        primaryAction: { [weak self] in self?.refreshAll() }
+                    )
+                },
+                81, y, 270, 34
+            )
+        }
+        y += 42
         body.place(
             LaunchActionButton(L("仅重置地图缓存（会重启地图）", ja: "マップキャッシュのみリセット"), symbol: "trash") { [weak self] _ in
                 self?.runMapsCacheResetAsync()
@@ -2322,9 +2348,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ghCard.place(copyIssueURLBtn, 272, 56, 232, 29)
         }
 
-        // 2. Second recommended channel: QQ Channel QR (小宇黑科技 / XiaoyuBoi001)
+        let isJaFeedback = AppLanguageManager.current == .ja
+        let qrRowY: CGFloat = isJaFeedback ? 214 : 166
+        let xStripY: CGFloat = isJaFeedback ? 166 : 314
+
+        // QQ Channel QR (小宇黑科技 / XiaoyuBoi001)
         let qqCard = FeedbackCardView(cornerRadius: 14, tone: .neutral)
-        body.place(qqCard, 20, 166, 252, 138)
+        body.place(qqCard, 20, qrRowY, 252, 138)
 
         let qqQRImage = FeedbackAssetLoader.qrImage(named: "qr-qq-channel", ext: "png")
         let openQQZoom: () -> Void = { [weak self] in
@@ -2337,7 +2367,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
         }
         qqCard.place(FeedbackQRButton(image: qqQRImage, accessibilityLabel: L("放大 QQ 频道二维码", ja: "QQ チャンネル QR を拡大"), action: openQQZoom), 10, 12, 114, 114)
-        qqCard.place(GlassBadgePill(text: L("2 · 推荐", ja: "2 · 推奨"), tint: .systemBlue, fontSize: 9.5), 134, 12, 56, 18)
+        qqCard.place(GlassBadgePill(text: L("2 · 推荐", ja: "3 · QQ"), tint: .systemBlue, fontSize: 9.5), 134, 12, 56, 18)
         qqCard.addText(L("QQ 频道反馈", ja: "QQ チャンネル"), 134, 35, 108, 18, size: 13, weight: .semibold, alignment: .left)
         qqCard.addText(LocalSystemInspector.feedbackQQChannelName, 134, 55, 108, 16, size: 11.5, weight: .medium, secondary: true, alignment: .left)
         qqCard.addText(L("频道号 \(LocalSystemInspector.feedbackQQChannelID)", ja: "ID \(LocalSystemInspector.feedbackQQChannelID)"), 134, 72, 108, 16, size: 10.5, secondary: true, alignment: .left)
@@ -2354,9 +2384,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         copyQQBtn.font = .systemFont(ofSize: 11, weight: .medium)
         qqCard.place(copyQQBtn, 134, 98, 106, 26)
 
-        // 3. Third channel: WeChat Official Account QR
+        // WeChat Official Account QR
         let wechatCard = FeedbackCardView(cornerRadius: 14, tone: .neutral)
-        body.place(wechatCard, 284, 166, 252, 138)
+        body.place(wechatCard, 284, qrRowY, 252, 138)
 
         let wechatQRImage = FeedbackAssetLoader.qrImage(named: "qr-wechat-mp", ext: "jpg")
         let openWeChatZoom: () -> Void = { [weak self] in
@@ -2369,7 +2399,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
         }
         wechatCard.place(FeedbackQRButton(image: wechatQRImage, accessibilityLabel: L("放大微信公众号二维码", ja: "WeChat 公式 QR を拡大"), action: openWeChatZoom), 10, 12, 114, 114)
-        wechatCard.place(GlassBadgePill(text: L("3 · 公众号", ja: "3 · 公式"), tint: .systemGreen, fontSize: 9.5), 134, 12, 66, 18)
+        wechatCard.place(GlassBadgePill(text: L("3 · 公众号", ja: "4 · WeChat"), tint: .systemGreen, fontSize: 9.5), 134, 12, 72, 18)
         wechatCard.addText(L("微信公众号", ja: "WeChat 公式"), 134, 35, 108, 18, size: 13, weight: .semibold, alignment: .left)
         wechatCard.addText(L("微信扫码关注\n发消息留言反馈", ja: "WeChat でスキャン\nメッセージで相談"), 134, 55, 108, 34, size: 10.5, secondary: true, alignment: .left)
         let zoomWeChatBtn = LaunchActionButton(L("放大二维码", ja: "QR を拡大"), symbol: "plus.magnifyingglass") { _ in
@@ -2378,16 +2408,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         zoomWeChatBtn.font = .systemFont(ofSize: 11, weight: .medium)
         wechatCard.place(zoomWeChatBtn, 134, 98, 106, 26)
 
-        // 4. Fourth fallback channel: X (Twitter) DM
-        let xStrip = FeedbackCardView(cornerRadius: 12, tone: .subtle)
-        body.place(xStrip, 20, 314, 516, 40)
+        // X (Twitter) DM — promoted to #2 in Japanese mode, #4 in Chinese mode
+        let xStrip = FeedbackCardView(cornerRadius: 12, tone: isJaFeedback ? .neutral : .subtle)
+        body.place(xStrip, 20, xStripY, 516, 40)
 
         let xBadgeTint = NSColor(name: nil) { appearance in
             let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             return dark ? NSColor.white.withAlphaComponent(0.82) : NSColor.black.withAlphaComponent(0.65)
         }
-        xStrip.place(GlassBadgePill(text: L("4 · X 私信", ja: "4 · X DM"), tint: xBadgeTint, fontSize: 10), 12, 10, 68, 20)
-        xStrip.addText("\(LocalSystemInspector.feedbackXHandle) · x.com/xiaoyuboi", 88, 11, 212, 18, size: 11.5, secondary: true, alignment: .left)
+        xStrip.place(GlassBadgePill(text: L("4 · X 私信", ja: "2 · X 推奨"), tint: isJaFeedback ? .systemBlue : xBadgeTint, fontSize: 10), 12, 10, 74, 20)
+        xStrip.addText("\(LocalSystemInspector.feedbackXHandle) · x.com/xiaoyuboi", 94, 11, 206, 18, size: 11.5, secondary: true, alignment: .left)
 
         let copyXBtn = LaunchActionButton(L("复制链接", ja: "コピー"), symbol: "doc.on.doc") { [weak self] sender in
             if self?.copyToPasteboard(LocalSystemInspector.feedbackXProfileURL) == true {
@@ -2482,17 +2512,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             confirmAndApplyBuiltInLocation(preset: preset, switchRegionToUS: sw)
         case .builtInSwitchRegionToUS:
             let res = BuiltInLocaleHelper.switchRegion(to: "US", defaults: defaults)
-            showNotice(
-                title: L("系统地区已切为美国（保留中文）", ja: "システム地域を US へ切替済み"),
-                details: L(
-                    "已免密码将 AppleLocale 从 \(res.previous) 切换为 \(res.updated)（已自动备份，可在「安全回退」随时还原）。",
-                    ja: "パスワード不要で AppleLocale を \(res.previous) から \(res.updated) へ変更しました（自動バックアップ済み・「安全な復元」からいつでも復元可）。"
-                ),
-                glyph: "checkmark.circle.fill",
-                tint: .systemGreen,
-                primaryTitle: L("刷新检测", ja: "再診断"),
-                primaryAction: { [weak self] in self?.refreshAll() }
-            )
+            if res.verified {
+                showNotice(
+                    title: L("系统地区已切为美国（保留原语言）", ja: "システム地域を US へ切替済み（言語維持）"),
+                    details: L(
+                        "已免密码将 AppleLocale 从 \(res.previous) 切换为 \(res.updated)（已自动备份，可在「安全回退」免密码随时还原）。",
+                        ja: "パスワード不要で AppleLocale を \(res.previous) から \(res.updated) へ変更しました（自動バックアップ済み・「安全な復元」からパスワード不要でいつでも復元可）。"
+                    ),
+                    glyph: "checkmark.circle.fill",
+                    tint: .systemGreen,
+                    primaryTitle: L("刷新检测", ja: "再診断"),
+                    primaryAction: { [weak self] in self?.refreshAll() }
+                )
+            } else {
+                showNotice(
+                    title: L("系统地区切换未生效", ja: "システム地域の切替を確認できませんでした"),
+                    details: L(
+                        "写入后复读 AppleLocale 仍为 \(res.updated)，请在「系统设置 → 通用 → 语言与地区」手动将地区改为「美国」。",
+                        ja: "変更後の AppleLocale が \(res.updated) のままです。「システム設定 → 一般 → 言語と地域」から手動で地域を「アメリカ合衆国」へ変更してください。"
+                    ),
+                    glyph: "exclamationmark.triangle.fill",
+                    tint: .systemOrange,
+                    primaryTitle: L("打开语言与地区设置", ja: "言語と地域の設定を開く"),
+                    primaryAction: { [weak self] in
+                        self?.recheckOnReturn = scenario
+                        self?.openExternalURL("x-apple.systempreferences:com.apple.Localization-Settings.extension")
+                    }
+                )
+            }
         case .builtInResetMapsCache:
             runMapsCacheResetAsync()
         case .builtInRegionSpoofInstall:

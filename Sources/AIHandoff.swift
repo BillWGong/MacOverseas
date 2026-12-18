@@ -306,7 +306,7 @@ enum AIAssistantCatalog {
     }
 
     static var webTargets: [ResolvedAITarget] {
-        [
+        let all: [ResolvedAITarget] = [
         ResolvedAITarget(
             id: .geminiWeb,
             displayName: L("Gemini 网页版", ja: "Gemini Web"),
@@ -452,6 +452,13 @@ enum AIAssistantCatalog {
             symbolName: "globe"
         ),
         ]
+        guard AppLanguageManager.current == .ja else { return all }
+        let jaOrder: [AITargetID] = [
+            .chatgptWeb, .claudeWeb, .geminiWeb, .grokWeb, .perplexityWeb,
+            .deepseekWeb, .qwenWeb, .kimiWeb, .minimaxWeb, .doubaoWeb, .yuanbaoWeb, .chatglmWeb,
+        ]
+        let byID = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
+        return jaOrder.compactMap { byID[$0] }
     }
 
     static func customDesktopTarget(appPath: String?) -> ResolvedAITarget? {

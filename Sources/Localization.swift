@@ -59,8 +59,17 @@ enum AppLanguageManager {
         case .ja:
             return .ja
         case .system:
-            if let first = preferredLanguages.first?.lowercased(), first.hasPrefix("ja") {
-                return .ja
+            // Scan the full macOS preferredLanguages list in priority order:
+            // - ["en-US", "ja-JP"] resolves to .ja (matching macOS Bundle `.lproj` lookup);
+            // - ["zh-Hant-TW", "ja-JP"] / ["yue-Hant-HK", "ja-JP"] stays .zhHans rather than jumping to .ja.
+            for raw in preferredLanguages {
+                let lower = raw.lowercased()
+                if lower.hasPrefix("ja") {
+                    return .ja
+                }
+                if lower.hasPrefix("zh") || lower.hasPrefix("yue") {
+                    return .zhHans
+                }
             }
             return .zhHans
         }
