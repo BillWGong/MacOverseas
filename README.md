@@ -4,15 +4,20 @@
 
 # Mac外区伴侣（MacOverseas）
 
+<p>
+  <b>简体中文</b> · <a href="README.ja.md">日本語</a>
+</p>
+
 **专为中国大陆 Mac 打造的原生外区生态体检与解锁启动台。**
 
-开机免密码只读体检 · 内置海外定位与国行区码解锁 · 原生 Liquid Glass 质感  
+开机免密码只读体检 · 内置海外定位与国行区码解锁 · 原生 Liquid Glass 质感 · 支持简体中文 / 日本語  
 支持 Apple Silicon（M 系列）与 Intel 芯片 · 需 macOS 13 及以上（macOS 26+ 自动启用液态玻璃）
 
 <p>
   <img src="https://img.shields.io/badge/macOS-13%2B%20%7C%20Liquid%20Glass%2026%2B-111827?style=flat-square&logo=apple&logoColor=white" alt="macOS 13+" />
   <img src="https://img.shields.io/badge/Arch-Apple%20Silicon%20%26%20Intel-2563EB?style=flat-square" alt="Universal 2" />
   <img src="https://img.shields.io/badge/Version-v1.1.0-EA580C?style=flat-square" alt="Version v1.1.0" />
+  <img src="https://img.shields.io/badge/Languages-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87%20%7C%20%E6%97%A5%E6%9C%AC%E8%AA%9E-7C3AED?style=flat-square" alt="Languages 简体中文 | 日本語" />
   <img src="https://img.shields.io/badge/License-MIT%20%2F%20Apache--2.0-16A34A?style=flat-square" alt="License" />
   <a href="https://x.com/xiaoyuboi"><img src="https://img.shields.io/badge/%40xiaoyuboi-111827?style=flat-square&logo=x&logoColor=white" alt="X @xiaoyuboi" /></a>
 </p>
@@ -93,7 +98,7 @@
 
 | 场景 | 系统门槛 | 核心做法 | 需要关 SIP？ |
 |---|---|---|---|
-| **Siri AI / Apple 智能** | Apple Silicon + **macOS 15.1+**（中文界面 **15.4+**） | 国行 `CH/A` 用内置 `enableMacosAI` 伪装 `LL/A` + 内置一键海外定位 + 外区 ID + 代理 TUN/PCC | 仅国行需调 SIP（外版免） |
+| **Siri AI / Apple 智能** | Apple Silicon + **macOS 15.1+**（中文 / 日语界面 **15.4+**） | 国行 `CH/A` 用内置 `enableMacosAI` 伪装 `LL/A` + 内置一键海外定位 + 外区 ID + 代理 TUN/PCC | 仅国行需调 SIP（外版免） |
 | **Siri ChatGPT 扩展** | Apple Silicon + **macOS 15.2+** | 依赖 Apple 智能前置 + OpenAI 支持地区节点（避开香港/大陆）+ 进程走 TUN | 同上 |
 | **Apple News & News+** | macOS 13+ | 软件内置一键切美区定位与地区（保留中文界面）+ 代理放行 | **无需关闭 SIP** |
 | **国际版苹果地图 & 3D** | macOS 13+ | 软件内置一键切旧金山解锁国际服、3D 建筑、街景与海外公交，去掉高德标 | **无需关闭 SIP** |
@@ -119,6 +124,7 @@
 ## 核心亮点
 
 - **只读体检 + 实时纯净度 + 防卡 13%**：自动识别芯片（兼容 Rosetta）、macOS 版本与 Beta、硬件区码三态、`eligibilityd`（`GREYMATTER` / `AMERICIUM`）、`countryd` 锁及旧版 `wloc` HTTPS MITM 拦截；顶栏 **「纯净度」** 胶囊（`⌘K`）从 6 大维度给出 `0～100` 评分，检测 `updates.cdn-apple.com` 是否误走慢速海外代理导致模型下载卡 13%，支持一键复制 `DOMAIN-SUFFIX,cdn-apple.com,DIRECT` 永久治本规则。
+- **中 / 日双语原生界面（跟随系统 + 热切换）**：应用默认跟随 macOS 系统语言，亦可在顶栏 **「更多 (`…`) → 界面语言 / 言語」** 或菜单栏 **「操作 → 界面语言 / 言語」** 随时无缝切换 **简体中文** 与 **日本語**；体检引擎原生区分中文与日语 Apple Intelligence 资格，并自动输出对应语言的脱敏报告与 AI 接管指令（日语支持已合入 `main` 分支，可通过下方 `bash build.sh` 立即体验，并将在下个正式 Release 打包发布）。
 - **极简启动台 + 多 AI 接管（`⇧⌘P`）**：首页 8 枚原生大图标瓷砖，已完成项自动收拢、只聚焦下一步；一键打包脱敏现状与待办，自动识别本机反重力（Antigravity）、ChatGPT、Claude、T3 Code、Cursor、DeepSeek、Kimi、MiniMax、豆包、腾讯元宝、通义千问、智谱清言等应用，支持深链填入或可选自动粘贴（绝不自动发送）。
 - **高安全边界执行引擎**：内置定位与 `enableMacosAI` 组件在编译期固化全部文件 SHA-256 指纹，提权前后双重校验并拒绝符号链接与多余文件；国行开机加载脚本加固安装至 root 专属 `/Library/Application Support/MacOverseas/` 目录，杜绝 `/usr/local/bin` 可写提权风险。
 

@@ -52,8 +52,9 @@ let expectedEnableAIKextPlistSHA256 = "$AI_KEXT_PLIST_SHA"
 let expectedEnableAIKextCodeResSHA256 = "$AI_KEXT_CODERES_SHA"
 EOF
 
-CORE_SOURCES=("$ROOT/Sources/GeneratedRules.swift" "$ROOT/Sources/CompanionCore.swift")
+CORE_SOURCES=("$ROOT/Sources/Localization.swift" "$ROOT/Sources/GeneratedRules.swift" "$ROOT/Sources/CompanionCore.swift")
 APP_SOURCES=(
+  "$ROOT/Sources/Localization.swift"
   "$ROOT/Sources/GeneratedRules.swift"
   "$ROOT/Sources/CompanionCore.swift"
   "$ROOT/Sources/NetworkProber.swift"
@@ -106,6 +107,8 @@ cp "$ROOT/LICENSE" "$STAGE_APP/Contents/Resources/LICENSE"
 cp "$ROOT/rules.json" "$STAGE_APP/Contents/Resources/rules.json"
 cp "$ROOT/Resources/qr-qq-channel.png" "$STAGE_APP/Contents/Resources/qr-qq-channel.png"
 cp "$ROOT/Resources/qr-wechat-mp.jpg" "$STAGE_APP/Contents/Resources/qr-wechat-mp.jpg"
+cp -R "$ROOT/Resources/zh-Hans.lproj" "$STAGE_APP/Contents/Resources/zh-Hans.lproj"
+cp -R "$ROOT/Resources/ja.lproj" "$STAGE_APP/Contents/Resources/ja.lproj"
 
 echo "[8/8] Ad-hoc signing & verifying..."
 codesign --force --sign - --entitlements "$ROOT/Entitlements.plist" "$STAGE_APP"

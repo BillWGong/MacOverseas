@@ -3,14 +3,14 @@ import Foundation
 extension ScenarioID {
     var tileCaption: String {
         switch self {
-        case .appleIntelligence: return "Apple 智能"
-        case .chatgptExtension: return "ChatGPT 扩展"
+        case .appleIntelligence: return L("Apple 智能", ja: "Apple Intelligence")
+        case .chatgptExtension: return L("ChatGPT 扩展", ja: "ChatGPT 拡張")
         case .appleNews: return "Apple News"
-        case .intlMaps: return "国际版地图"
-        case .spotlightWeather: return "聚焦与天气"
-        case .privateRelay: return "私密代理"
-        case .mediaSuite: return "TV+ 与媒体"
-        case .devAndSafety: return "安全回退"
+        case .intlMaps: return L("国际版地图", ja: "海外版マップ")
+        case .spotlightWeather: return L("聚焦与天气", ja: "Spotlight・天気")
+        case .privateRelay: return L("私密代理", ja: "プライベートリレー")
+        case .mediaSuite: return L("TV+ 与媒体", ja: "TV+・メディア")
+        case .devAndSafety: return L("安全回退", ja: "安全な復元")
         }
     }
 }
@@ -25,12 +25,12 @@ enum LaunchTileStatus: Equatable {
 
     var label: String {
         switch self {
-        case .checking: return "检测中"
-        case .available: return "已可用"
-        case .remaining(let n): return "差 \(n) 步"
-        case .confirm: return "待确认"
-        case .unsupported: return "暂不支持"
-        case .recovery: return "一键还原"
+        case .checking: return L("检测中", ja: "診断中")
+        case .available: return L("已可用", ja: "利用可能")
+        case .remaining(let n): return L("差 \(n) 步", ja: "残り \(n) 件")
+        case .confirm: return L("待确认", ja: "要確認")
+        case .unsupported: return L("暂不支持", ja: "非対応")
+        case .recovery: return L("一键还原", ja: "ワンクリック復元")
         }
     }
 }
@@ -95,10 +95,16 @@ struct LaunchpadState {
 
     func unsupportedReason(for scenario: ScenarioID) -> String {
         if !snapshot.isAppleSilicon {
-            return "当前为 Intel 芯片 Mac，硬件不支持端侧 Apple 智能（Apple News、国际版地图等仍可在本软件内免 SIP 一键解锁）。"
+            return L(
+                "当前为 Intel 芯片 Mac，硬件不支持端侧 Apple 智能（Apple News、国际版地图等仍可在本软件内免 SIP 一键解锁）。",
+                ja: "Intel Mac のためオンデバイス Apple Intelligence には非対応です（Apple News・海外版マップ等は SIP 無効化なしでそのまま利用できます）。"
+            )
         }
         let minOS = (scenario == .chatgptExtension) ? "macOS 15.2" : "macOS 15.1"
-        return "当前系统为 macOS \(snapshot.osMajorVersion).\(snapshot.osMinorVersion)，低于 \(minOS) 最低门槛。系统本身暂不支持该功能，请勿为它降低系统安全性；建议升级系统后再解锁（Apple News 与国际版地图仍可免 SIP 正常解锁）。"
+        return L(
+            "当前系统为 macOS \(snapshot.osMajorVersion).\(snapshot.osMinorVersion)，低于 \(minOS) 最低门槛。系统本身暂不支持该功能，请勿为它降低系统安全性；建议升级系统后再解锁（Apple News 与国际版地图仍可免 SIP 正常解锁）。",
+            ja: "現在の macOS \(snapshot.osMajorVersion).\(snapshot.osMinorVersion) は最低要件の \(minOS) 未満です。セキュリティを下げず、OS アップデート後に設定してください（Apple News・海外版マップ等は SIP 無効化なしで利用可能です）。"
+        )
     }
 
     var pendingScenarios: [ScenarioID] {
@@ -112,17 +118,25 @@ struct LaunchpadState {
 
     var compactStatusChipText: String {
         let region = snapshot.regionClass.shortBadge
-        let exitText = snapshot.probes.pepGcc.map { "出口 \($0)" } ?? "出口待检"
+        let exitText = snapshot.probes.pepGcc.map { L("出口 \($0)", ja: "出口 \($0)") } ?? L("出口待检", ja: "出口未診断")
         let betaTag = snapshot.isBetaOS ? " · Beta" : ""
         return "\(region) · \(exitText)\(betaTag)"
     }
 
     func availableNote(for scenario: ScenarioID) -> String {
-        let betaNote = snapshot.isBetaOS ? "（当前为测试版系统，每次 Beta 升级前建议先在「安全回退」还原定位，升级后如区码掉线再点一次刷新即可。）" : ""
+        let betaNote = snapshot.isBetaOS
+            ? L("（当前为测试版系统，每次 Beta 升级前建议先在「安全回退」还原定位，升级后如区码掉线再点一次刷新即可。）", ja: "（Beta 版 macOS です。Beta 更新前に「安全な復元」で位置を戻し、更新後に必要なら再更新してください。）")
+            : ""
         if scenario == .appleIntelligence && snapshot.eligibility.americiumLinwoodBlocked {
-            return "基础 Apple 智能已可用（写作工具 / 图乐园 / 照片消除）。新版 LLM Siri 灰度门由苹果服务端逐步开放。\(betaNote)"
+            return L(
+                "基础 Apple 智能已可用（写作工具 / 图乐园 / 照片消除）。新版 LLM Siri 灰度门由苹果服务端逐步开放。\(betaNote)",
+                ja: "基本の Apple Intelligence（作文ツール／Image Playground／写真クリーンアップ）が利用可能です。新版 LLM Siri は Apple 側で順次開放されます。\(betaNote)"
+            )
         }
-        return "各项条件都已满足，直接打开就能用，无需重复配置。\(betaNote)"
+        return L(
+            "各项条件都已满足，直接打开就能用，无需重复配置。\(betaNote)",
+            ja: "すべての条件を満たしています。そのまま利用できます（再設定不要）。\(betaNote)"
+        )
     }
 
     func nextAction(for step: ScenarioStep) -> LaunchNextAction {
@@ -134,16 +148,16 @@ struct LaunchpadState {
             if snapshot.amfiBypassDetected {
                 if snapshot.regionClass.isChinaMainland || snapshot.hasRegionSpoofKext {
                     return LaunchNextAction(
-                        summary: "检测到启动参数含 amfi_get_out_of_my_way，会拦住云端 Siri；软件内一键清理并安装驱动即可。",
-                        buttonLabel: "一键清理并安装解锁",
+                        summary: L("检测到启动参数含 amfi_get_out_of_my_way，会拦住云端 Siri；软件内一键清理并安装驱动即可。", ja: "起動引数に amfi_get_out_of_my_way がありクラウド Siri が遮断されます。アプリ内で削除＆インストールできます。"),
+                        buttonLabel: L("一键清理并安装解锁", ja: "削除してワンクリック導入"),
                         destination: .builtInRegionSpoofInstall,
                         canRefreshPCC: false,
                         canCopyProxyAI: false
                     )
                 }
                 return LaunchNextAction(
-                    summary: "外版机型无需安装 kext！但启动参数含 amfi_get_out_of_my_way 会拦住云端 Siri，复制清理命令在终端移除并重启即可。",
-                    buttonLabel: "复制清理 boot-args 命令",
+                    summary: L("外版机型无需安装 kext！但启动参数含 amfi_get_out_of_my_way 会拦住云端 Siri，复制清理命令在终端移除并重启即可。", ja: "海外モデルは kext 不要ですが、amfi_get_out_of_my_way がクラウド Siri を遮断します。下のコマンドで削除し再起動してください。"),
+                    buttonLabel: L("复制清理 boot-args 命令", ja: "boot-args 削除コマンドをコピー"),
                     destination: .copyBootArgsCleanup,
                     canRefreshPCC: false,
                     canCopyProxyAI: false
@@ -151,8 +165,8 @@ struct LaunchpadState {
             }
             if snapshot.hasRegionSpoofKext && snapshot.regionClass.isHardwareRegionReady {
                 return LaunchNextAction(
-                    summary: "区码伪装扩展已安装，刷新一次 Apple 智能资格缓存即可生效。",
-                    buttonLabel: "一键刷新 AI 资格",
+                    summary: L("区码伪装扩展已安装，刷新一次 Apple 智能资格缓存即可生效。", ja: "地域コード偽装拡張は導入済みです。Apple Intelligence 資格キャッシュを更新すると反映されます。"),
+                    buttonLabel: L("一键刷新 AI 资格", ja: "AI 資格をワンクリック更新"),
                     destination: .builtInRegionSpoofRefresh,
                     canRefreshPCC: false,
                     canCopyProxyAI: false
@@ -161,16 +175,16 @@ struct LaunchpadState {
             if snapshot.regionClass.isChinaMainland {
                 if snapshot.sip.kextSigningDisabled {
                     return LaunchNextAction(
-                        summary: "恢复模式已放行！直接在软件内一键安装内置国行区码解锁（RegionSpoof），无需跳 GitHub 或敲终端。",
-                        buttonLabel: "一键安装国行区码解锁",
+                        summary: L("恢复模式已放行！直接在软件内一键安装内置国行区码解锁（RegionSpoof），无需跳 GitHub 或敲终端。", ja: "リカバリ設定は完了しています！内蔵の地域コード解除（RegionSpoof）をそのままワンクリックで導入できます。"),
+                        buttonLabel: L("一键安装国行区码解锁", ja: "地域コード解除をインストール"),
                         destination: .builtInRegionSpoofInstall,
                         canRefreshPCC: false,
                         canCopyProxyAI: false
                     )
                 }
                 return LaunchNextAction(
-                    summary: "国行可改区码！只需先在开机恢复模式放行 1 次第三方扩展，重启回来即可在本软件内一键安装。",
-                    buttonLabel: "查看 3 步恢复模式引导",
+                    summary: L("国行可改区码！只需先在开机恢复模式放行 1 次第三方扩展，重启回来即可在本软件内一键安装。", ja: "中国本土版でも解除可能です！まずリカバリモードで 1 回だけ拡張を許可し、再起動後にアプリ内でワンクリック導入します。"),
+                    buttonLabel: L("查看 3 步恢复模式引导", ja: "リカバリ 3 ステップガイドを見る"),
                     destination: .builtInRecoveryGuide,
                     canRefreshPCC: false,
                     canCopyProxyAI: false
@@ -178,16 +192,16 @@ struct LaunchpadState {
             }
             if case .nativeOverseas = snapshot.regionClass {
                 return LaunchNextAction(
-                    summary: "你的原生外版设备无需装 kext 或关 SIP；如仍被系统资格缓存误拦，重启一次或在系统设置重新开关 Apple 智能即可刷新。",
-                    buttonLabel: "打开 Apple 智能与 Siri 设置",
+                    summary: L("你的原生外版设备无需装 kext 或关 SIP；如仍被系统资格缓存误拦，重启一次或在系统设置重新开关 Apple 智能即可刷新。", ja: "純正海外モデルのため kext や SIP 無効化は不要です。キャッシュで弾かれる場合は再起動または設定で Apple Intelligence をオン／オフしてください。"),
+                    buttonLabel: L("打开 Apple 智能与 Siri 设置", ja: "Apple Intelligence と Siri 設定を開く"),
                     destination: .settings(url: siriURL),
                     canRefreshPCC: false,
                     canCopyProxyAI: false
                 )
             }
             return LaunchNextAction(
-                summary: "未能自动读取硬件区码，请先核对机型销售区码再决定是否需要国行区码解锁。",
-                buttonLabel: "打开 Apple 智能与 Siri 设置",
+                summary: L("未能自动读取硬件区码，请先核对机型销售区码再决定是否需要国行区码解锁。", ja: "ハードウェア地域コードを自動取得できませんでした。モデル地域を確認してください。"),
+                buttonLabel: L("打开 Apple 智能与 Siri 设置", ja: "Apple Intelligence と Siri 設定を開く"),
                 destination: .settings(url: siriURL),
                 canRefreshPCC: false,
                 canCopyProxyAI: false
@@ -196,16 +210,16 @@ struct LaunchpadState {
         case "ai.step2":
             if snapshot.eligibility.effectiveAppStoreRegion == "CN" {
                 return LaunchNextAction(
-                    summary: "在「媒体与购买项目」切到外区 Apple ID（不影响主 iCloud 照片）。",
-                    buttonLabel: "打开账户设置",
+                    summary: L("在「媒体与购买项目」切到外区 Apple ID（不影响主 iCloud 照片）。", ja: "「メディアと購入」を海外 Apple Account へ切り替えます（メインの iCloud 写真には影響しません）。"),
+                    buttonLabel: L("打开账户设置", ja: "アカウント設定を開く"),
                     destination: .settings(url: accountURL),
                     canRefreshPCC: false,
                     canCopyProxyAI: false
                 )
             }
             return LaunchNextAction(
-                summary: "核对系统语言与 Siri 语言一致（基础 Apple 智能已支持中文）。",
-                buttonLabel: "打开 Siri 设置",
+                summary: L("核对系统语言与 Siri 语言一致（macOS 15.4+ 基础 Apple 智能已支持中文与日语）。", ja: "システム言語と Siri 言語が一致しているか確認してください（macOS 15.4 以降は日本語・中国語対応）。"),
+                buttonLabel: L("打开 Siri 设置", ja: "Siri 設定を開く"),
                 destination: .settings(url: siriURL),
                 canRefreshPCC: false,
                 canCopyProxyAI: false
@@ -213,8 +227,8 @@ struct LaunchpadState {
 
         case "ai.step3":
             return LaunchNextAction(
-                summary: "直接在本软件内一键定位到美国并锁定国家码（抵御国内 Wi-Fi 干扰），无需再装别的软件。",
-                buttonLabel: "一键切美区海外定位",
+                summary: L("直接在本软件内一键定位到美国并锁定国家码（抵御国内 Wi-Fi 干扰），无需再装别的软件。", ja: "アプリ内で米国ロケーションへ切り替え、国コードを自動ロックします（周囲の中国 Wi-Fi 干渉を防止）。"),
+                buttonLabel: L("一键切美区海外定位", ja: "米国ロケーションを設定"),
                 destination: .builtInLocation(preset: .applePark, switchRegionToUS: false),
                 canRefreshPCC: false,
                 canCopyProxyAI: false
@@ -222,8 +236,8 @@ struct LaunchpadState {
 
         case "gpt.step2":
             return LaunchNextAction(
-                summary: "打开系统设置启用「使用 ChatGPT」（如报不可用，临时全局关开一次开关即可）。",
-                buttonLabel: "打开 Siri 与 ChatGPT 设置",
+                summary: L("打开系统设置启用「使用 ChatGPT」（如报不可用，临时全局关开一次开关即可）。", ja: "システム設定で「ChatGPT を使用」をオンにします（利用不可と出たら一時的に Global でオフ→オン）。"),
+                buttonLabel: L("打开 Siri 与 ChatGPT 设置", ja: "Siri・ChatGPT 設定を開く"),
                 destination: .settings(url: siriURL),
                 canRefreshPCC: true,
                 canCopyProxyAI: false
@@ -234,16 +248,16 @@ struct LaunchpadState {
                !snapshot.countrydCombined.isEmpty,
                !CompanionParsers.newsSupportedRegions.contains(snapshot.systemRegionCode) {
                 return LaunchNextAction(
-                    summary: "海外定位已就绪！免密码、免关 SIP，点下方一键将系统地区切为美国（仍保留中文界面）。",
-                    buttonLabel: "一键切美区地区（保中文）",
+                    summary: L("海外定位已就绪！免密码、免关 SIP，点下方一键将系统地区切为美国（仍保留中文界面）。", ja: "海外位置は準備済み！パスワード・SIP 不要で、表示言語を保ったままシステム地域を US へ切り替えます。"),
+                    buttonLabel: L("一键切美区地区（保中文）", ja: "地域を US に切替（言語維持）"),
                     destination: .builtInSwitchRegionToUS,
                     canRefreshPCC: false,
                     canCopyProxyAI: false
                 )
             }
             return LaunchNextAction(
-                summary: "免关 SIP！直接在本软件内一键定位美区并将系统地区切为 US（保留中文界面），完事重启即可。",
-                buttonLabel: "一键切美区定位（保中文）",
+                summary: L("免关 SIP！直接在本软件内一键定位美区并将系统地区切为 US（保留中文界面），完事重启即可。", ja: "SIP 不要！米国位置ロックと地域 US 切替を一括実行します（表示言語はそのまま維持）。完了後再起動してください。"),
+                buttonLabel: L("一键切美区定位（保中文）", ja: "米国位置＋地域 US に切替"),
                 destination: .builtInLocation(preset: .applePark, switchRegionToUS: true),
                 canRefreshPCC: false,
                 canCopyProxyAI: false
@@ -252,16 +266,16 @@ struct LaunchpadState {
         case "maps.step2":
             if snapshot.tileGroupStatus == .chinaAutoNavi && !snapshot.countrydCombined.contains("CN") {
                 return LaunchNextAction(
-                    summary: "海外定位已就绪，仅残留旧的高德地图缓存；点下方免密码一键清理缓存后重开地图即可。",
-                    buttonLabel: "一键重置地图缓存",
+                    summary: L("海外定位已就绪，仅残留旧的高德地图缓存；点下方免密码一键清理缓存后重开地图即可。", ja: "海外位置は設定済みで、古い中国マップのキャッシュのみ残っています。パスワード不要でキャッシュをリセットできます。"),
+                    buttonLabel: L("一键重置地图缓存", ja: "マップキャッシュをリセット"),
                     destination: .builtInResetMapsCache,
                     canRefreshPCC: false,
                     canCopyProxyAI: false
                 )
             }
             return LaunchNextAction(
-                summary: "免关 SIP！直接在本软件内一键定位到旧金山并锁定国家码，重启后去掉高德标解锁 3D 街景。",
-                buttonLabel: "一键切旧金山解锁地图",
+                summary: L("免关 SIP！直接在本软件内一键定位到旧金山并锁定国家码，重启后去掉高德标解锁 3D 街景。", ja: "SIP 不要！サンフランシスコへ位置設定・国コードロックを行い、再起動後に 3D・Look Around を有効化します。"),
+                buttonLabel: L("一键切旧金山解锁地图", ja: "サンフランシスコ設定で解除"),
                 destination: .builtInLocation(preset: .sanFrancisco, switchRegionToUS: false),
                 canRefreshPCC: false,
                 canCopyProxyAI: false
@@ -272,16 +286,16 @@ struct LaunchpadState {
                !snapshot.countrydCombined.isEmpty,
                (snapshot.systemRegionCode == "CN" || snapshot.systemRegionCode.isEmpty) {
                 return LaunchNextAction(
-                    summary: "海外定位已就绪！免密码一键将系统地区切为美国（保留中文界面），即可恢复海外搜索与天气。",
-                    buttonLabel: "一键切美区地区（保中文）",
+                    summary: L("海外定位已就绪！免密码一键将系统地区切为美国（保留中文界面），即可恢复海外搜索与天气。", ja: "海外位置は準備済み！パスワード不要でシステム地域を US へ切り替え（表示言語維持）、海外検索と天気を復元します。"),
+                    buttonLabel: L("一键切美区地区（保中文）", ja: "地域を US に切替（言語維持）"),
                     destination: .builtInSwitchRegionToUS,
                     canRefreshPCC: false,
                     canCopyProxyAI: false
                 )
             }
             return LaunchNextAction(
-                summary: "免关 SIP！直接在本软件内一键切到美区定位并同步地区（保留中文），重启恢复海外搜索与天气。",
-                buttonLabel: "一键切美区海外定位",
+                summary: L("免关 SIP！直接在本软件内一键切到美区定位并同步地区（保留中文），重启恢复海外搜索与天气。", ja: "SIP 不要！米国位置ロックと地域切替（表示言語維持）を一括適用し、再起動後に海外検索・天気を復元します。"),
+                buttonLabel: L("一键切美区海外定位", ja: "米国位置＋地域 US に切替"),
                 destination: .builtInLocation(preset: .applePark, switchRegionToUS: true),
                 canRefreshPCC: false,
                 canCopyProxyAI: false
@@ -289,8 +303,8 @@ struct LaunchpadState {
 
         case "relay.step1":
             return LaunchNextAction(
-                summary: "主 iCloud 需为非云上贵州的外区 iCloud+ 账号，并在设置中打开「私密代理」。",
-                buttonLabel: "打开 Apple 账户设置",
+                summary: L("主 iCloud 需为非云上贵州的外区 iCloud+ 账号，并在设置中打开「私密代理」。", ja: "メイン iCloud を海外 iCloud+ アカウントにし、設定で「プライベートリレー」をオンにしてください。"),
+                buttonLabel: L("打开 Apple 账户设置", ja: "Apple Account 設定を開く"),
                 destination: .settings(url: accountURL),
                 canRefreshPCC: false,
                 canCopyProxyAI: false
@@ -298,24 +312,24 @@ struct LaunchpadState {
 
         case "media.step1":
             return LaunchNextAction(
-                summary: "在「媒体与购买项目」登录外区 Apple ID（无需退主 iCloud，注意勿频繁切 Apple Music 防 90 天限制）。",
-                buttonLabel: "打开账户与媒体设置",
+                summary: L("在「媒体与购买项目」登录外区 Apple ID（无需退主 iCloud，注意勿频繁切 Apple Music 防 90 天限制）。", ja: "「メディアと購入」に海外 Apple Account でサインイン（メイン iCloud 維持・Apple Music の 90 日制限に注意）。"),
+                buttonLabel: L("打开账户与媒体设置", ja: "アカウント・メディア設定を開く"),
                 destination: .settings(url: accountURL),
                 canRefreshPCC: false,
                 canCopyProxyAI: false
             )
 
         default:
-            let appLabel = snapshot.detectedProxyAppName.map { "打开 \($0)" } ?? "打开网络设置"
+            let appLabel = snapshot.detectedProxyAppName.map { L("打开 \($0)", ja: "\($0) を開く") } ?? L("打开网络设置", ja: "ネットワーク設定を開く")
             let summary: String
             if snapshot.probes.appleMITMDetected && step.id == "ai.step4" {
-                summary = "检测到代理正在解密 Apple 连接（旧版 wloc 残留），请先关闭 Apple MITM 再试。"
+                summary = L("检测到代理正在解密 Apple 连接（旧版 wloc 残留），请先关闭 Apple MITM 再试。", ja: "プロキシが Apple 通信を復号しています（旧 wloc 残留）。先に Apple MITM をオフにしてください。")
             } else if snapshot.probes.proxyMode == .systemProxyOnly {
-                summary = "打开代理软件的「TUN / 增强模式」并选海外节点（Surge 顺便关掉「设为系统代理」）。"
+                summary = L("打开代理软件的「TUN / 增强模式」并选海外节点（Surge 顺便关掉「设为系统代理」）。", ja: "プロキシで「TUN / 拡張モード」をオンにして海外ノードを選択してください（Surge はシステムプロキシをオフ）。")
             } else if step.id == "gpt.step1" {
-                summary = "打开代理「TUN 模式」并切到美国 / 日本 / 新加坡节点（OpenAI 不支持香港出口）。"
+                summary = L("打开代理「TUN 模式」并切到美国 / 日本 / 新加坡节点（OpenAI 不支持香港出口）。", ja: "プロキシの「TUN モード」をオンにし、米国・日本・シンガポール等を選択してください（香港は OpenAI 非対応）。")
             } else {
-                summary = "确保代理已开「TUN 模式」并选海外节点；规则模式不通可先切「全局」或点下方交给 AI 配好。"
+                summary = L("确保代理已开「TUN 模式」并选海外节点；规则模式不通可先切「全局」或点下方交给 AI 配好。", ja: "プロキシの「TUN モード」と海外ノードを確認してください。ルールモードで通らない場合は Global または下の AI 自動設定をお試しください。")
             }
             return LaunchNextAction(
                 summary: summary,
@@ -350,14 +364,24 @@ struct LaunchpadState {
     }
 
     var appleCDNDirectRuleSnippet: String {
-        """
-        # Mac外区伴侣 · Apple 模型 / 更新 CDN 直连国内满速规则（防 Apple 智能卡 13%）
-        # 仅放行静态模型下载 CDN 直连国内，Apple 智能资格 / Siri / PCC / ChatGPT 仍走外区代理
-        DOMAIN-SUFFIX,cdn-apple.com,DIRECT
+        L(
+            """
+            # Mac外区伴侣 · Apple 模型 / 更新 CDN 直连国内满速规则（防 Apple 智能卡 13%）
+            # 仅放行静态模型下载 CDN 直连国内，Apple 智能资格 / Siri / PCC / ChatGPT 仍走外区代理
+            DOMAIN-SUFFIX,cdn-apple.com,DIRECT
 
-        # 如使用 Clash Verge / Mihomo / OpenClash 且开启 fake-ip，请在 dns.fake-ip-filter 追加：
-        # - '+.cdn-apple.com'
-        """
+            # 如使用 Clash Verge / Mihomo / OpenClash 且开启 fake-ip，请在 dns.fake-ip-filter 追加：
+            # - '+.cdn-apple.com'
+            """,
+            ja: """
+            # MacOverseas · Apple モデル / アップデート CDN 直結ルール（13% 停止対策）
+            # 静的モデル配信 CDN のみ直結にし、Apple Intelligence 資格 / Siri / PCC / ChatGPT は海外プロキシを維持
+            DOMAIN-SUFFIX,cdn-apple.com,DIRECT
+
+            # Clash Verge / Mihomo / OpenClash で fake-ip を利用している場合は dns.fake-ip-filter に追加：
+            # - '+.cdn-apple.com'
+            """
+        )
     }
 
     func relatedProxyScenarios(for scenes: [ScenarioID]) -> [ScenarioID] {
@@ -392,19 +416,34 @@ struct LaunchpadState {
         let taskBlocks = scenes.map { scene -> String in
             let stepsText = remainingSteps(for: scene).map { step -> String in
                 let act = nextAction(for: step)
-                let why = step.blockerReason ?? "待确认"
-                var line = "  - 第 \(step.number) 步（\(step.title)）：\(why)\n    做法：\(act.summary)"
+                let why = step.blockerReason ?? L("待确认", ja: "要確認")
+                var line = L(
+                    "  - 第 \(step.number) 步（\(step.title)）：\(why)\n    做法：\(act.summary)",
+                    ja: "  - ステップ \(step.number)（\(step.title)）：\(why)\n    手順：\(act.summary)"
+                )
                 switch act.destination {
                 case .builtInLocation(let preset, let sw):
-                    line += "\n    提示：Mac外区伴侣已内置定位引擎，点「\(act.buttonLabel)」即可完成（\(preset.displayName)\(sw ? " + 切 US 地区保中文" : "")）"
+                    line += L(
+                        "\n    提示：Mac外区伴侣已内置定位引擎，点「\(act.buttonLabel)」即可完成（\(preset.displayName)\(sw ? " + 切 US 地区保中文" : "")）",
+                        ja: "\n    ヒント：MacOverseas 内蔵ロケーションエンジンで「\(act.buttonLabel)」を押すだけで完了します（\(preset.displayName)\(sw ? " + 地域 US 切替・言語維持" : "")）"
+                    )
                 case .builtInSwitchRegionToUS:
-                    line += "\n    提示：海外定位已就绪，在 Mac外区伴侣点「\(act.buttonLabel)」即可免密码切换 AppleLocale 为 US（保留中文界面）"
+                    line += L(
+                        "\n    提示：海外定位已就绪，在 Mac外区伴侣点「\(act.buttonLabel)」即可免密码切换 AppleLocale 为 US（保留中文界面）",
+                        ja: "\n    ヒント：海外位置は設定済みです。MacOverseas で「\(act.buttonLabel)」を押すとパスワード不要で AppleLocale を US へ切り替えられます（表示言語維持）"
+                    )
                 case .builtInRegionSpoofInstall, .builtInRecoveryGuide, .builtInRegionSpoofRefresh:
-                    line += "\n    提示：Mac外区伴侣已内置 enableMacosAI（Apache-2.0），恢复模式放行后可直接在软件内一键安装"
+                    line += L(
+                        "\n    提示：Mac外区伴侣已内置 enableMacosAI（Apache-2.0），恢复模式放行后可直接在软件内一键安装",
+                        ja: "\n    ヒント：MacOverseas は enableMacosAI（Apache-2.0）を内蔵しており、リカバリモード設定後にアプリ内からワンクリック導入できます"
+                    )
                 case .copyBootArgsCleanup:
-                    line += "\n    提示：外版机型无需安装 kext，只需检查 `nvram boot-args` 移除 `amfi_get_out_of_my_way` 后重启"
+                    line += L(
+                        "\n    提示：外版机型无需安装 kext，只需检查 `nvram boot-args` 移除 `amfi_get_out_of_my_way` 后重启",
+                        ja: "\n    ヒント：海外モデルに kext は不要です。`nvram boot-args` から `amfi_get_out_of_my_way` を削除して再起動してください"
+                    )
                 case .settings(let url):
-                    line += "\n    系统设置：`open \"\(url)\"`"
+                    line += L("\n    系统设置：`open \"\(url)\"`", ja: "\n    システム設定：`open \"\(url)\"`")
                 case .builtInResetMapsCache, .networkApp:
                     break
                 }
@@ -417,8 +456,14 @@ struct LaunchpadState {
             remainingSteps(for: scene).contains { $0.id == "ai.step1" } && snapshot.regionClass.isChinaMainland
         }
         let sipPolicy = needsRegionSpoof
-            ? "涉及国行 CH/A 解锁 Apple 智能：Mac外区伴侣已内置 `enableMacosAI`（`RegionSpoof.kext`，Apache-2.0）；只需带我在恢复模式放行第三方内核扩展 + `csrutil enable --without kext`，重启回桌面后直接在软件里点「一键安装国行区码解锁」即可（提前告知副作用：无法运行 iOS App，可随时在安全回退一键卸载）。"
-            : "本次待办全部属于免 SIP 场景：**全程不要关闭 SIP 或降低系统安全性！**"
+            ? L(
+                "涉及国行 CH/A 解锁 Apple 智能：Mac外区伴侣已内置 `enableMacosAI`（`RegionSpoof.kext`，Apache-2.0）；只需带我在恢复模式放行第三方内核扩展 + `csrutil enable --without kext`，重启回桌面后直接在软件里点「一键安装国行区码解锁」即可（提前告知副作用：无法运行 iOS App，可随时在安全回退一键卸载）。",
+                ja: "中国本土版 CH/A の Apple Intelligence 解除を含みます：MacOverseas に `enableMacosAI`（`RegionSpoof.kext`, Apache-2.0）が内蔵されています。リカバリモードでサードパーティ製カーネル拡張許可＋`csrutil enable --without kext` を行い、再起動後にアプリ内でワンクリック導入してください（副作用：iOS アプリが動作不可になりますが、いつでも復元可能です）。"
+            )
+            : L(
+                "本次待办全部属于免 SIP 场景：**全程不要关闭 SIP 或降低系统安全性！**",
+                ja: "今回の対象はすべて SIP 無効化不要のシナリオです：**SIP を無効化したりセキュリティを下げたりしないでください！**"
+            )
 
         let proxyScopes = relatedProxyScenarios(for: scenes)
         let proxyDomainsNote: String
@@ -435,26 +480,49 @@ struct LaunchpadState {
             }
             let directClause = directDomains.isEmpty
                 ? ""
-                : "；同时将静态模型下载 CDN（\(directDomains.joined(separator: "、"))）置顶设为 **DIRECT 直连国内满速**（Mihomo `fake-ip-filter` 追加 `+.cdn-apple.com`），不要把 `cdn-apple.com` 走海外代理以防 Apple 智能下载卡 13%"
+                : L(
+                    "；同时将静态模型下载 CDN（\(directDomains.joined(separator: "、"))）置顶设为 **DIRECT 直连国内满速**（Mihomo `fake-ip-filter` 追加 `+.cdn-apple.com`），不要把 `cdn-apple.com` 走海外代理以防 Apple 智能下载卡 13%",
+                    ja: "。同時に静的モデル配信 CDN（\(directDomains.joined(separator: "、"))）は最上部で **DIRECT** 維持（Mihomo `fake-ip-filter` に `+.cdn-apple.com` 追加）し、13% 停止防止のため `cdn-apple.com` をプロキシ経由にしないこと"
+                )
             let needsProcs = active.contains(.appleIntelligence) || active.contains(.chatgptExtension)
-            proxyDomainsNote = "\n- **代理分流合并一次改完**：自动查找我电脑上运行的 Clash Verge / FlClash / Surge / Shadowrocket 真实配置与真实节点分组名，**先备份原文件**，经我同意后把走海外代理的域名（\(proxyDomains.joined(separator: "、"))\(needsProcs ? " 及 assistantd/Siri/SiriPreferenceExtension 等 AI 进程" : "")）置顶\(directClause)，确认已开启 TUN/增强模式（Surge 只开增强模式、关闭系统代理），彻底关闭旧版 `wloc` 残留的 Apple MITM；Mihomo `fake-ip-filter` 请用 `+.` 前缀。"
+            proxyDomainsNote = L(
+                "\n- **代理分流合并一次改完**：自动查找我电脑上运行的 Clash Verge / FlClash / Surge / Shadowrocket 真实配置与真实节点分组名，**先备份原文件**，经我同意后把走海外代理的域名（\(proxyDomains.joined(separator: "、"))\(needsProcs ? " 及 assistantd/Siri/SiriPreferenceExtension 等 AI 进程" : "")）置顶\(directClause)，确认已开启 TUN/增强模式（Surge 只开增强模式、关闭系统代理），彻底关闭旧版 `wloc` 残留的 Apple MITM；Mihomo `fake-ip-filter` 请用 `+.` 前缀。",
+                ja: "\n- **プロキシ設定を一括最適化**：動作中の Clash Verge / FlClash / Surge / Shadowrocket の実設定とグループ名を調べ、**元ファイルをバックアップ後**、承認を得て海外経由ドメイン（\(proxyDomains.joined(separator: "、"))\(needsProcs ? " および assistantd/Siri/SiriPreferenceExtension 等の AI プロセス" : "")）を先頭へ配置\(directClause)。TUN／拡張モード（Surge はシステムプロキシをオフ）と旧 `wloc` Apple MITM の無効化を確認し、Mihomo `fake-ip-filter` には `+.` プレフィックスを使ってください。"
+            )
         }
 
-        return """
-        我想在这台 Mac 上把「**\(sceneNames)**」这 \(scenes.count) 项外区功能一次全部搞定，不想自己折腾术语和配置文件。请你作为运行在我这台 Mac 上的 AI 助手，**合并重复操作（一次定位、一次改代理即可同时解锁多项）**，一步步带我办完！
+        return L(
+            """
+            我想在这台 Mac 上把「**\(sceneNames)**」这 \(scenes.count) 项外区功能一次全部搞定，不想自己折腾术语和配置文件。请你作为运行在我这台 Mac 上的 AI 助手，**合并重复操作（一次定位、一次改代理即可同时解锁多项）**，一步步带我办完！
 
-        ## 1. 待办清单（已完成的请直接跳过，不要重复折腾）
-        \(taskBlocks)
+            ## 1. 待办清单（已完成的请直接跳过，不要重复折腾）
+            \(taskBlocks)
 
-        ## 2. 本机实时脱敏现状（不含坐标、IP、密码、本地路径或订阅链接）
-        \(sanitizedReport)
+            ## 2. 本机实时脱敏现状（不含坐标、IP、密码、本地路径或订阅链接）
+            \(sanitizedReport)
 
-        ## 3. 请按零门槛方式帮我完成
-        - **先只读核查**：核实 `pep/gcc`、`scutil --proxy`、`countryd` 等真实现状再动手。
-        - **SIP 策略**：\(sipPolicy)\(proxyDomainsNote)
-        - **人机分工**：能你代劳的先备份并征得我同意再改；必须我本人点的（在软件内点一键按钮、输管理员密码、登录外区 ID、进恢复模式、重启 Mac），每次用 1-2 句大白话告诉我点哪里，等我回复「好了」再做下一步。
-        - **安全红线**：严禁删除 `/var/db/mac-location-preferences-probe/` 下的原始备份；遇 Siri/PCC `32001` 限流立刻停手等待冷却；全部搞定后帮我只读验收并提醒我回到「Mac外区伴侣」点刷新确认变绿！
-        """
+            ## 3. 请按零门槛方式帮我完成
+            - **先只读核查**：核实 `pep/gcc`、`scutil --proxy`、`countryd` 等真实现状再动手。
+            - **SIP 策略**：\(sipPolicy)\(proxyDomainsNote)
+            - **人机分工**：能你代劳的先备份并征得我同意再改；必须我本人点的（在软件内点一键按钮、输管理员密码、登录外区 ID、进恢复模式、重启 Mac），每次用 1-2 句大白话告诉我点哪里，等我回复「好了」再做下一步。
+            - **安全红线**：严禁删除 `/var/db/mac-location-preferences-probe/` 下的原始备份；遇 Siri/PCC `32001` 限流立刻停手等待冷却；全部搞定后帮我只读验收并提醒我回到「Mac外区伴侣」点刷新确认变绿！
+            """,
+            ja: """
+            この Mac で「**\(sceneNames)**」の \(scenes.count) 項目をまとめて有効化したいのですが、専門用語や手動設定は避けたいです。この Mac 上の AI アシスタントとして、**重複作業をまとめて（1回の位置設定・1回のプロキシ編集で同時対応）**、一つずつ分かりやすく案内してください！
+
+            ## 1. 未完了リスト（完了項目はスキップしてください）
+            \(taskBlocks)
+
+            ## 2. この Mac の匿名化診断レポート（座標・実IP・パスワード・購読URLなし）
+            \(sanitizedReport)
+
+            ## 3. 進行ルール
+            - **まず読み取り専用確認**：`pep/gcc`、`scutil --proxy`、`countryd` の実状態を確認してから作業開始。
+            - **SIP 方針**：\(sipPolicy)\(proxyDomainsNote)
+            - **役割分担**：AI で自動化できる部分はバックアップ＋承認後に実施し、手動操作が必要な場面（ボタン押下・管理者パスワード・海外 Apple Account・リカバリ・再起動）は短い日本語 1〜2 文で案内し、私が「できた」と返してから次へ進んでください。
+            - **安全ルール**：`/var/db/mac-location-preferences-probe/` のオリジナルバックアップは絶対削除しないこと。Siri/PCC の `32001` 制限時は待機すること。完了後は読み取り専用検証を行い、「MacOverseas」の再診断で緑になることを確認させてください！
+            """
+        )
     }
 
     /// Concise URL-safe prompt preserving every pending blocker and core telemetry for deep-link prefill.
@@ -469,27 +537,39 @@ struct LaunchpadState {
         let todoLines = scenes.flatMap { scene -> [String] in
             let steps = remainingSteps(for: scene)
             if steps.isEmpty {
-                return ["- \(scene.tileCaption)：自动体检全绿，但实际使用异常，请帮忙深查"]
+                return [L("- \(scene.tileCaption)：自动体检全绿，但实际使用异常，请帮忙深查", ja: "- \(scene.tileCaption)：自動診断は正常ですが実利用時に異常が出るため調査をお願いします")]
             }
             return steps.map { step in
-                let why = step.blockerReason ?? "待确认"
-                return "- \(scene.tileCaption) 第\(step.number)步(\(step.title))：\(why)"
+                let why = step.blockerReason ?? L("待确认", ja: "要確認")
+                return L("- \(scene.tileCaption) 第\(step.number)步(\(step.title))：\(why)", ja: "- \(scene.tileCaption) ステップ\(step.number)(\(step.title))：\(why)")
             }
         }.joined(separator: "\n")
 
         let s = snapshot
         let p = s.probes
         let comb = s.countrydCombined.isEmpty ? "none" : s.countrydCombined.joined(separator: ",")
-        return """
-        帮我在这台 Mac 上搞定「\(names)」（跳过已完成项，改前先备份并征得我同意，严禁删 /var/db/mac-location-preferences-probe/）：
-        \(todoLines)
+        return L(
+            """
+            帮我在这台 Mac 上搞定「\(names)」（跳过已完成项，改前先备份并征得我同意，严禁删 /var/db/mac-location-preferences-probe/）：
+            \(todoLines)
 
-        本机脱敏现状：
-        - 机型/区码：\(s.hardwareModel) | \(s.regionClass.shortBadge) | SIP kext放行=\(s.sip.kextSigningDisabled) | RegionSpoof=\(s.hasRegionSpoofKext) | AMFI绕过=\(s.amfiBypassDetected)
-        - 网络：\(p.proxyMode.shortLabel) | 客户端=\(s.detectedProxyAppName ?? "未知") | pep/gcc=\(p.pepGcc ?? "fail") | MITM=\(p.appleMITMDetected) | Siri=\(p.siri.reportCode) | PCC=\(p.pccRelay.reportCode) | ChatGPT=\(p.chatgpt.reportCode) | 模型CDN=\(p.appleCDN.status.shortText)
-        - 地区/定位：AppleLocale=\(s.localeIdentifier) | countryd=\(comb)(\(s.countrydLocked ? "锁" : "未锁")) | 地图源=\(s.tileGroupStatus.label)
-        - 说明：Mac外区伴侣已内置定位引擎与国行 enableMacosAI 解锁；如需改代理请先查真实配置与分组名再置顶规则，每步用大白话告诉我点哪里。
-        """
+            本机脱敏现状：
+            - 机型/区码：\(s.hardwareModel) | \(s.regionClass.shortBadge) | SIP kext放行=\(s.sip.kextSigningDisabled) | RegionSpoof=\(s.hasRegionSpoofKext) | AMFI绕过=\(s.amfiBypassDetected)
+            - 网络：\(p.proxyMode.shortLabel) | 客户端=\(s.detectedProxyAppName ?? "未知") | pep/gcc=\(p.pepGcc ?? "fail") | MITM=\(p.appleMITMDetected) | Siri=\(p.siri.reportCode) | PCC=\(p.pccRelay.reportCode) | ChatGPT=\(p.chatgpt.reportCode) | 模型CDN=\(p.appleCDN.status.shortText)
+            - 地区/定位：AppleLocale=\(s.localeIdentifier) | countryd=\(comb)(\(s.countrydLocked ? "锁" : "未锁")) | 地图源=\(s.tileGroupStatus.label)
+            - 说明：Mac外区伴侣已内置定位引擎与国行 enableMacosAI 解锁；如需改代理请先查真实配置与分组名再置顶规则，每步用大白话告诉我点哪里。
+            """,
+            ja: """
+            この Mac で「\(names)」を設定したいです（完了項目はスキップ、変更前にバックアップと承認必須、/var/db/mac-location-preferences-probe/ は削除厳禁）：
+            \(todoLines)
+
+            匿名化診断サマリー：
+            - 機種/地域：\(s.hardwareModel) | \(s.regionClass.shortBadge) | SIP kext許可=\(s.sip.kextSigningDisabled) | RegionSpoof=\(s.hasRegionSpoofKext) | AMFI回避=\(s.amfiBypassDetected)
+            - 回線：\(p.proxyMode.shortLabel) | クライアント=\(s.detectedProxyAppName ?? "不明") | pep/gcc=\(p.pepGcc ?? "fail") | MITM=\(p.appleMITMDetected) | Siri=\(p.siri.reportCode) | PCC=\(p.pccRelay.reportCode) | ChatGPT=\(p.chatgpt.reportCode) | CDN=\(p.appleCDN.status.shortText)
+            - 地域/位置：AppleLocale=\(s.localeIdentifier) | countryd=\(comb)(\(s.countrydLocked ? "ロック済" : "未ロック")) | マップ=\(s.tileGroupStatus.label)
+            - 補足：MacOverseas は位置エンジンと enableMacosAI を内蔵しています。プロキシ編集時は実設定とグループ名を確認し、手順は短い日本語で案内してください。
+            """
+        )
     }
 }
 
@@ -515,11 +595,11 @@ enum GitHubConnectivityStatus: Equatable {
         let starSuffix = stars.map { " · \($0) Stars" } ?? ""
         switch self {
         case .checking:
-            return "正在检测 GitHub 连通性…"
+            return L("正在检测 GitHub 连通性…", ja: "GitHub 接続を確認中…")
         case .reachable(let ms, _):
-            return "GitHub 连通正常（\(ms)ms）· yushu-ing/MacOverseas\(starSuffix)"
+            return L("GitHub 连通正常（\(ms)ms）· yushu-ing/MacOverseas\(starSuffix)", ja: "GitHub 接続OK（\(ms)ms）· yushu-ing/MacOverseas\(starSuffix)")
         case .unreachable:
-            return "暂无法连上 GitHub · 请先开启海外代理"
+            return L("暂无法连上 GitHub · 请先开启海外代理", ja: "GitHub へ接続できません · 海外プロキシをオンにしてください")
         }
     }
 }

@@ -695,4 +695,90 @@ test("Sanitized diagnostic report & AI prompt include eligibilityd, account regi
     expect(doItAll.contains("已完成（请直接跳过") && doItAll.contains("剩下还没完成的步骤") && doItAll.contains("macgps://select?preset=apple-park&intent=prefill"), "do-it-all AI workflow prompt includes completed skips, remaining steps, and safe MacGPS prefill")
 }
 
+test("Japanese localization resolution, Apple Intelligence ja-JP detection, and Japanese reports/prompts") {
+    // 1. Language resolution from system preference & manual override
+    expect(AppLanguageManager.resolve(preference: .system, preferredLanguages: ["ja-JP", "en-US"]) == .ja, "system ja-JP resolves to .ja")
+    expect(AppLanguageManager.resolve(preference: .system, preferredLanguages: ["ja", "zh-Hans-CN"]) == .ja, "system ja resolves to .ja")
+    expect(AppLanguageManager.resolve(preference: .system, preferredLanguages: ["zh-Hans-CN", "ja-JP"]) == .zhHans, "system zh-Hans-CN resolves to .zhHans")
+    expect(AppLanguageManager.resolve(preference: .system, preferredLanguages: ["en-US"]) == .zhHans, "fallback non-ja resolves to .zhHans")
+    expect(AppLanguageManager.resolve(preference: .ja, preferredLanguages: ["zh-Hans-CN"]) == .ja, "manual .ja overrides zh system")
+    expect(AppLanguageManager.resolve(preference: .zhHans, preferredLanguages: ["ja-JP"]) == .zhHans, "manual .zhHans overrides ja system")
+
+    // 2. Apple Intelligence with Japanese system/Siri language (macOS 15.4+ eligible vs macOS 15.1 blocked)
+    let jaElig = EligibilitySnapshot(
+        greymatter: EligibilityDomainInfo(
+            domain: "OS_ELIGIBILITY_DOMAIN_GREYMATTER",
+            answer: 4,
+            status: [
+                "OS_ELIGIBILITY_INPUT_DEVICE_REGION_CODE": 3,
+                "OS_ELIGIBILITY_INPUT_COUNTRY_BILLING": 3,
+                "OS_ELIGIBILITY_INPUT_COUNTRY_LOCATION": 3,
+                "OS_ELIGIBILITY_INPUT_DEVICE_LANGUAGE": 3,
+                "OS_ELIGIBILITY_INPUT_SIRI_LANGUAGE": 3,
+            ],
+            eligibleSiriLanguage: "ja-JP",
+            linwoodAvailability: nil
+        ),
+        americium: EligibilityDomainInfo(
+            domain: "OS_ELIGIBILITY_DOMAIN_AMERICIUM",
+            answer: 2,
+            status: ["OS_ELIGIBILITY_INPUT_DEVICE_LANGUAGE": 2],
+            eligibleSiriLanguage: nil,
+            linwoodAvailability: 1
+        ),
+        foundationModels: nil, siriWithAppIntents: nil, personalQA: nil,
+        countryLocationCodes: ["JP"], countryLocationSetter: "countryd(100)",
+        iCloudCountryCode: "JP", appStoreCountryCode: "JP", billingCountryCode: "JP",
+        deviceLocaleInput: "JP", linwoodAvailabilityInput: 1
+    )
+    let ja154Snap = makeSnapshot(
+        region: .nativeOverseas(code: "J/A"),
+        primaryLanguage: "ja-JP",
+        locale: "ja_US",
+        regionCode: "US",
+        countrydCombined: ["JP"],
+        eligibility: jaElig
+    )
+    // In Chinese UI: accurately reports Japanese (never mislabels ja-JP as Chinese!)
+    let jaEvZH = AppLanguageManager.withLanguage(.zhHans) {
+        ScenarioEvaluator.evaluate(.appleIntelligence, snapshot: ja154Snap, probesLoading: false)
+    }
+    expect(jaEvZH.readiness == .ready, "ja-JP on macOS 15.4+ with GREYMATTER=4 is ready")
+    expect(jaEvZH.steps[1].doneSummary.contains("日语") && !jaEvZH.steps[1].doneSummary.contains("中文"), "Chinese UI labels ja-JP as 日语, not 中文")
+    expect(jaEvZH.steps[1].statusChecks.contains { $0.value.contains("日语") && !$0.value.contains("中文") }, "Step 2 check accurately identifies 日语")
+
+    // In Japanese UI: natural Japanese diagnosis & prompts while preserving structured telemetry & IP masking
+    AppLanguageManager.withLanguage(.ja) {
+        let jaEv = ScenarioEvaluator.evaluate(.appleIntelligence, snapshot: ja154Snap, probesLoading: false)
+        expect(jaEv.readiness == .ready && jaEv.steps[1].doneSummary.contains("日本語"), "Japanese UI reports 日本語対応済み")
+
+        let ja151Snap = SystemEnvironmentSnapshot(
+            hardwareModel: "Mac15,9", architecture: "Apple Silicon (arm64)", isAppleSilicon: true,
+            osVersionString: "Version 15.1 (Build 24B83)",
+            regionClass: .nativeOverseas(code: "J/A"),
+            sip: SIPStatusInfo(rawSummary: "Enabled", isEnabled: true, isCustom: false, kextSigningDisabled: false),
+            hasRegionSpoofKext: false, amfiBypassDetected: false, macGPS: nil,
+            detectedProxyClient: .clashYAML, detectedProxyAppName: "Clash Verge", detectedProxyAppPath: nil,
+            primaryLanguage: "ja-JP", localeIdentifier: "ja_JP", systemRegionCode: "JP",
+            countrydPresent: true, countrydLocked: true, countrydCombined: ["JP"], countrydWiFi: ["JP"], countrydGeoIP: ["JP"],
+            geoServicesCountryCode: "JP", tileGroupStatus: .international,
+            eligibility: .empty, probes: makeProbes()
+        )
+        let ja151Ev = ScenarioEvaluator.evaluate(.appleIntelligence, snapshot: ja151Snap, probesLoading: false)
+        expect(ja151Ev.steps[1].completed == false && (ja151Ev.steps[1].blockerReason?.contains("日本語") == true) && (ja151Ev.steps[1].blockerReason?.contains("15.4") == true), "macOS 15.1 flags ja-JP as requiring English or 15.4+")
+
+        let cleanJA = ProxyCleanlinessEvaluator.evaluate(probes: makeProbes())
+        expect(cleanJA.topbarLabel == "清浄度 72 · 良好" && cleanJA.headline == "良好 · 72 点", "Japanese cleanliness labels format accurately")
+
+        let reportJA = CompanionPromptGenerator.diagnosticReport(snapshot: ja154Snap, appVersion: "1.1.0")
+        expect(reportJA.contains("MacOverseas") && reportJA.contains("匿名化診断レポート") && reportJA.contains("AppStore=JP"), "Japanese diagnostic report keeps structured keys")
+
+        let cleanReportJA = CompanionPromptGenerator.proxyCleanlinessReport(snapshot: ja154Snap, appVersion: "1.1.0")
+        expect(cleanReportJA.contains("45.78.*.*") && !cleanReportJA.contains("45.78.76.111") && cleanReportJA.contains("良好 · 72 点"), "Japanese cleanliness report masks IP safely")
+
+        let doItAllJA = CompanionPromptGenerator.aiDoItAllPrompt(snapshot: makeSnapshot(region: .chinaMainland(code: "CH/A")), focusScenario: .appleIntelligence, manualDoneIDs: [], appVersion: "1.1.0")
+        expect(doItAllJA.contains("完了済み") && doItAllJA.contains("残りの未完了ステップ") && doItAllJA.contains("/var/db/mac-location-preferences-probe/"), "Japanese AI prompt includes safety guardrails")
+    }
+}
+
 print("\(passed) CompanionCore & Swift<->JS parity tests passed.")

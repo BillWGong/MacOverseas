@@ -273,6 +273,7 @@ final class LaunchActionButton: NSButton {
 }
 
 final class LaunchTileButton: NSButton {
+    private let scenario: ScenarioID
     private let iconView = NSImageView()
     private let statusRow = FlippedView()
     private let sheen = NSView()
@@ -289,6 +290,7 @@ final class LaunchTileButton: NSButton {
     override var isFlipped: Bool { true }
 
     init(_ scenario: ScenarioID, index: Int, action: @escaping () -> Void) {
+        self.scenario = scenario
         self.onClick = action
         self.phase = Double(index) * 0.085
         self.nameField = NSTextField(labelWithString: scenario.tileCaption)
@@ -384,6 +386,16 @@ final class LaunchTileButton: NSButton {
             layoutSubtreeIfNeeded()
             GlassMotion.spring(layer, from: GlassMotion.centered(layer, scale: 0.88))
         }
+    }
+
+    func refreshLocalization() {
+        nameField.stringValue = scenario.tileCaption
+        toolTip = scenario.tileCaption
+        if let current = status {
+            statusField.stringValue = current.label
+            setAccessibilityLabel("\(nameField.stringValue)，\(current.label)")
+        }
+        needsLayout = true
     }
 
     func updateLoading() {
@@ -501,7 +513,7 @@ final class GlassModalOverlay: NSView {
         ])
         body.pinEdges(to: panel.contentContainer)
         if allowDismiss {
-            let close = LaunchActionButton("关闭", symbol: "xmark", iconOnly: true) { _ in dismiss() }
+            let close = LaunchActionButton(L("关闭", ja: "閉じる"), symbol: "xmark", iconOnly: true) { _ in dismiss() }
             close.keyEquivalent = "\u{1b}"
             body.place(close, width - 43, 10, 31, 28)
         }
@@ -795,7 +807,7 @@ final class FeedbackQRButton: NSButton {
         isBordered = false
         setButtonType(.momentaryPushIn)
         setAccessibilityLabel(accessibilityLabel)
-        toolTip = "点击放大二维码"
+        toolTip = L("点击放大二维码", ja: "クリックして QR コードを拡大")
         wantsLayer = true
         layer?.backgroundColor = NSColor.white.cgColor
         layer?.cornerRadius = 10

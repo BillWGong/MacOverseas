@@ -65,16 +65,16 @@ struct ResolvedAITarget: Equatable {
 
     var menuTitle: String {
         if supportsAutoPrefill {
-            return "\(displayName) · 自动填入"
+            return L("\(displayName) · 自动填入", ja: "\(displayName) · 自動入力")
         }
-        return "\(displayName) · 打开后 ⌘V"
+        return L("\(displayName) · 打开后 ⌘V", ja: "\(displayName) · 起動後に ⌘V")
     }
 
     var buttonToolTip: String {
         if supportsAutoPrefill {
-            return "打开 \(displayName) 并自动填入指令（完整指令也会同步复制到剪贴板）"
+            return L("打开 \(displayName) 并自动填入指令（完整指令也会同步复制到剪贴板）", ja: "\(displayName) を開いてプロンプトを自動入力（全文もクリップボードへコピー済み）")
         }
-        return "打开 \(displayName)（指令已复制到剪贴板，打开后直接按 ⌘V 粘贴）"
+        return L("打开 \(displayName)（指令已复制到剪贴板，打开后直接按 ⌘V 粘贴）", ja: "\(displayName) を開く（クリップボードへコピー済み・起動後に ⌘V で貼り付け）")
     }
 }
 
@@ -90,11 +90,12 @@ struct DesktopAppCandidate {
 }
 
 enum AIAssistantCatalog {
-    static let desktopCandidates: [DesktopAppCandidate] = [
+    static var desktopCandidates: [DesktopAppCandidate] {
+        [
         DesktopAppCandidate(
             id: .antigravity,
-            displayName: "反重力 (Antigravity)",
-            shortLabel: "反重力",
+            displayName: L("反重力 (Antigravity)", ja: "Antigravity"),
+            shortLabel: L("反重力", ja: "Antigravity"),
             fixedPaths: ["/Applications/Antigravity.app", "~/Applications/Antigravity.app"],
             bundleIDs: ["com.google.antigravity"],
             prefillScheme: "antigravity",
@@ -150,7 +151,7 @@ enum AIAssistantCatalog {
         ),
         DesktopAppCandidate(
             id: .deepseekDesktop,
-            displayName: "DeepSeek 桌面版",
+            displayName: L("DeepSeek 桌面版", ja: "DeepSeek デスクトップ"),
             shortLabel: "DeepSeek",
             fixedPaths: [
                 "/Applications/DeepSeek.app",
@@ -164,7 +165,7 @@ enum AIAssistantCatalog {
         ),
         DesktopAppCandidate(
             id: .kimiDesktop,
-            displayName: "Kimi 桌面版",
+            displayName: L("Kimi 桌面版", ja: "Kimi デスクトップ"),
             shortLabel: "Kimi",
             fixedPaths: [
                 "/Applications/Kimi.app",
@@ -178,7 +179,7 @@ enum AIAssistantCatalog {
         ),
         DesktopAppCandidate(
             id: .minimaxDesktop,
-            displayName: "MiniMax 桌面版",
+            displayName: L("MiniMax 桌面版", ja: "MiniMax デスクトップ"),
             shortLabel: "MiniMax",
             fixedPaths: [
                 "/Applications/MiniMax.app",
@@ -193,8 +194,8 @@ enum AIAssistantCatalog {
         ),
         DesktopAppCandidate(
             id: .doubaoDesktop,
-            displayName: "豆包桌面版",
-            shortLabel: "豆包",
+            displayName: L("豆包桌面版", ja: "Doubao デスクトップ"),
+            shortLabel: L("豆包", ja: "Doubao"),
             fixedPaths: [
                 "/Applications/Doubao.app",
                 "/Applications/豆包.app",
@@ -208,8 +209,8 @@ enum AIAssistantCatalog {
         ),
         DesktopAppCandidate(
             id: .yuanbaoDesktop,
-            displayName: "腾讯元宝",
-            shortLabel: "腾讯元宝",
+            displayName: L("腾讯元宝", ja: "Tencent Yuanbao"),
+            shortLabel: L("腾讯元宝", ja: "Yuanbao"),
             fixedPaths: [
                 "/Applications/元宝.app",
                 "/Applications/腾讯元宝.app",
@@ -223,8 +224,8 @@ enum AIAssistantCatalog {
         ),
         DesktopAppCandidate(
             id: .qwenDesktop,
-            displayName: "通义千问",
-            shortLabel: "通义千问",
+            displayName: L("通义千问", ja: "Qwen"),
+            shortLabel: L("通义千问", ja: "Qwen"),
             fixedPaths: [
                 "/Applications/通义.app",
                 "/Applications/通义千问.app",
@@ -239,8 +240,8 @@ enum AIAssistantCatalog {
         ),
         DesktopAppCandidate(
             id: .chatglmDesktop,
-            displayName: "智谱清言",
-            shortLabel: "智谱清言",
+            displayName: L("智谱清言", ja: "ChatGLM"),
+            shortLabel: L("智谱清言", ja: "ChatGLM"),
             fixedPaths: [
                 "/Applications/智谱清言.app",
                 "/Applications/ChatGLM.app",
@@ -301,12 +302,14 @@ enum AIAssistantCatalog {
             canReadLocalFile: false,
             symbolName: "bubble.left"
         ),
-    ]
+        ]
+    }
 
-    static let webTargets: [ResolvedAITarget] = [
+    static var webTargets: [ResolvedAITarget] {
+        [
         ResolvedAITarget(
             id: .geminiWeb,
-            displayName: "Gemini 网页版",
+            displayName: L("Gemini 网页版", ja: "Gemini Web"),
             shortLabel: "Gemini",
             isDesktop: false,
             appURL: nil,
@@ -318,7 +321,7 @@ enum AIAssistantCatalog {
         ),
         ResolvedAITarget(
             id: .deepseekWeb,
-            displayName: "DeepSeek 网页版",
+            displayName: L("DeepSeek 网页版", ja: "DeepSeek Web"),
             shortLabel: "DeepSeek",
             isDesktop: false,
             appURL: nil,
@@ -330,8 +333,8 @@ enum AIAssistantCatalog {
         ),
         ResolvedAITarget(
             id: .chatgptWeb,
-            displayName: "ChatGPT 网页版",
-            shortLabel: "ChatGPT 网页",
+            displayName: L("ChatGPT 网页版", ja: "ChatGPT Web"),
+            shortLabel: L("ChatGPT 网页", ja: "ChatGPT Web"),
             isDesktop: false,
             appURL: nil,
             registeredSchemes: [],
@@ -342,8 +345,8 @@ enum AIAssistantCatalog {
         ),
         ResolvedAITarget(
             id: .claudeWeb,
-            displayName: "Claude 网页版",
-            shortLabel: "Claude 网页",
+            displayName: L("Claude 网页版", ja: "Claude Web"),
+            shortLabel: L("Claude 网页", ja: "Claude Web"),
             isDesktop: false,
             appURL: nil,
             registeredSchemes: [],
@@ -354,7 +357,7 @@ enum AIAssistantCatalog {
         ),
         ResolvedAITarget(
             id: .kimiWeb,
-            displayName: "Kimi 网页版",
+            displayName: L("Kimi 网页版", ja: "Kimi Web"),
             shortLabel: "Kimi",
             isDesktop: false,
             appURL: nil,
@@ -366,7 +369,7 @@ enum AIAssistantCatalog {
         ),
         ResolvedAITarget(
             id: .minimaxWeb,
-            displayName: "MiniMax 网页版",
+            displayName: L("MiniMax 网页版", ja: "MiniMax Web"),
             shortLabel: "MiniMax",
             isDesktop: false,
             appURL: nil,
@@ -378,8 +381,8 @@ enum AIAssistantCatalog {
         ),
         ResolvedAITarget(
             id: .doubaoWeb,
-            displayName: "豆包 网页版",
-            shortLabel: "豆包",
+            displayName: L("豆包 网页版", ja: "Doubao Web"),
+            shortLabel: L("豆包", ja: "Doubao"),
             isDesktop: false,
             appURL: nil,
             registeredSchemes: [],
@@ -390,8 +393,8 @@ enum AIAssistantCatalog {
         ),
         ResolvedAITarget(
             id: .yuanbaoWeb,
-            displayName: "腾讯元宝 网页版",
-            shortLabel: "腾讯元宝",
+            displayName: L("腾讯元宝 网页版", ja: "Yuanbao Web"),
+            shortLabel: L("腾讯元宝", ja: "Yuanbao"),
             isDesktop: false,
             appURL: nil,
             registeredSchemes: [],
@@ -402,8 +405,8 @@ enum AIAssistantCatalog {
         ),
         ResolvedAITarget(
             id: .qwenWeb,
-            displayName: "通义千问 网页版",
-            shortLabel: "通义千问",
+            displayName: L("通义千问 网页版", ja: "Qwen Web"),
+            shortLabel: L("通义千问", ja: "Qwen"),
             isDesktop: false,
             appURL: nil,
             registeredSchemes: [],
@@ -414,8 +417,8 @@ enum AIAssistantCatalog {
         ),
         ResolvedAITarget(
             id: .chatglmWeb,
-            displayName: "智谱清言 网页版",
-            shortLabel: "智谱清言",
+            displayName: L("智谱清言 网页版", ja: "ChatGLM Web"),
+            shortLabel: L("智谱清言", ja: "ChatGLM"),
             isDesktop: false,
             appURL: nil,
             registeredSchemes: [],
@@ -426,7 +429,7 @@ enum AIAssistantCatalog {
         ),
         ResolvedAITarget(
             id: .grokWeb,
-            displayName: "Grok 网页版",
+            displayName: L("Grok 网页版", ja: "Grok Web"),
             shortLabel: "Grok",
             isDesktop: false,
             appURL: nil,
@@ -448,7 +451,8 @@ enum AIAssistantCatalog {
             canReadLocalFile: false,
             symbolName: "globe"
         ),
-    ]
+        ]
+    }
 
     static func customDesktopTarget(appPath: String?) -> ResolvedAITarget? {
         guard let appPath, !appPath.isEmpty, FileManager.default.fileExists(atPath: appPath) else {
@@ -607,16 +611,29 @@ enum AIHandoffPayloadBuilder {
         // - Cloud / web chats receive the compact self-contained prompt trimmed strictly to fit the URL budget.
         let fallbackText: String
         if target.canReadLocalFile, let path = cachedPromptPath, !path.isEmpty {
-            fallbackText = """
-            请帮我在这台 Mac 上完成「Mac外区伴侣」检测出的全部待办。完整脱敏体检报告与规则清单已保存在：
-            \(path)
-            （同时已复制到剪贴板）
+            fallbackText = L(
+                """
+                请帮我在这台 Mac 上完成「Mac外区伴侣」检测出的全部待办。完整脱敏体检报告与规则清单已保存在：
+                \(path)
+                （同时已复制到剪贴板）
 
-            请你先只读读取上面这个文件，核实本机现状后再一步步带我完成：
-            \(compactPrompt)
-            """
+                请你先只读读取上面这个文件，核实本机现状后再一步步带我完成：
+                \(compactPrompt)
+                """,
+                ja: """
+                この Mac で「MacOverseas」が検出した残りの手順をすべて完了させてください。完全版の匿名化診断レポートとルール一覧は次のファイルに保存されています：
+                \(path)
+                （クリップボードにもコピー済みです）
+
+                まず上記のファイルを読み取り専用で確認し、現状を確認してから一つずつ案内してください：
+                \(compactPrompt)
+                """
+            )
         } else {
-            fallbackText = compactPrompt + "\n\n（注：剪贴板中已保存完整详细版与域名列表，如有需要我会 ⌘V 补充）"
+            fallbackText = compactPrompt + L(
+                "\n\n（注：剪贴板中已保存完整详细版与域名列表，如有需要我会 ⌘V 补充）",
+                ja: "\n\n（注：詳細レポートとドメイン一覧の全文はクリップボードに保存済みです。必要なら ⌘V で補足します）"
+            )
         }
 
         let trimmed = trimToEncodedBudget(fallbackText, maxEncodedLength: budget)
@@ -647,7 +664,7 @@ enum AIHandoffPayloadBuilder {
 
     static func trimToEncodedBudget(_ text: String, maxEncodedLength: Int) -> String {
         if encodeQueryValue(text).count <= maxEncodedLength { return text }
-        let suffix = "\n…（完整内容已复制在剪贴板）"
+        let suffix = L("\n…（完整内容已复制在剪贴板）", ja: "\n…（全文はクリップボードにコピー済み）")
         let suffixLen = encodeQueryValue(suffix).count
         let targetLen = max(120, maxEncodedLength - suffixLen)
         var out = ""

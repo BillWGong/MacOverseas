@@ -65,7 +65,7 @@ private final class AppleTLSMITMInspector: NSObject, URLSessionDelegate, URLSess
                 lock.lock()
                 if inspection.detected {
                     detectedNonApple = true
-                    inspectedIssuer = inspection.issuer ?? inspectedIssuer ?? "非 Apple 根证书"
+                    inspectedIssuer = inspection.issuer ?? inspectedIssuer ?? L("非 Apple 根证书", ja: "非 Apple ルート証明書")
                 } else if inspectedIssuer == nil {
                     inspectedIssuer = inspection.issuer
                 }
@@ -138,19 +138,19 @@ enum LiveNetworkProber {
             if nsErr.domain == NSURLErrorDomain && (nsErr.code == NSURLErrorTimedOut || nsErr.code == NSURLErrorCancelled) {
                 return .timeout
             }
-            return .failed(detail: "连接失败")
+            return .failed(detail: L("连接失败", ja: "接続失敗"))
         }
         if let http = resp as? HTTPURLResponse {
             switch http.statusCode {
             case 200...402, 404:
-                return .ok(detail: "连通")
+                return .ok(detail: L("连通", ja: "接続OK"))
             case 403, 407, 429, 451:
                 return .blocked(detail: "HTTP \(http.statusCode)")
             default:
                 return .failed(detail: "HTTP \(http.statusCode)")
             }
         }
-        return .failed(detail: "无响应")
+        return .failed(detail: L("无响应", ja: "応答なし"))
     }
 
     private static func classifyMapsProbe(resp: URLResponse?, err: Error?) -> ProbeOutcome {
@@ -158,7 +158,7 @@ enum LiveNetworkProber {
             if nsErr.domain == NSURLErrorDomain && (nsErr.code == NSURLErrorTimedOut || nsErr.code == NSURLErrorCancelled) {
                 return .timeout
             }
-            return .failed(detail: "连接失败")
+            return .failed(detail: L("连接失败", ja: "接続失敗"))
         }
         if let http = resp as? HTTPURLResponse {
             var headers: [String: String] = [:]
@@ -169,7 +169,7 @@ enum LiveNetworkProber {
             }
             return CompanionParsers.classifyMapsTileResponse(statusCode: http.statusCode, headers: headers)
         }
-        return .failed(detail: "无响应")
+        return .failed(detail: L("无响应", ja: "応答なし"))
     }
 
     static func runAllProbes(timeout: TimeInterval = 6.5, completion: @escaping (NetworkProbeSnapshot) -> Void) {
@@ -227,7 +227,7 @@ enum LiveNetworkProber {
             var cdnFakeIP = false
             var cdnStatusCode: Int?
             var cdnHeaders: [String: String] = [:]
-            var cdnErrorDetail: String? = "超时"
+            var cdnErrorDetail: String? = L("超时", ja: "タイムアウト")
             var cdnTaskID: Int = -1
             var cdnWallMs: Int?
             var finished = false
@@ -328,13 +328,13 @@ enum LiveNetworkProber {
                 var trace: (loc: String?, colo: String?, warp: String?, ip: String?) = (nil, nil, nil, nil)
                 if let nsErr = err as NSError? {
                     let timedOut = nsErr.domain == NSURLErrorDomain && (nsErr.code == NSURLErrorTimedOut || nsErr.code == NSURLErrorCancelled)
-                    outcome = timedOut ? .timeout : .failed(detail: "连接失败")
+                    outcome = timedOut ? .timeout : .failed(detail: L("连接失败", ja: "接続失敗"))
                 } else if let http = resp as? HTTPURLResponse {
                     let body = data.map { String(decoding: $0, as: UTF8.self) } ?? ""
                     trace = CompanionParsers.parseCloudflareTrace(body)
                     outcome = CompanionParsers.classifyChatGPTTrace(statusCode: http.statusCode, body: body)
                 } else {
-                    outcome = .failed(detail: "无响应")
+                    outcome = .failed(detail: L("无响应", ja: "応答なし"))
                 }
                 lock.lock()
                 chatgptOutcome = outcome
@@ -408,7 +408,7 @@ enum LiveNetworkProber {
                         } else if let http = (fbResp ?? resp) as? HTTPURLResponse {
                             out = .failed(detail: "HTTP \(http.statusCode)")
                         } else {
-                            out = .failed(detail: "连接失败")
+                            out = .failed(detail: L("连接失败", ja: "接続失敗"))
                         }
                         lock.lock(); cleanOutcome = out; lock.unlock()
                     }
@@ -440,14 +440,14 @@ enum LiveNetworkProber {
                 var errStr: String?
                 if let nsErr = err as NSError? {
                     let timedOut = nsErr.domain == NSURLErrorDomain && (nsErr.code == NSURLErrorTimedOut || nsErr.code == NSURLErrorCancelled)
-                    errStr = timedOut ? "超时" : "连接失败"
+                    errStr = timedOut ? L("超时", ja: "タイムアウト") : L("连接失败", ja: "接続失敗")
                 } else if let http = resp as? HTTPURLResponse {
                     sc = http.statusCode
                     for (k, v) in http.allHeaderFields {
                         if let ks = k as? String { hdrs[ks] = String(describing: v) }
                     }
                 } else {
-                    errStr = "无响应"
+                    errStr = L("无响应", ja: "応答なし")
                 }
                 lock.lock()
                 cdnStatusCode = sc
