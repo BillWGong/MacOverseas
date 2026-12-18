@@ -595,11 +595,11 @@ import QuartzCore
         click("关闭")
         precondition(app.overlay == nil && findButton("MacGPS 定位", inside: rootView)!.isEnabled)
 
-        // Verify "给作者鼓励" titlebar button, modal overlay, and copy-repo-link action
+        // Verify "鼓励作者" titlebar button, modal overlay, and copy-repo-link action
         precondition(LocalSystemInspector.projectHomeURL == "https://github.com/yushu-ing/MacOverseas")
         precondition(LocalSystemInspector.projectStarAPIURL == "https://api.github.com/repos/yushu-ing/MacOverseas")
         precondition(LocalSystemInspector.webGuideURL == "https://yushu-ing.github.io/MacOverseas/")
-        click("给作者鼓励")
+        click("鼓励作者")
         precondition(app.overlay != nil)
         let manualRepoBadge = app.overlay!.body.subviews.compactMap { $0 as? GlassBadgePill }.first!
         precondition(manualRepoBadge.isLoading, "manual Star modal should display GitHub connectivity loading badge")
@@ -609,7 +609,7 @@ import QuartzCore
         precondition(board.string(forType: .string) == "https://github.com/yushu-ing/MacOverseas")
         precondition(findButton("已复制链接", inside: app.overlay!.body) != nil)
         click("关闭")
-        precondition(app.overlay == nil && findButton("给作者鼓励", inside: rootView)!.isEnabled)
+        precondition(app.overlay == nil && findButton("鼓励作者", inside: rootView)!.isEnabled)
 
         // Verify topbar non-overlapping pill geometry and "问题反馈" modal (GitHub Issue -> QQ Channel QR -> WeChat MP QR -> X DM)
         precondition(LocalSystemInspector.projectNewIssueURL == "https://github.com/yushu-ing/MacOverseas/issues/new")
@@ -619,7 +619,7 @@ import QuartzCore
             findButton("MacGPS 定位", inside: rootView)!,
             findButton("纯净度 72 · 较纯净", inside: rootView)!,
             findButton("问题反馈", inside: rootView)!,
-            findButton("给作者鼓励", inside: rootView)!,
+            findButton("鼓励作者", inside: rootView)!,
             findButton("中/日", inside: rootView)!,
             findButton("更多", inside: rootView)!,
         ]
@@ -679,7 +679,7 @@ import QuartzCore
             findButton("MacGPS 位置", inside: rootView)!,
             findButton("清浄度 72 · 良好", inside: rootView)!,
             findButton("お問合せ", inside: rootView)!,
-            findButton("Starで応援", inside: rootView) ?? findButton("応援に感謝", inside: rootView)!,
+            findButton("Starで応援", inside: rootView)!,
             findButton("中/日", inside: rootView)!,
             findButton("その他", inside: rootView)!,
         ]
@@ -757,6 +757,16 @@ import QuartzCore
         rootView.layoutSubtreeIfNeeded()
         precondition(AppLanguageManager.current == .zhHans && app.window.title == "Mac外区伴侣")
         precondition(findButton("MacGPS 定位", inside: rootView) != nil && findButton("问题反馈", inside: rootView) != nil)
+
+        // Verify star pill always displays "鼓励作者" / "Starで応援" even after user has starred
+        prefs.set(true, forKey: "hasStarredAuthorV11")
+        click("中/日")
+        rootView.layoutSubtreeIfNeeded()
+        precondition(findButton("Starで応援", inside: rootView) != nil && findButton("応援に感謝", inside: rootView) == nil, "Japanese star pill must keep 'Starで応援' after starring")
+        click("中/日")
+        rootView.layoutSubtreeIfNeeded()
+        precondition(findButton("鼓励作者", inside: rootView) != nil && findButton("感谢鼓励", inside: rootView) == nil, "Chinese star pill must keep '鼓励作者' after starring")
+        prefs.removeObject(forKey: "hasStarredAuthorV11")
 
         // Verify macOS 15+ kext privacy approval copy stays single-paragraph & concise (zh-Hans + ja)
         func assertCompactNotice(_ text: String, label: String) {

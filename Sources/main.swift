@@ -50,6 +50,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private var starButtonTitle: String {
+        L("鼓励作者", ja: "Starで応援")
+    }
+
     private var customDesktopTarget: ResolvedAITarget? {
         AIAssistantCatalog.customDesktopTarget(appPath: defaults.string(forKey: customAIAppPathKey))
     }
@@ -289,7 +293,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let alreadyStarred = defaults.bool(forKey: hasStarredKey)
         starButton = grid.place(
             LaunchActionButton(
-                alreadyStarred ? L("感谢鼓励", ja: "応援に感謝") : L("给作者鼓励", ja: "Starで応援"),
+                starButtonTitle,
                 symbol: alreadyStarred ? "star.fill" : "star",
                 symbolTint: .systemOrange
             ) { [weak self] _ in
@@ -411,7 +415,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         let alreadyStarred = defaults.bool(forKey: hasStarredKey)
         starButton?.updateAppearance(
-            title: alreadyStarred ? L("感谢鼓励", ja: "応援に感謝") : L("给作者鼓励", ja: "Starで応援"),
+            title: starButtonTitle,
             symbol: alreadyStarred ? "star.fill" : "star",
             symbolTint: .systemOrange
         )
@@ -1975,7 +1979,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ja: "GitHub ページを開きました。右上の Star を押して応援していただけます"
         )
         defaults.set(true, forKey: hasStarredKey)
-        starButton.updateAppearance(title: L("感谢鼓励", ja: "応援に感謝"), symbol: "star.fill", symbolTint: .systemOrange)
+        starButton.updateAppearance(title: starButtonTitle, symbol: "star.fill", symbolTint: .systemOrange)
         openExternalURL(urlString)
         dismissOverlay()
         FloatingPasteHUD.shared.show(
