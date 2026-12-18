@@ -2180,8 +2180,13 @@ enum LocalSystemInspector {
     static let projectStarAPIURL = "https://api.github.com/repos/yushu-ing/MacOverseas"
     static let webGuideURL = "https://yushu-ing.github.io/MacOverseas/"
     static let webGuideURLJa = "https://github.com/yushu-ing/MacOverseas/blob/main/README.ja.md"
+    static let webGuideURLEn = "https://github.com/yushu-ing/MacOverseas/blob/main/README.en.md"
     static var localizedWebGuideURL: String {
-        AppLanguageManager.current == .ja ? webGuideURLJa : webGuideURL
+        switch AppLanguageManager.current {
+        case .zhHans: return webGuideURL
+        case .ja: return webGuideURLJa
+        case .en: return webGuideURLEn
+        }
     }
     static let feedbackQQChannelName = "小宇黑科技"
     static let feedbackQQChannelID = "XiaoyuBoi001"
@@ -2726,24 +2731,7 @@ enum ProxyRuleGenerator {
         case .ja:
             return sec.titleJa
         case .en:
-            switch sec.id {
-            case "apple_cdn_direct":
-                return "Apple Model / OS Update Static CDN (keep DIRECT for full speed & prevent 13% stall; eligibility/Siri/PCC stay proxied)"
-            case "apple_geo":
-                return "Apple Maps / Location / Geo Config (remove AutoNavi & prevent black tiles)"
-            case "apple_news":
-                return "Apple News & News+"
-            case "siri_pcc":
-                return "Siri / Spotlight Suggestions / Apple Intelligence Private Cloud Compute (PCC)"
-            case "private_relay":
-                return "iCloud Private Relay / OHTTP Relay"
-            case "chatgpt_extension":
-                return "Siri ChatGPT Extension (OpenAI — avoid HK/CN nodes)"
-            case "media_suite":
-                return "Apple TV+ / Books / Podcasts / Music"
-            default:
-                return sec.title
-            }
+            return sec.titleEn
         }
     }
 
@@ -3575,7 +3563,7 @@ enum ScenarioEvaluator {
     private static func evaluateAppleNews(_ s: SystemEnvironmentSnapshot, probesLoading: Bool) -> ScenarioEvaluation {
         let localeOK = CompanionParsers.newsSupportedRegions.contains(s.systemRegionCode)
         let countrydOK = !s.countrydCombined.contains("CN") && (!s.countrydCombined.isEmpty || !s.countrydPresent)
-        let pepOK = (s.probes.pepGcc != nil && s.probes.pepGcc != "CN")
+        let pepOK = s.probes.pepGcc.map { CompanionParsers.newsSupportedRegions.contains($0.uppercased()) } ?? false
         let tunOK = s.probes.isDaemonTrafficRouted
         let step1OK = localeOK && countrydOK
         let step2OK = !probesLoading && pepOK && tunOK

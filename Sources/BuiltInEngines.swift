@@ -391,7 +391,11 @@ enum RegionSpoofParser {
         var hasSchg = false
         for rawLine in log.split(whereSeparator: \.isNewline) {
             let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let range = line.range(of: #"/private/var/db/(?:eligibilityd|os_eligibility)/[^\s(]+"#, options: .regularExpression) else {
+            // Skip attempt-announcement lines so partial unlock failures only report files still locked.
+            if line.contains("解除旧方案只读锁") || line.contains("检测到系统不可变锁") {
+                continue
+            }
+            guard let range = line.range(of: #"/private/var/db/(?:eligibilityd|os_eligibility)/[^\s(:]+"#, options: .regularExpression) else {
                 continue
             }
             let path = String(line[range])
@@ -430,19 +434,39 @@ enum RegionSpoofParser {
         if log.contains("FAILED: eligibility files are locked")
             || log.contains("资格文件被 uchg/schg 锁定")
             || log.contains("无法解除 schg 锁")
+            || log.contains("解除 uchg 锁失败")
             || log.contains("仍有资格文件处于锁定状态")
         {
             let extracted = extractLockedEligibilityFiles(from: log)
-            let filesListText = extracted.paths.isEmpty
-                ? "/private/var/db/eligibilityd/eligibility.plist"
-                : extracted.paths.joined(separator: "\n")
+            let lockedCount = max(1, extracted.paths.count)
+            let filesListText: String = {
+                if extracted.paths.isEmpty {
+                    return "/private/var/db/eligibilityd/eligibility.plist"
+                }
+                if extracted.paths.count <= 2 {
+                    return extracted.paths.joined(separator: "\n")
+                }
+                return extracted.paths.prefix(2).joined(separator: "\n")
+                    + L(
+                        "\n等共 \(extracted.paths.count) 处官方资格文件",
+                        ja: "\nほか計 \(extracted.paths.count) 件の公式資格ファイル",
+                        en: "\n(\(extracted.paths.count) official eligibility files total)"
+                    )
+            }()
             let hasSys = extracted.hasSystemImmutable || log.contains("无法解除 schg 锁")
+            let unlockAttemptFailed = command == .unlockAndRefresh || log.contains("解除 uchg 锁失败")
             let summary: String
             if hasSys {
                 summary = L(
                     "检测到旧教程给 Apple 智能资格文件加了系统级不可变锁（schg），导致 eligibilityd 无法写入新资格：\n\n\(filesListText)\n\n请先关闭 SIP 或在恢复模式解锁后重试，可点击下方复制解锁命令。",
                     ja: "旧手順により Apple Intelligence 資格ファイルへシステム保護ロック（schg）が設定されており、eligibilityd が更新できません：\n\n\(filesListText)\n\nSIP 無効状態またはリカバリモードでロックを解除してから再試行してください。",
                     en: "An older workaround set a system immutable lock (schg) on Apple Intelligence eligibility files, preventing eligibilityd from updating:\n\n\(filesListText)\n\nDisable SIP or unlock these files in Recovery Mode, then try again. Copy the unlock command below if needed."
+                )
+            } else if unlockAttemptFailed {
+                summary = L(
+                    "检测到 \(lockedCount) 处旧方案资格文件只读锁（uchg），但被 macOS 系统策略（SIP 文件保护或磁盘权限）拦截未能直接解除。请点下方复制命令，给终端开「完全磁盘访问权限」后执行；若仍报 Operation not permitted，需在恢复模式解除后再刷新。",
+                    ja: "旧方式の資格ファイルロック（uchg・\(lockedCount) 件）の自動解除が macOS の保護ポリシー（SIP ファイル保護／ディスク権限）で拒否されました。下のコマンドをコピーし、ターミナルにフルディスクアクセスを許可して実行するか、リカバリモードで解除してから再診断してください。",
+                    en: "Detected \(lockedCount) legacy eligibility lock(s) (uchg), but macOS policy (SIP filesystem protection or disk access) blocked auto-unlock. Copy the command below and run it in Terminal with Full Disk Access, or unlock in Recovery Mode and recheck."
                 )
             } else {
                 summary = L(

@@ -6,7 +6,7 @@
 
 | Loop | 建议周期 | 职责 | 放权与取舍红线（初期半自动） |
 |---|---|---|---|
-| **Loop 1** | 每 30 分钟 | 巡检 GitHub Issues / PR 与本机 QQ/公众号人工投喂池；**建议一概不听、真实反馈积极吸纳**；Bug **先复现再修**（复现不了仅特别恶性 P0 才修），跑全测提 Draft PR、实测审查社区 PR、拟好回复草稿（遇复杂多步手动排障时**优先附「可直接复制给 AI 一步步陪跑的安全提示词」**并如实区分是否可靠更新版本自动解决） | 严禁自动 merge/close/comment/push main；严禁盲改不可复现的非恶性问题 |
+| **Loop 1** | 每 30 分钟 | 巡检 GitHub Issues / PR 与本机 QQ/公众号人工投喂池；自动识别并醒目标注 **`[内部·本机提交]` / `[内部·自己人]` / `[外部社区]`** 来源归属；**建议一概不听、真实反馈积极吸纳**；Bug **先复现再修**（复现不了仅特别恶性 P0 才修），跑全测提 Draft PR、实测审查 PR、拟好回复草稿（遇复杂多步手动排障时**优先附「可直接复制给 AI 一步步陪跑的安全提示词」**并如实区分是否可靠更新版本自动解决） | 严禁自动 merge/close/comment/push main；严禁盲改不可复现的非恶性问题；绝不将本机/自己人记入黑名单 |
 | **Loop 2** | 每 2 小时 | 跟踪 `@xiaoyuboi` 相关主帖回复 + 单次合并全站 X 搜索；0 Token 游标去重 + 轻模型初筛（**只捞真实反馈/Bug/障碍，直接过滤冗余功能建议**）；Bug **先复现再修**（不可复现仅特别恶性 P0 才修），提 Draft PR 并拟好带 `@` 回复草稿（遇多步手动排障时提示可交由 AI 逐步引导或看现成提示词，并诚实说明更新能力边界） | 严禁自动发推/回复/合 PR/发 Release；严禁迎合功能建议堆砌冗余 |
 | **Loop 3** | 每日北京时间 03:00 | 审计最近 24h 提交与 `loop/*` 分支去屎山（含纠偏盲目迎合用户建议或不可复现盲修的 PR）、检查提权/SHA-256/隐私脱敏红线、更新 `.agent/LESSONS.md`（同错跨 3 天复发自动提 PR 升规写入 `AGENTS.md`）、维护本机黑名单 | 所有代码重构与升规均通过 Draft PR 提交 |
 
@@ -22,7 +22,8 @@
   - `Tools/loop/notify_feishu.py` — 飞书卡片推送 / 本地降级队列脚本
 - **本机私有状态目录（`~/.yushu/macoverseas-loop/`）**：
   - `github-cursor.json` / `x-cursor.json` — 已处理游标
-  - `blacklist.json` — 低质量/恶意 PR 贡献者本地黑名单
+  - `blacklist.json` — 低质量/恶意外部 PR 贡献者本地黑名单
+  - `team-identities.json`（可选）— 额外的自己人 GitHub 登录名 / Git 邮箱 / 本机主机名白名单（`fetch_github_delta.py` 已默认运行期动态识别 `OWNER`/`MEMBER`/`COLLABORATOR`、同仓库分支、当前 `gh` 登录账号与本机 `hostname`/`git config`，且仅在通过 GitHub 内部身份验证后才匹配提交邮箱/主机名，防止外部 fork 伪造绕过黑名单）
   - `manual-inbox.md` — QQ 频道 / 微信公众号留言人工投喂收件箱（`- [ ] ...` 条目会被 Loop 1 自动消费）
   - `notify-config.json` — 飞书推送配置（Webhook 或 `feishu_mcp` 接收者 ID）
   - `drafts/` — 所有拟好的公开回复草稿

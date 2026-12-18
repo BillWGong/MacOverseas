@@ -9,3 +9,5 @@ Modifications by MacOverseas (2026-12-16):
   directory ownership and symlink checks (and cleanup of legacy /usr/local/bin/ path).
 - Added macOS >= 15.1 version preflight check and expanded AMFI bypass detection (ignoring =0,
   detecting amfi=0x80) in install.sh.
+- Added allowlisted unlock-refresh command and preserved chflags stderr / SIP & Full Disk Access
+  diagnostics when unlocking legacy uchg/schg eligibility locks in install.sh (2026-12-18).

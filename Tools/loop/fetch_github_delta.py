@@ -4,10 +4,12 @@
 from __future__ import annotations
 
 import argparse
+import getpass
 import hashlib
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -16,6 +18,7 @@ from typing import Any
 
 DEFAULT_REPO = "yushu-ing/MacOverseas"
 DEFAULT_STATE_DIR = Path.home() / ".yushu" / "macoverseas-loop"
+INTERNAL_AUTHOR_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
 
 HIGH_RISK_PREFIXES = (
     "Helper/",
@@ -76,6 +79,151 @@ def load_blacklist(state_dir: Path) -> dict[str, dict[str, Any]]:
     return {k.lower(): v for k, v in users.items() if isinstance(k, str)}
 
 
+def load_team_identities(state_dir: Path) -> dict[str, set[str]]:
+    """Load optional local-only team identity overrides (never committed to repo)."""
+    raw = load_json(state_dir / "team-identities.json", {})
+    if not isinstance(raw, dict):
+        raw = {}
+
+    def norm_set(key: str) -> set[str]:
+        vals = raw.get(key, [])
+        if not isinstance(vals, list):
+            return set()
+        return {v.strip().lower() for v in vals if isinstance(v, str) and v.strip()}
+
+    return {
+        "github_logins": norm_set("github_logins"),
+        "git_emails": norm_set("git_emails"),
+        "local_hostnames": norm_set("local_hostnames"),
+    }
+
+
+def _run_cmd_stdout(cmd: list[str], timeout: int = 8) -> str:
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        if proc.returncode == 0:
+            return proc.stdout.strip()
+    except Exception:
+        pass
+    return ""
+
+
+def collect_local_identity(repo_dir: Path) -> dict[str, Any]:
+    """Collect runtime-only local machine / maintainer identity (zero hardcoded PII)."""
+    host_raw = (socket.gethostname() or "").strip().lower()
+    hostnames: set[str] = set()
+    if host_raw and len(host_raw) >= 4:
+        hostnames.add(host_raw)
+        if host_raw.endswith(".local"):
+            base = host_raw[: -len(".local")]
+            if len(base) >= 4:
+                hostnames.add(base)
+        else:
+            hostnames.add(f"{host_raw}.local")
+
+    git_user_name = _run_cmd_stdout(["git", "-C", str(repo_dir), "config", "--get", "user.name"]).lower()
+    git_user_email = _run_cmd_stdout(["git", "-C", str(repo_dir), "config", "--get", "user.email"]).lower()
+    gh_login = _run_cmd_stdout(["gh", "api", "user", "--jq", ".login"], timeout=15).lower()
+    try:
+        os_user = (getpass.getuser() or "").strip().lower()
+    except Exception:
+        os_user = ""
+
+    local_branches: dict[str, str] = {}
+    ref_out = _run_cmd_stdout(
+        ["git", "-C", str(repo_dir), "for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads/"]
+    )
+    for line in ref_out.splitlines():
+        parts = line.strip().split(None, 1)
+        if len(parts) == 2:
+            local_branches[parts[0]] = parts[1].lower()
+
+    return {
+        "gh_login": gh_login,
+        "git_user_name": git_user_name,
+        "git_user_email": git_user_email,
+        "os_user": os_user,
+        "hostnames": hostnames,
+        "local_branches": local_branches,
+    }
+
+
+def classify_origin(
+    *,
+    author: str,
+    author_association: str,
+    repo: str,
+    local_identity: dict[str, Any],
+    team_identities: dict[str, set[str]],
+    head_repo: str = "",
+    head_ref: str = "",
+    head_sha: str = "",
+    commit_emails: list[str] | None = None,
+    commit_names: list[str] | None = None,
+) -> dict[str, Any]:
+    """Classify whether an Issue/PR comes from this local machine, internal team, or external community."""
+    author_l = (author or "").strip().lower()
+    assoc_u = (author_association or "").strip().upper()
+    emails_l = [e.strip().lower() for e in (commit_emails or []) if isinstance(e, str) and e.strip()]
+    names_l = [n.strip().lower() for n in (commit_names or []) if isinstance(n, str) and n.strip()]
+
+    internal_reasons: list[str] = []
+    local_reasons: list[str] = []
+
+    if assoc_u in INTERNAL_AUTHOR_ASSOCIATIONS:
+        internal_reasons.append(f"author_association:{assoc_u}")
+    if author_l and local_identity.get("gh_login") and author_l == local_identity["gh_login"]:
+        internal_reasons.append("authenticated_gh_user")
+    if author_l and author_l in team_identities.get("github_logins", set()):
+        internal_reasons.append("team_config_login")
+
+    is_same_repo_branch = bool(head_repo and head_repo.lower() == repo.lower())
+    if is_same_repo_branch:
+        internal_reasons.append("same_repo_branch")
+
+    # Only GitHub-verified trust anchors establish internal origin so an external fork PR
+    # cannot spoof [内部·本机提交] / [内部·自己人] or bypass the blacklist via forged git commit metadata.
+    is_internal_author = len(internal_reasons) > 0
+
+    if is_internal_author:
+        git_email = local_identity.get("git_user_email", "")
+        team_emails = team_identities.get("git_emails", set())
+        if any((git_email and em == git_email) or (em in team_emails) for em in emails_l):
+            internal_reasons.append("team_git_email")
+
+        # Local-machine indicators (specific to this host, avoiding false positives on shared noreply emails)
+        local_hosts = set(local_identity.get("hostnames", set())) | set(team_identities.get("local_hostnames", set()))
+        email_domains = [em.split("@", 1)[1] for em in emails_l if "@" in em]
+        if any(dom in local_hosts for dom in email_domains):
+            local_reasons.append("local_commit_hostname")
+
+        os_user = local_identity.get("os_user", "")
+        if os_user and any(nm == os_user for nm in names_l) and any(dom.endswith(".local") for dom in email_domains):
+            local_reasons.append("local_commit_os_user")
+
+        local_branches = local_identity.get("local_branches", {})
+        if head_ref and head_sha and local_branches.get(head_ref) == head_sha.lower():
+            local_reasons.append("local_branch_tip_match")
+
+    is_local_machine_commit = len(local_reasons) > 0
+
+    if is_local_machine_commit:
+        origin_tag = "[内部·本机提交]"
+    elif is_internal_author:
+        origin_tag = "[内部·自己人]"
+    else:
+        origin_tag = "[外部社区]"
+
+    return {
+        "author_association": assoc_u or "NONE",
+        "is_internal_author": is_internal_author,
+        "is_same_repo_branch": is_same_repo_branch,
+        "is_local_machine_commit": is_local_machine_commit,
+        "origin_tag": origin_tag,
+        "origin_reasons": internal_reasons + local_reasons,
+    }
+
+
 def parse_manual_inbox(state_dir: Path) -> tuple[str, list[dict[str, Any]]]:
     inbox_path = state_dir / "manual-inbox.md"
     if not inbox_path.exists():
@@ -99,7 +247,7 @@ def parse_manual_inbox(state_dir: Path) -> tuple[str, list[dict[str, Any]]]:
     return digest, items
 
 
-def run_check(repo: str, state_dir: Path) -> int:
+def run_check(repo: str, state_dir: Path, repo_dir: Path) -> int:
     cursor_path = state_dir / "github-cursor.json"
     snapshot_path = state_dir / "github-pending-snapshot.json"
     cursor = load_json(
@@ -107,6 +255,14 @@ def run_check(repo: str, state_dir: Path) -> int:
         {"issues": {}, "prs": {}, "manual_inbox_sha256": "", "last_checked_at": None},
     )
     blacklist = load_blacklist(state_dir)
+    team_identities = load_team_identities(state_dir)
+    local_identity_cache: dict[str, Any] | None = None
+
+    def get_local_identity() -> dict[str, Any]:
+        nonlocal local_identity_cache
+        if local_identity_cache is None:
+            local_identity_cache = collect_local_identity(repo_dir)
+        return local_identity_cache
 
     errors: list[str] = []
     changed_issues: list[dict[str, Any]] = []
@@ -173,14 +329,25 @@ def run_check(repo: str, state_dir: Path) -> int:
                     except Exception as exc:
                         errors.append(f"issue #{num} comments: {exc}")
 
+                origin = classify_origin(
+                    author=author,
+                    author_association=str(item.get("author_association") or ""),
+                    repo=repo,
+                    local_identity=get_local_identity(),
+                    team_identities=team_identities,
+                )
                 changed_issues.append(
                     {
                         "number": int(num),
                         "change_type": "new" if prev_sig is None else "updated",
                         "title": item.get("title", ""),
                         "author": author,
-                        "is_blacklisted": bl_entry is not None,
-                        "blacklist_reason": (bl_entry or {}).get("reason"),
+                        "author_association": origin["author_association"],
+                        "is_internal_author": origin["is_internal_author"],
+                        "origin_tag": origin["origin_tag"],
+                        "origin_reasons": origin["origin_reasons"],
+                        "is_blacklisted": (bl_entry is not None) and not origin["is_internal_author"],
+                        "blacklist_reason": None if origin["is_internal_author"] else (bl_entry or {}).get("reason"),
                         "labels": labels,
                         "created_at": item.get("created_at"),
                         "updated_at": updated_at,
@@ -247,14 +414,49 @@ def run_check(repo: str, state_dir: Path) -> int:
             except Exception as exc:
                 errors.append(f"pr #{num} files: {exc}")
 
+            commit_emails: list[str] = []
+            commit_names: list[str] = []
+            if head_sha:
+                try:
+                    commit_detail = gh_api(f"repos/{repo}/commits/{head_sha}")
+                    c_obj = commit_detail.get("commit") or {}
+                    for role in ("author", "committer"):
+                        info = c_obj.get(role) or {}
+                        if info.get("email"):
+                            commit_emails.append(str(info["email"]))
+                        if info.get("name"):
+                            commit_names.append(str(info["name"]))
+                except Exception as exc:
+                    errors.append(f"pr #{num} commit {head_sha[:7]}: {exc}")
+
+            origin = classify_origin(
+                author=author,
+                author_association=str(pr_detail.get("author_association") or item.get("author_association") or ""),
+                repo=repo,
+                local_identity=get_local_identity(),
+                team_identities=team_identities,
+                head_repo=head_repo,
+                head_ref=head_ref,
+                head_sha=head_sha,
+                commit_emails=commit_emails,
+                commit_names=commit_names,
+            )
+            is_internal_or_local = origin["is_internal_author"] or origin["is_local_machine_commit"]
+
             changed_prs.append(
                 {
                     "number": int(num),
                     "change_type": "new" if prev_sig is None else "updated",
                     "title": pr_detail.get("title", ""),
                     "author": author,
-                    "is_blacklisted": bl_entry is not None,
-                    "blacklist_reason": (bl_entry or {}).get("reason"),
+                    "author_association": origin["author_association"],
+                    "is_internal_author": origin["is_internal_author"],
+                    "is_same_repo_branch": origin["is_same_repo_branch"],
+                    "is_local_machine_commit": origin["is_local_machine_commit"],
+                    "origin_tag": origin["origin_tag"],
+                    "origin_reasons": origin["origin_reasons"],
+                    "is_blacklisted": (bl_entry is not None) and not is_internal_or_local,
+                    "blacklist_reason": None if is_internal_or_local else (bl_entry or {}).get("reason"),
                     "is_draft": is_draft,
                     "is_loop_self_pr": is_loop_self_pr,
                     "head_ref": head_ref,
@@ -330,16 +532,19 @@ def run_ack(state_dir: Path) -> int:
 
 
 def main() -> int:
+    default_repo_dir = Path(__file__).resolve().parents[2]
     parser = argparse.ArgumentParser(description="Incremental GitHub Issues/PRs fetcher for MacOverseas.")
     parser.add_argument("command", choices=["check", "ack"], help="check=read-only delta, ack=commit cursor")
     parser.add_argument("--repo", default=DEFAULT_REPO, help="GitHub repo in owner/name format")
     parser.add_argument("--state-dir", default=str(DEFAULT_STATE_DIR), help="Persistent local state directory")
+    parser.add_argument("--repo-dir", default=str(default_repo_dir), help="Local git checkout path for runtime identity detection")
     args = parser.parse_args()
 
     state_dir = Path(os.path.expanduser(args.state_dir))
     state_dir.mkdir(parents=True, exist_ok=True)
+    repo_dir = Path(os.path.expanduser(args.repo_dir))
     if args.command == "check":
-        return run_check(args.repo, state_dir)
+        return run_check(args.repo, state_dir, repo_dir)
     return run_ack(state_dir)
 
 

@@ -1282,4 +1282,51 @@ test("System Settings Qwen extension state parser & QwenBridge step2 guidance wo
     expect(CompanionPromptGenerator.diagnosticReport(snapshot: outdatedSnap, appVersion: "test").contains("HelperOutdated=true"), "diagnostic report must flag HelperOutdated=true")
 }
 
+test("Apple News enforces US/GB/CA/AU exit region, localizedWebGuideURL routes EN to README.en.md, and rules.json exposes titleEn SSOT") {
+    // Non-supported country direct exit (e.g. JP, DE, SG) must NOT pass Apple News step 2
+    for unsupportedExit in ["JP", "DE", "HK", "TW", "KR", "SG"] {
+        let snap = makeSnapshot(
+            region: .nativeOverseas(code: "J/A"),
+            locale: "en_US",
+            regionCode: "US",
+            countrydCombined: ["US"],
+            probes: makeProbes(pepGcc: unsupportedExit, proxyMode: .tunActive)
+        )
+        let ev = ScenarioEvaluator.evaluate(.appleNews, snapshot: snap, probesLoading: false)
+        expect(ev.readiness == .needsSteps(remaining: 1), "Apple News must require US/GB/CA/AU exit instead of passing \(unsupportedExit)")
+        expect(ev.steps[0].completed == true && ev.steps[1].completed == false, "Apple News step 2 fails on \(unsupportedExit) exit")
+    }
+    // Supported exits (US, GB, CA, AU) must pass Apple News step 2
+    for supportedExit in ["US", "GB", "CA", "AU"] {
+        let snap = makeSnapshot(
+            region: .nativeOverseas(code: "J/A"),
+            locale: "en_US",
+            regionCode: "US",
+            countrydCombined: ["US"],
+            probes: makeProbes(pepGcc: supportedExit, proxyMode: .tunActive)
+        )
+        let ev = ScenarioEvaluator.evaluate(.appleNews, snapshot: snap, probesLoading: false)
+        expect(ev.readiness == .ready, "Apple News must pass on supported exit \(supportedExit)")
+    }
+
+    // localizedWebGuideURL routes all three languages cleanly
+    AppLanguageManager.withLanguage(.zhHans) {
+        expect(LocalSystemInspector.localizedWebGuideURL == LocalSystemInspector.webGuideURL, "zh-Hans web guide URL points to Chinese docs")
+    }
+    AppLanguageManager.withLanguage(.ja) {
+        expect(LocalSystemInspector.localizedWebGuideURL == LocalSystemInspector.webGuideURLJa, "ja web guide URL points to README.ja.md")
+    }
+    AppLanguageManager.withLanguage(.en) {
+        expect(LocalSystemInspector.localizedWebGuideURL == LocalSystemInspector.webGuideURLEn, "en web guide URL points to README.en.md")
+    }
+
+    // SharedRuleCatalog exposes non-empty English titles from rules.json SSOT
+    expect(!SharedRuleCatalog.sections.isEmpty, "SharedRuleCatalog has sections")
+    for sec in SharedRuleCatalog.sections {
+        expect(!sec.titleEn.isEmpty, "section \(sec.id) has non-empty titleEn")
+        let enOut = ProxyRuleGenerator.generate(client: .clashYAML, scenarios: Array(sec.scenarios), proxyGroup: "US-Proxy", language: .en)
+        expect(enOut.contains(sec.titleEn), "English Clash rules include SSOT titleEn for \(sec.id)")
+    }
+}
+
 print("\(passed) CompanionCore & Swift<->JS parity tests passed.")

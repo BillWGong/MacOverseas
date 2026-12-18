@@ -78,6 +78,80 @@ import QuartzCore
         } else {
             fatalError("expected needsEligibilityUnlock for schg lock")
         }
+        // Issue #10: chflags nouchg blocked by macOS SIP filesystem protection / Full Disk Access policy
+        let issue10RawLog = """
+        283:355: execution error: 
+          ╔══════════════════════════════════════════════════════════╗
+          ║   enableMacosAI · 国行 Mac 开启 Apple 智能  (macOS 27)   ║
+          ╚══════════════════════════════════════════════════════════╝
+        ==> 解除旧方案只读锁 (uchg): /private/var/db/eligibilityd/eligibility.plist
+        ✗ 解除 uchg 锁失败: /private/var/db/eligibilityd/eligibility.plist
+        ==> 解除旧方案只读锁 (uchg): /private/var/db/eligibilityd/eligibility_inputs.plist
+        ✗ 解除 uchg 锁失败: /private/var/db/eligibilityd/eligibility_inputs.plist
+        ==> 解除旧方案只读锁 (uchg): /private/var/db/eligibilityd/datastore.data
+        ✗ 解除 uchg 锁失败: /private/var/db/eligibilityd/datastore.data
+        ==> 解除旧方案只读锁 (uchg): /private/var/db/eligibilityd/datastore.data-shm
+        ✗ 解除 uchg 锁失败: /private/var/db/eligibilityd/datastore.data-shm
+        ==> 解除旧方案只读锁 (uchg): /private/var/db/eligibilityd/datastore.data-wal
+        ✗ 解除 uchg 锁失败: /private/var/db/eligibilityd/datastore.data-wal
+        ==> 解除旧方案只读锁 (uchg): /private/var/db/os_eligibility/eligibility.plist
+        ✗ 解除 uchg 锁失败: /private/var/db/os_eligibility/eligibility.plist (1)
+        """
+        let expectedIssue10Paths = EligibilityUnlockCommandBuilder.allowlistedPaths
+        let measureNoticeHeight: (String) -> CGFloat = { text in
+            let tf = NSTextField(wrappingLabelWithString: text)
+            tf.font = .systemFont(ofSize: 12.5, weight: .regular)
+            return ceil(tf.sizeThatFits(NSSize(width: 362, height: 400)).height)
+        }
+        if case .needsEligibilityUnlock(let zhSummary, let failedPaths, let hasSys, _) = RegionSpoofParser.classify(command: .unlockAndRefresh, exitCode: 1, rawOutput: issue10RawLog) {
+            precondition(!hasSys, "Issue #10 uchg failure must not falsely claim schg")
+            precondition(failedPaths == expectedIssue10Paths, "Issue #10 must extract all 6 failed paths, got: \(failedPaths)")
+            precondition(!zhSummary.contains("一键解锁并刷新资格"), "failed unlock-refresh summary must not tell user to click non-existent one-click button")
+            precondition(zhSummary.contains("SIP") && zhSummary.contains("恢复模式") && zhSummary.contains("6 处"), "zh-Hans summary should explain policy block and count")
+            precondition(measureNoticeHeight(zhSummary) <= 120, "zh-Hans unlock failure summary must fit cleanly inside showNotice (<=120px)")
+            let fullCmd = EligibilityUnlockCommandBuilder.shellCommand(for: failedPaths, includeSystemFlag: false)
+            precondition(fullCmd.hasPrefix("sudo chflags nouchg ") && expectedIssue10Paths.allSatisfy { fullCmd.contains($0) }, "copied unlock command must cover all 6 failed paths")
+            let copiedDetailZH = AppDelegate.copiedEligibilityUnlockDetails(for: fullCmd, lockedCount: failedPaths.count)
+            precondition(measureNoticeHeight(copiedDetailZH) <= 120, "6-file copied unlock details must not overflow showNotice (<=120px)")
+        } else {
+            fatalError("expected needsEligibilityUnlock for Issue #10 uchg unlock failure")
+        }
+        AppLanguageManager.withLanguage(.ja) {
+            if case .needsEligibilityUnlock(let jaSummary, let failedPaths, let hasSys, _) = RegionSpoofParser.classify(command: .unlockAndRefresh, exitCode: 1, rawOutput: issue10RawLog) {
+                precondition(!hasSys && failedPaths == expectedIssue10Paths, "Japanese Issue #10 classification must preserve all 6 paths")
+                precondition(jaSummary.contains("SIP") && jaSummary.contains("リカバリモード") && jaSummary.contains("6 件"), "Japanese summary should explain policy block and count")
+                precondition(measureNoticeHeight(jaSummary) <= 120, "Japanese unlock failure summary must fit cleanly inside showNotice (<=120px)")
+                let fullCmd = EligibilityUnlockCommandBuilder.shellCommand(for: failedPaths, includeSystemFlag: false)
+                let copiedDetailJA = AppDelegate.copiedEligibilityUnlockDetails(for: fullCmd, lockedCount: failedPaths.count)
+                precondition(measureNoticeHeight(copiedDetailJA) <= 120, "Japanese 6-file copied unlock details must not overflow showNotice (<=120px)")
+            } else {
+                fatalError("expected Japanese needsEligibilityUnlock for Issue #10")
+            }
+        }
+        AppLanguageManager.withLanguage(.en) {
+            if case .needsEligibilityUnlock(let enSummary, let failedPaths, let hasSys, _) = RegionSpoofParser.classify(command: .unlockAndRefresh, exitCode: 1, rawOutput: issue10RawLog) {
+                precondition(!hasSys && failedPaths == expectedIssue10Paths, "English Issue #10 classification must preserve all 6 paths")
+                precondition(enSummary.contains("SIP") && enSummary.contains("Recovery Mode") && enSummary.contains("6 "), "English summary should explain policy block and count")
+                precondition(measureNoticeHeight(enSummary) <= 120, "English unlock failure summary must fit cleanly inside showNotice (<=120px)")
+                let fullCmd = EligibilityUnlockCommandBuilder.shellCommand(for: failedPaths, includeSystemFlag: false)
+                let copiedDetailEN = AppDelegate.copiedEligibilityUnlockDetails(for: fullCmd, lockedCount: failedPaths.count)
+                precondition(measureNoticeHeight(copiedDetailEN) <= 120, "English 6-file copied unlock details must not overflow showNotice (<=120px)")
+            } else {
+                fatalError("expected English needsEligibilityUnlock for Issue #10")
+            }
+        }
+        // Partial unlock failure with chflags stderr must only report the file(s) that actually failed
+        let partialUnlockLog = """
+        ==> 解除旧方案只读锁 (uchg): /private/var/db/eligibilityd/eligibility.plist
+        ==> 解除旧方案只读锁 (uchg): /private/var/db/os_eligibility/eligibility.plist
+        ✗ 解除 uchg 锁失败: /private/var/db/os_eligibility/eligibility.plist (chflags: /private/var/db/os_eligibility/eligibility.plist: Operation not permitted)
+        ! 系统策略拦截了 chflags（Operation not permitted）
+        """
+        if case .needsEligibilityUnlock(_, let partialPaths, let hasSys, _) = RegionSpoofParser.classify(command: .unlockAndRefresh, exitCode: 1, rawOutput: partialUnlockLog) {
+            precondition(!hasSys && partialPaths == ["/private/var/db/os_eligibility/eligibility.plist"], "partial unlock failure must only include failed paths, got: \(partialPaths)")
+        } else {
+            fatalError("expected needsEligibilityUnlock for partial chflags stderr failure")
+        }
         let uchgSnap = makeSnapshot(
             region: .spoofedByKext(code: "LL/A"),
             hasSpoofKext: true,

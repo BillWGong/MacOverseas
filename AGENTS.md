@@ -65,10 +65,11 @@ bash build.sh /tmp/MacOverseas-verify.app
 SKIP_DMG_LAYOUT=1 bash Tools/package.sh /tmp/MacOverseas-pkg-verify
 ```
 
-**外部 PR 审查铁律（反无脑 AI PR）**：
-1. 逐行审查 diff 与上下文逻辑，警惕「用 Coding Agent 乱生成、未自测、顺手乱改无关代码、引入未声明网络请求或削弱 SHA-256 校验」的 PR。
-2. 必须将 PR 代码拉到隔离本地分支真实运行 `bash build.sh /tmp/MacOverseas-pr-<num>.app` 验证通过。
-3. 同一账号若反复提交明显未经测试的低质量或恶意 PR，将其记录至本机黑名单并在巡检报告中标红提醒维护者。
+**PR 审查铁律（来源归属标注 + 反无脑 AI PR）**：
+1. **来源归属强制标注**：凡处理 GitHub PR 或 Issue，必须在邮件标题、邮件正文顶部、本机审查草稿首行及回复汇总中醒目标注来源归属——本机提交标 **`[内部·本机提交]`**、维护者/组织成员/同仓库分支或自己人提交标 **`[内部·自己人]`**、外部贡献者标 **`[外部社区]`**（由 `Tools/loop/fetch_github_delta.py` 运行期基于 GitHub 身份与同仓分支锚点自动判定，零硬编码隐私，防外部 fork 伪造 git 邮箱绕过黑名单）；对本机/自己人 PR 采用内部自检口径，绝不误加黑名单。
+2. 逐行审查 diff 与上下文逻辑，警惕「用 Coding Agent 乱生成、未自测、顺手乱改无关代码、引入未声明网络请求或削弱 SHA-256 校验」的 PR。
+3. 必须将 PR 代码拉到隔离本地分支或临时 `git worktree` 真实运行 `bash build.sh /tmp/MacOverseas-pr-<num>.app` 验证通过（不破坏主工作区可能进行中的未提交改动）。
+4. 仅对外部社区同一账号反复提交明显未经测试的低质量或恶意 PR，将其记录至本机黑名单并在巡检报告中标红提醒维护者。
 
 ---
 

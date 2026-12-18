@@ -1334,6 +1334,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
+    static func copiedEligibilityUnlockDetails(for unlockCmd: String, lockedCount: Int) -> String {
+        if unlockCmd.count <= 140 {
+            return L(
+                "已在剪贴板放入：\n\(unlockCmd)\n\n解除锁定后回到软件重新检测即可。",
+                ja: "クリップボードにコピーしました：\n\(unlockCmd)\n\nロック解除後にアプリで再診断してください。",
+                en: "Copied to clipboard:\n\(unlockCmd)\n\nRun it in Terminal to unlock, then return here and recheck."
+            )
+        }
+        return L(
+            "已复制涉及 \(max(1, lockedCount)) 处官方资格文件的 chflags 解锁命令。请粘贴到终端执行（需完全磁盘访问权限；若仍提示 Operation not permitted，需在恢复模式解除），完成后回到软件重新检测即可。",
+            ja: "公式資格ファイル \(max(1, lockedCount)) 件分の chflags 解除コマンドをコピーしました。ターミナル（フルディスクアクセス許可済み）で実行し、Operation not permitted が出る場合はリカバリモードで解除してから再診断してください。",
+            en: "Copied the chflags unlock command for \(max(1, lockedCount)) official eligibility files. Run it in Terminal with Full Disk Access (if Operation not permitted persists, unlock in Recovery Mode), then return and recheck."
+        )
+    }
+
     private func confirmAndRunRegionSpoof(_ command: RegionSpoofCommand, for scenario: ScenarioID?) {
         let title: String
         let desc: String
@@ -1357,7 +1372,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             btnTitle = L("确认刷新", ja: "更新を実行", en: "Refresh Now")
         case .unlockAndRefresh:
             title = L("一键解锁旧锁并刷新资格", ja: "ロック解除して資格を更新", en: "Unlock & Refresh Eligibility")
-            let locked = state?.snapshot.eligibilityLockedFiles.map(\.shortDisplay).joined(separator: "\n") ?? "/private/var/db/eligibilityd/eligibility.plist (uchg)"
+            let lockedItems = state?.snapshot.eligibilityLockedFiles ?? []
+            let locked: String = {
+                if lockedItems.isEmpty {
+                    return "/private/var/db/eligibilityd/eligibility.plist (uchg)"
+                }
+                if lockedItems.count <= 2 {
+                    return lockedItems.map(\.shortDisplay).joined(separator: "\n")
+                }
+                return lockedItems.prefix(2).map(\.shortDisplay).joined(separator: "\n")
+                    + L(
+                        "\n等共 \(lockedItems.count) 处官方资格文件",
+                        ja: "\nほか計 \(lockedItems.count) 件の公式資格ファイル",
+                        en: "\n(\(lockedItems.count) official eligibility files total)"
+                    )
+            }()
             desc = L(
                 "将仅对下列旧方案遗留锁定的官方 eligibility 资格文件执行 chflags nouchg 解锁，然后重新刷新 Apple 智能资格缓存：\n\n\(locked)",
                 ja: "旧方式でロックされた以下の公式 eligibility ファイルのみ chflags nouchg で解除し、Apple Intelligence 資格キャッシュを再計算します：\n\n\(locked)",
@@ -1476,11 +1505,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                 _ = self?.copyToPasteboard(unlockCmd)
                                 self?.showNotice(
                                     title: L("已复制解锁命令", ja: "解除コマンドをコピーしました", en: "Unlock Command Copied"),
-                                    details: L(
-                                        "已在剪贴板放入：\n\(unlockCmd)\n\n可在终端执行后回到软件再点刷新。",
-                                        ja: "クリップボードにコピーしました：\n\(unlockCmd)\n\nターミナルで実行してから再診断してください。",
-                                        en: "Copied to clipboard:\n\(unlockCmd)\n\nRun it in Terminal, then return here and refresh."
-                                    ),
+                                    details: Self.copiedEligibilityUnlockDetails(for: unlockCmd, lockedCount: lockedFiles.count),
                                     glyph: "terminal.fill",
                                     tint: .controlAccentColor,
                                     primaryTitle: L("知道了", ja: "了解", en: "Got It"),
@@ -1502,11 +1527,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                 _ = self?.copyToPasteboard(unlockCmd)
                                 self?.showNotice(
                                     title: L("已复制解锁命令", ja: "解除コマンドをコピーしました", en: "Unlock Command Copied"),
-                                    details: L(
-                                        "已在剪贴板放入：\n\(unlockCmd)\n\n解除锁定后回到软件重新检测即可。",
-                                        ja: "クリップボードにコピーしました：\n\(unlockCmd)\n\nロック解除後にアプリで再診断してください。",
-                                        en: "Copied to clipboard:\n\(unlockCmd)\n\nUnlock the file, then return here and recheck."
-                                    ),
+                                    details: Self.copiedEligibilityUnlockDetails(for: unlockCmd, lockedCount: lockedFiles.count),
                                     glyph: "terminal.fill",
                                     tint: .controlAccentColor,
                                     primaryTitle: L("知道了", ja: "了解", en: "Got It")
