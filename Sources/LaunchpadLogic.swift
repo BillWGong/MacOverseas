@@ -1,17 +1,38 @@
 import Foundation
 
+enum LaunchpadTileID: Hashable, CaseIterable {
+    case appleIntelligence
+    case chatgptExtension
+    case qwenBridge
+    case appleNews
+    case intlMaps
+    case spotlightWeather
+    case privateRelay
+    case mediaSuite
+
+    var scenario: ScenarioID? {
+        switch self {
+        case .appleIntelligence: return .appleIntelligence
+        case .chatgptExtension: return .chatgptExtension
+        case .qwenBridge: return nil
+        case .appleNews: return .appleNews
+        case .intlMaps: return .intlMaps
+        case .spotlightWeather: return .spotlightWeather
+        case .privateRelay: return .privateRelay
+        case .mediaSuite: return .mediaSuite
+        }
+    }
+
+    var tileCaption: String {
+        if let scenario { return scenario.tileCaption }
+        return L("桥接任何模型 27.3+", ja: "任意モデル橋 27.3+")
+    }
+}
+
 extension ScenarioID {
-    /// The 6 core unlock scenarios displayed in the home 3x2 Launchpad grid.
-    /// (`chatgptExtension` is unified into Apple Intelligence on overseas/15.2–26.x and promoted via
-    /// the dedicated 27.3+ zero-SIP QwenBridge action on China track; `devAndSafety` is a dedicated header button.)
-    static let launchpadTiles: [ScenarioID] = [
-        .appleIntelligence,
-        .appleNews,
-        .intlMaps,
-        .spotlightWeather,
-        .privateRelay,
-        .mediaSuite,
-    ]
+    /// The 7 unlockable scenarios displayed in the home 4x2 Launchpad grid (alongside the dedicated
+    /// `qwenBridge` tile; `devAndSafety` is presented as a standalone header action button).
+    static let launchpadTiles: [ScenarioID] = LaunchpadTileID.allCases.compactMap(\.scenario)
 
     var tileCaption: String {
         switch self {
@@ -34,6 +55,11 @@ enum LaunchTileStatus: Equatable {
     case confirm
     case unsupported
     case recovery
+    case bridgeRunning
+    case bridgeStopped
+    case bridgeReady
+    case bridgeOSOnly
+    case bridgeNotNeeded
 
     var label: String {
         switch self {
@@ -43,6 +69,11 @@ enum LaunchTileStatus: Equatable {
         case .confirm: return L("待确认", ja: "要確認")
         case .unsupported: return L("暂不支持", ja: "非対応")
         case .recovery: return L("一键还原", ja: "ワンクリック復元")
+        case .bridgeRunning: return L("运行中", ja: "稼働中")
+        case .bridgeStopped: return L("未运行", ja: "停止中")
+        case .bridgeReady: return L("免 SIP 可用", ja: "SIP 不要")
+        case .bridgeOSOnly: return L("27.3 专有", ja: "27.3 専用")
+        case .bridgeNotNeeded: return L("外区无需", ja: "海外枠不要")
         }
     }
 }
@@ -106,6 +137,20 @@ struct LaunchpadState {
         return .remaining(todo.count)
     }
 
+    func status(forTile tile: LaunchpadTileID) -> LaunchTileStatus {
+        if let scenario = tile.scenario {
+            return status(for: scenario)
+        }
+        let qb = snapshot.qwenBridge
+        if qb.running { return .bridgeRunning }
+        if qb.installed { return .bridgeStopped }
+        if snapshot.isEligibleForQwenBridgeUI { return .bridgeReady }
+        if !snapshot.isAppleSilicon || (!snapshot.supportsChinaAITrackOS && !snapshot.eligibility.isChinaAITrackActive) {
+            return .bridgeOSOnly
+        }
+        return .bridgeNotNeeded
+    }
+
     func unsupportedReason(for scenario: ScenarioID) -> String {
         if !snapshot.isAppleSilicon {
             return L(
@@ -146,19 +191,10 @@ struct LaunchpadState {
         let betaNote = snapshot.isBetaOS
             ? L("（当前为测试版系统，每次 Beta 升级前建议先在「安全回退」还原定位，升级后如区码掉线再点一次刷新即可。）", ja: "（Beta 版 macOS です。Beta 更新前に「安全な復元」で位置を戻し、更新後に必要なら再更新してください。）")
             : ""
-        if scenario == .appleIntelligence {
-            let openAINote = (!snapshot.isChinaAITrackBlockingChatGPT && snapshot.supportsChatGPTExtensionOS && snapshot.probes.chatgpt.isFailure)
-                ? L(" 另：当前节点对 OpenAI 受限（\(snapshot.probes.chatgpt.shortText)），如需同时使用原生 ChatGPT 扩展请切换美/日/新等非香港节点并保持 TUN 开启。", ja: " なお現在のノードは OpenAI 非対応（\(snapshot.probes.chatgpt.shortText)）のため、ChatGPT 拡張も使う場合は米国・日本・シンガポール等（香港以外）のノード＋TUN に切り替えてください。")
-                : ""
-            if snapshot.eligibility.americiumLinwoodBlocked {
-                return L(
-                    "基础 Apple 智能已可用（写作工具 / 图乐园 / 照片消除）。新版 LLM Siri 灰度门由苹果服务端逐步开放。\(openAINote)\(betaNote)",
-                    ja: "基本の Apple Intelligence（作文ツール／Image Playground／写真クリーンアップ）が利用可能です。新版 LLM Siri は Apple 側で順次開放されます。\(openAINote)\(betaNote)"
-                )
-            }
+        if scenario == .appleIntelligence && snapshot.eligibility.americiumLinwoodBlocked {
             return L(
-                "各项条件都已满足，直接打开就能用，无需重复配置。\(openAINote)\(betaNote)",
-                ja: "すべての条件を満たしています。そのまま利用できます（再設定不要）。\(openAINote)\(betaNote)"
+                "基础 Apple 智能已可用（写作工具 / 图乐园 / 照片消除）。新版 LLM Siri 灰度门由苹果服务端逐步开放。\(betaNote)",
+                ja: "基本の Apple Intelligence（作文ツール／Image Playground／写真クリーンアップ）が利用可能です。新版 LLM Siri は Apple 側で順次開放されます。\(betaNote)"
             )
         }
         return L(
