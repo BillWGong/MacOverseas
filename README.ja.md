@@ -11,7 +11,8 @@
 **Mac 向けのネイティブ Apple クロスリージョン診断＆海外機能アンロックランチャー。**
 
 起動時はパスワード不要の読み取り専用診断 · クロスリージョン位置・地域コード解除エンジン内蔵 · ネイティブ Liquid Glass UI · 简体中文 / 日本語 対応  
-Apple シリコン（M シリーズ）＆ Intel Mac 両対応 · macOS 13 以降対応（macOS 26 以降は Liquid Glass を自動有効化）
+Apple シリコン（M シリーズ）＆ Intel Mac 両対応 · macOS 13 以降対応（macOS 26 以降は Liquid Glass を自動有効化）  
+<sub>※ <b>Siri AI / Apple Intelligence</b> および <b>ChatGPT 拡張機能</b>は Apple のハードウェア要件により <b>Apple シリコン（M シリーズ）限定</b>です。Intel Mac では有効化できず、Apple News・海外版マップ等の SIP 不要なその他 6 機能のみ対応します。</sub>
 
 <p>
   <img src="https://img.shields.io/badge/macOS-13%2B%20%7C%20Liquid%20Glass%2026%2B-111827?style=flat-square&logo=apple&logoColor=white" alt="macOS 13+" />
@@ -102,8 +103,8 @@ Apple News や海外版マップのために誤って SIP を無効化したり�
 
 | シナリオ | システム要件 | 主な仕組み | SIP 無効化は？ |
 |---|---|---|---|
-| **Siri AI / Apple Intelligence** | Apple シリコン + **macOS 15.1+**（日本語 / 中国語は **15.4+**） | 中国本土版 `CH/A` は内蔵 `enableMacosAI` で `LL/A` 偽装 + 内蔵海外位置ロック + 海外 Apple Account + プロキシ TUN/PCC | 中国本土版のみ一部調整（海外版は不要） |
-| **Siri ChatGPT 拡張機能** | Apple シリコン + **macOS 15.2+** | Apple Intelligence 前提 + OpenAI 対応地域ノード（香港・中国本土を回避）+ プロセス TUN 経由 | 同上 |
+| **Siri AI / Apple Intelligence** | **Apple シリコン限定（Intel 不可）** + **macOS 15.1+**（日本語 / 中国語は **15.4+**） | 中国本土版 `CH/A` は内蔵 `enableMacosAI` で `LL/A` 偽装 + 内蔵海外位置ロック + 海外 Apple Account + プロキシ TUN/PCC | 中国本土版のみ一部調整（海外版は不要） |
+| **Siri ChatGPT 拡張機能** | **Apple シリコン限定（Intel 不可）** + **macOS 15.2+** | Apple Intelligence 前提 + OpenAI 対応地域ノード（香港・中国本土を回避）+ プロセス TUN 経由 | 同上 |
 | **Apple News & News+** | macOS 13+ | 内蔵エンジンで米国位置＆地域へワンクリック切替（日本語/中国語 UI 維持）+ プロキシ通過 | **SIP 無効化不要** |
 | **海外版 Apple マップ & 3D** | macOS 13+ | 内蔵エンジンでサンフランシスコへ切替し海外サーバー・3D 建築・Look Around・海外乗換を有効化（高徳ロゴ除去） | **SIP 無効化不要** |
 | **Spotlight 検索 & 海外天気** | macOS 13+ | システム地域と `countryd` を海外へ切替 + `*.smoot.apple.com` を海外プロキシ経由 | **SIP 無効化不要** |
@@ -122,7 +123,7 @@ Apple News や海外版マップのために誤って SIP を無効化したり�
 2. 上部の Gatekeeper 案内に従って起動すると、**パスワード不要で自動的に読み取り専用診断を実行**し、端末の地域コード（中国本土版 `CH/A` / 偽装済み / 海外版）、OS 要件、ネットワーク清浄度、8 機能の準備状況を一目で表示します。
 3. **日本語・中国語の切り替え**：macOS のシステム言語が日本語の場合は自動で日本語表示になります。ツールバー右上の **「その他 (`…`) → 表示言語 / 语言」** またはメニューバー **「操作 → 表示言語 / 语言」** から、いつでもリアルタイムに切り替え可能です。
 4. **Apple News / 海外版マップ / Spotlight & 天気のみを有効化**：**SIP 無効化不要**。該当タイルをクリックしてワンクリック海外位置設定を実行するだけです。
-5. **中国本土版 `CH/A` で Apple Intelligence / ChatGPT 拡張を有効化**：「Apple Intelligence」タイルを開き、内蔵の 3 ステップリカバリガイドでサードパーティ製カーネル拡張のみを許可（`csrutil enable --without kext`・SIP 全無効化ではない）してからアプリ内の **「地域コード解除をインストール」** を実行します。プロキシ設定が分かりにくい場合は、いつでも `⇧⌘P` の **「AI におまかせ」** で匿名化診断を PC 上の AI アシスタントへ渡して自動化できます。
+5. **中国本土版 `CH/A` で Apple Intelligence / ChatGPT 拡張を有効化（Apple シリコン M シリーズ限定・Intel 不可）**：「Apple Intelligence」タイルを開き、内蔵の 3 ステップリカバリガイドでサードパーティ製カーネル拡張のみを許可（`csrutil enable --without kext`・SIP 全無効化ではない）してからアプリ内の **「地域コード解除をインストール」** を実行します。プロキシ設定が分かりにくい場合は、いつでも `⇧⌘P` の **「AI におまかせ」** で匿名化診断を PC 上の AI アシスタントへ渡して自動化できます。
 
 ---
 
