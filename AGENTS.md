@@ -33,7 +33,7 @@
 
 ## 3. 安全与提权红线（HIGH-RISK 强制人工审批）
 
-以下任一文件或能力发生变更时，无论来源是社区 PR 还是自动修复，均自动标记为 **`HIGH-RISK`**，必须在 PR 标题与飞书汇报中醒目置顶风险清单，严禁低估或绕过：
+以下任一文件或能力发生变更时，无论来源是社区 PR 还是自动修复，均自动标记为 **`HIGH-RISK`**，必须在 PR 标题与通知汇报中醒目置顶风险清单，严禁低估或绕过：
 
 - `Helper/**`（提权定位与 `countryd` 修改器）
 - `Vendor/enableMacosAI/**`（`RegionSpoof.kext`、加载脚本与 LaunchDaemon plist）
@@ -73,7 +73,7 @@ SKIP_DMG_LAYOUT=1 bash Tools/package.sh /tmp/MacOverseas-pkg-verify
 3. **严禁自动推送 `main` 分支**（禁止 `git push origin main`；所有代码修改一律落在独立分支 `loop/<type>-<id>-<slug>` 并创建 **Draft PR**）。
 4. **严禁自动发布公开 GitHub Release**（如需发版，只允许准备版本号改动分支、更新 `CHANGELOG.md` 草案并在通知中给出发布清单）。
 5. **严禁自动在 X / 社媒公开发帖或回复**（禁止 `opencli twitter reply` / `post`）。
-6. **所有对外沟通一律落盘为草稿**（保存至本机 `~/.yushu/macoverseas-loop/drafts/`），并通过飞书推送简明汇总卡片，由维护者审阅后一键确认执行。
+6. **所有对外沟通一律落盘为草稿**（保存至本机 `~/.yushu/macoverseas-loop/drafts/`），并通过邮件或飞书推送简明汇总，由维护者审阅后一键确认执行。
 
 ---
 

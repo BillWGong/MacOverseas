@@ -28,11 +28,24 @@
   - `drafts/` — 所有拟好的公开回复草稿
   - `reports/` — Loop 3 每日代码巡检与复盘报告
 
-## 3. 配置飞书推送
+## 3. 配置通知推送（默认飞书邮箱 SMTP）
 
-编辑 `~/.yushu/macoverseas-loop/notify-config.json`：
+编辑本机私有文件 `~/.yushu/macoverseas-loop/notify-config.json`（权限保持 `0600`，绝不提交仓库）：
 
-- **方式 A（推荐，最省心）：飞书自定义群机器人 Webhook**
+- **方式 A（默认推荐）：飞书邮箱 SMTP 直发**
+  ```json
+  {
+    "mode": "smtp",
+    "smtp_host": "smtp.feishu.cn",
+    "smtp_port": 465,
+    "smtp_security": "ssl",
+    "sender_name": "Mac外区伴侣 Loop",
+    "sender_email": "your-bot@example.com",
+    "smtp_password": "<飞书邮箱第三方客户端专用密码>",
+    "recipient_email": "maintainer@example.com"
+  }
+  ```
+- **方式 B（备选）：飞书自定义群机器人 Webhook**
   ```json
   {
     "mode": "webhook",
@@ -40,7 +53,7 @@
     "webhook_secret": ""
   }
   ```
-- **方式 B：`feishu-mcp` 机器人直推群聊或个人**
+- **方式 C（备选）：`feishu-mcp` 机器人直推群聊或个人**
   ```json
   {
     "mode": "feishu_mcp",

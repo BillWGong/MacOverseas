@@ -2,6 +2,21 @@
 
 All notable changes to **Mac外区伴侣（MacOverseas）** are documented in this file.
 
+## [Unreleased] - 2026-12-18
+
+### 更新内容
+- **升级 Loop 通知脚本支持飞书邮箱 SMTP 后台直发（`mode="smtp"`）**：在 `Tools/loop/notify_feishu.py` 新增标准 `smtplib` SSL/STARTTLS 邮件直发能力（默认适配飞书邮箱 `smtp.feishu.cn:465`，自动生成 `text/plain` + 苹果清爽风格 HTML 双版本邮件），并保留飞书 Webhook、`feishu-mcp` 与本地降级队列兼容；同步更新 `Tools/loop/README.md` 与 `AGENTS.md` 通知口径，邮箱凭据严格以 `0600` 权限存放在仓库外本机私有目录 `~/.yushu/macoverseas-loop/`。
+
+### 修改内容
+- `Tools/loop/notify_feishu.py`：新增 `mode="smtp"` 邮件发送实现（`send_smtp_email` + 轻量 Markdown 转 HTML 排版），失败时自动降级本地队列，`--test` 失败返回非零退出码便于即刻排障。
+- `Tools/loop/README.md`、`AGENTS.md`：更新通知配置说明与半自动汇报口径，默认推荐飞书邮箱 SMTP。
+
+### 原因与踩坑
+- 维护者确认采用飞书邮箱接收 Loop 通知；相比依赖浏览器常开的网页发信，采用飞书邮箱第三方客户端专用密码直连 `smtp.feishu.cn:465`（SSL）在后台定时任务中更稳定且零浏览器抢焦干扰。
+
+### 验证方式
+- `python3 -m py_compile Tools/loop/notify_feishu.py` 编译通过；实跑 `python3 Tools/loop/notify_feishu.py --test` 经 `smtp.feishu.cn:465`（SSL）实发测试邮件成功，且本机私有配置文件权限核验为 `0600`、未被 Git 追踪。
+
 ## [Unreleased] - 2026-12-17
 
 ### 更新内容
