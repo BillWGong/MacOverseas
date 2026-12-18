@@ -355,7 +355,7 @@ import QuartzCore
         precondition(tiles[0].frame.minX == 28 && tiles[3].frame.maxX == 672, "4x2 tile grid must stay symmetric with 28px side margins")
         precondition(tiles[0].frame.width == 152 && tiles[0].frame.height == 122, "4x2 tiles must use 152x122 geometry")
         precondition(tiles[4].frame.minY > tiles[0].frame.maxY, "second row must sit cleanly below first row")
-        precondition(tiles[1].tileID == .chatgptExtension && tiles[2].tileID == .qwenBridge && tiles[2].tileID.tileCaption == "桥接任何模型")
+        precondition(tiles[1].tileID == .chatgptExtension && tiles[2].tileID == .qwenBridge && tiles[2].tileID.tileCaption == "Siri 使用任何模型")
         precondition(!GlassMotion.enabled && tiles.allSatisfy { $0.status == .checking })
 
         // The center must stay fixed even for non-default AppKit anchors and odd panel sizes.
@@ -1188,7 +1188,7 @@ import QuartzCore
         app.apply(snapshot: qwenCHLocked, confirmed: ["gpt.step2"])
         click("中/日")
         rootView.layoutSubtreeIfNeeded()
-        precondition(tiles[2].tileID.tileCaption == "任意モデル橋" && tiles[2].status == .bridgeReady)
+        precondition(tiles[2].tileID.tileCaption == "Siri で任意モデル" && tiles[2].status == .bridgeReady)
         let jaHeadingLabel = grid.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == "何を有効にしますか？" }!
         let jaHeadingW = ceil((jaHeadingLabel.stringValue as NSString).size(withAttributes: [.font: jaHeadingLabel.font!]).width)
         let jaRecBtn = findButton("安全な復元", inside: rootView)!

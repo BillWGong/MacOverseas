@@ -908,17 +908,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showQwenBridgeModal()
         case .bridgeOSOnly:
             showNotice(
-                title: L("桥接任何模型 · macOS 27.3+ 专有", ja: "任意モデル橋 · macOS 27.3+ 専用"),
+                title: L("Siri 使用任何模型 · macOS 27.3+ 专有", ja: "Siri で任意モデル · macOS 27.3+ 専用"),
                 details: L(
-                    "「桥接任何模型」利用 macOS 27.3+ 国行千问入口实现免关 SIP 替换为 GPT / Claude / Gemini / Grok 等大模型，仅适用于 Apple Silicon 且运行 macOS 27.3+ 的 Mac；当前系统切外区后直接使用原生 ChatGPT 扩展即可。",
-                    ja: "任意モデル橋は macOS 27.3+ の中国 Qwen 枠から SIP 不要で GPT / Claude / Gemini / Grok 等へ接続する機能です（Apple シリコン・macOS 27.3+ 専用）。現在の環境では海外切替後に純正 ChatGPT 拡張をそのまま利用できます。"
+                    "「Siri 使用任何模型」利用 macOS 27.3+ 国行千问入口实现免关 SIP 替换为 GPT / Claude / Gemini / DeepSeek 等大模型，仅适用于 Apple Silicon 且运行 macOS 27.3+ 的 Mac；当前系统切外区后直接使用原生 ChatGPT 扩展即可。",
+                    ja: "「Siri で任意モデル」は macOS 27.3+ の中国 Qwen 枠から SIP 不要で GPT / Claude / Gemini / DeepSeek 等へ接続する機能です（Apple シリコン・macOS 27.3+ 専用）。現在の環境では海外切替後に純正 ChatGPT 拡張をそのまま利用できます。"
                 ),
                 glyph: "bolt.shield",
                 tint: .secondaryLabelColor
             )
         case .bridgeNotNeeded:
             showNotice(
-                title: L("桥接任何模型 · 外区无需启用", ja: "任意モデル橋 · 海外枠のため不要"),
+                title: L("Siri 使用任何模型 · 外区无需启用", ja: "Siri で任意モデル · 海外枠のため不要"),
                 details: L(
                     "当前 Mac 已处于海外轨道，可直接使用原生 ChatGPT 扩展，无需通过千问入口桥接。",
                     ja: "この Mac はすでに海外枠（RoW）のため、純正 ChatGPT 拡張をそのまま利用できます。ブリッジは不要です。"
