@@ -101,7 +101,8 @@ func makeSnapshot(
         linwoodAvailabilityInput: 1
     ),
     eligibilityLockedFiles: [EligibilityLockedFile] = [],
-    probes: NetworkProbeSnapshot = makeProbes()
+    probes: NetworkProbeSnapshot = makeProbes(),
+    qwenBridge: QwenBridgePublicStatus = .notInstalled
 ) -> SystemEnvironmentSnapshot {
     SystemEnvironmentSnapshot(
         hardwareModel: "Mac15,9",
@@ -128,7 +129,8 @@ func makeSnapshot(
         tileGroupStatus: tileStatus,
         eligibility: eligibility,
         eligibilityLockedFiles: eligibilityLockedFiles,
-        probes: probes
+        probes: probes,
+        qwenBridge: qwenBridge
     )
 }
 

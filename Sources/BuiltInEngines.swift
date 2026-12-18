@@ -735,3 +735,139 @@ enum BuiltInAppleCDNSpeedupRunner {
         }
     }
 }
+
+// MARK: - Built-In Zero-SIP Qwen Bridge Runner (SHA-256 Pinned Helper + X.509 Name-Constrained CA)
+
+enum BuiltInQwenBridgeOutcome: Equatable {
+    case installed(detail: String)
+    case updated(detail: String)
+    case uninstalled(detail: String)
+    case cancelled
+    case failed(String)
+}
+
+enum BuiltInQwenBridgeRunner {
+    private static let stageAndRun = #"""
+    set -eu
+    umask 077
+    source=$1; hash=$2; length=$3; parent=$4; shift 4
+    dir=$(/usr/bin/mktemp -d "$parent/MacQwenBridge.XXXXXXXX")
+    target="$dir/helper"
+    trap '/bin/rm -f "$target"; /bin/rmdir "$dir"' EXIT
+    /usr/bin/head -c "$((length + 1))" "$source" > "$target"
+    actual=$(/usr/bin/shasum -a 256 < "$target")
+    if [ "${actual%% *}" != "$hash" ]; then
+      echo '内置千问桥接组件完整性校验失败；未执行任何修改。' >&2
+      exit 1
+    fi
+    /bin/chmod 500 "$target"
+    if ! /usr/bin/codesign --verify --strict --all-architectures "$target"; then
+      echo '内置千问桥接组件签名无效；未执行任何修改。' >&2
+      exit 1
+    fi
+    "$target" "$@"
+    """#
+
+    static func parseOutput(command: String, exitCode: Int32, rawOutput: String) -> BuiltInQwenBridgeOutcome {
+        if exitCode != 0 {
+            if BuiltInLocationRunner.isUserCancelled(rawOutput) { return .cancelled }
+            var err = BuiltInLocationRunner.cleanOSAScriptError(rawOutput)
+            if err.hasPrefix("error:") { err = String(err.dropFirst("error:".count)).trimmingCharacters(in: .whitespacesAndNewlines) }
+            return .failed(err.isEmpty ? L("千问桥接操作失败（exit \(exitCode)）。", ja: "Qwen ブリッジ操作に失敗しました（exit \(exitCode)）。") : err)
+        }
+        let tokens = rawOutput
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(separator: "|")
+            .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+        let model = tokens.first(where: { $0.hasPrefix("model:") }).map { String($0.dropFirst("model:".count)) } ?? ""
+        if command == "uninstall" || tokens.first == "uninstalled" {
+            return .uninstalled(detail: L(
+                "已停用千问桥接、移除系统钥匙串中的本地限定 CA、还原 /etc/hosts 并刷新 DNS 缓存。",
+                ja: "Qwen ブリッジを停止し、ローカル限定 CA・/etc/hosts・DNS キャッシュを完全に復元しました。"
+            ))
+        }
+        if command == "update-config" || tokens.first == "updated" {
+            return .updated(detail: L(
+                "已热更新配置（当前模型：\(model.isEmpty ? "已更新" : model)），无需重启系统，Siri 与写作工具即刻生效。",
+                ja: "設定をホットリロードしました（モデル：\(model.isEmpty ? "更新済み" : model)）。再起動不要で即座に反映されます。"
+            ))
+        }
+        return .installed(detail: L(
+            "免关 SIP 千问桥接已启动（当前模型：\(model.isEmpty ? "已就绪" : model)）！已签发仅限千问 3 域名的本地 CA 并托管 443 转发；首次使用请确保系统设置中已开启「使用千问」。",
+            ja: "SIP 不要 Qwen ブリッジを起動しました（モデル：\(model.isEmpty ? "準備完了" : model)）。Qwen 3 ドメイン限定のローカル CA を導入済みです。システム設定で「Qwen を使用」がオンになっているか確認してください。"
+        ))
+    }
+
+    static func install(config: QwenBridgeConfig) -> BuiltInQwenBridgeOutcome {
+        runWithConfig(subcommand: "install", config: config)
+    }
+
+    static func updateConfig(config: QwenBridgeConfig) -> BuiltInQwenBridgeOutcome {
+        runWithConfig(subcommand: "update-config", config: config)
+    }
+
+    static func uninstall() -> BuiltInQwenBridgeOutcome {
+        do {
+            let promptText = L(
+                "Mac外区伴侣需要管理员权限以停用千问桥接、撤销系统钥匙串中的本地限定 CA 并清理 /etc/hosts。",
+                ja: "MacOverseas は Qwen ブリッジの停止、ローカル限定 CA の削除、/etc/hosts の復元のために管理者権限を必要とします。"
+            )
+            let (code, output) = try executeHelper(promptText: promptText, args: ["uninstall"])
+            return parseOutput(command: "uninstall", exitCode: code, rawOutput: output)
+        } catch {
+            return .failed(error.localizedDescription)
+        }
+    }
+
+    static func testConnection(config: QwenBridgeConfig) -> (ok: Bool, summary: String) {
+        QwenBridgeLLMClient.testConnection(config: config)
+    }
+
+    private static func runWithConfig(subcommand: String, config: QwenBridgeConfig) -> BuiltInQwenBridgeOutcome {
+        do {
+            let cfgData = try JSONEncoder().encode(config)
+            let tempCfg = FileManager.default.temporaryDirectory
+                .appendingPathComponent("MacOverseasQwenCfg-" + UUID().uuidString + ".json")
+            FileManager.default.createFile(atPath: tempCfg.path, contents: cfgData, attributes: [.posixPermissions: 0o600])
+            defer { try? FileManager.default.removeItem(at: tempCfg) }
+
+            let promptText = (subcommand == "update-config")
+                ? L("Mac外区伴侣需要管理员权限以更新加密保存的千问桥接模型配置并热重载服务。", ja: "MacOverseas は Qwen ブリッジの設定を更新しサービスをリロードするため管理者権限を必要とします。")
+                : L("Mac外区伴侣需要管理员权限以安装免关 SIP 千问桥接（生成仅限千问 3 域名的本地 CA、写入 3 条 hosts 并启动 443 本地转发）。", ja: "MacOverseas は SIP 不要 Qwen ブリッジ（Qwen 3 ドメイン限定 CA・hosts 3件・443 ローカル転送）を導入するため管理者権限を必要とします。")
+            let (code, output) = try executeHelper(promptText: promptText, args: [subcommand, "--config", tempCfg.path])
+            return parseOutput(command: subcommand, exitCode: code, rawOutput: output)
+        } catch {
+            return .failed(error.localizedDescription)
+        }
+    }
+
+    private static func executeHelper(promptText: String, args: [String]) throws -> (Int32, String) {
+        let helperURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/MacQwenBridgeHelper")
+        guard let handle = try? FileHandle(forReadingFrom: helperURL) else {
+            throw BuiltInError(L("应用缺少内置千问桥接组件，请重新获取完整应用。", ja: "内蔵 Qwen ブリッジコンポーネントが見つかりません。アプリを再ダウンロードしてください。"))
+        }
+        defer { try? handle.close() }
+        let bytes = try handle.read(upToCount: expectedQwenBridgeHelperSize + 1) ?? Data()
+        guard bytes.count == expectedQwenBridgeHelperSize,
+              BuiltInLocationRunner.sha256Hex(of: bytes) == expectedQwenBridgeHelperSHA256 else {
+            throw BuiltInError(L("内置千问桥接组件完整性校验失败，未执行任何修改。", ja: "内蔵 Qwen ブリッジコンポーネントの整合性検証に失敗したため中止しました。"))
+        }
+        let tempCopy = FileManager.default.temporaryDirectory.appendingPathComponent("MacOverseasQwen-" + UUID().uuidString)
+        try bytes.write(to: tempCopy, options: .withoutOverwriting)
+        defer { try? FileManager.default.removeItem(at: tempCopy) }
+
+        let proc = Process()
+        let pipe = Pipe()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        proc.arguments = [
+            "-e", BuiltInLocationRunner.authorizationScript, "--", promptText, stageAndRun, "MacOverseasQwenBridge",
+            tempCopy.path, expectedQwenBridgeHelperSHA256, String(expectedQwenBridgeHelperSize), "/private/var/db",
+        ] + args
+        proc.standardOutput = pipe
+        proc.standardError = pipe
+        try proc.run()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        proc.waitUntilExit()
+        return (proc.terminationStatus, String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+}

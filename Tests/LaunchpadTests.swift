@@ -886,6 +886,79 @@ import QuartzCore
             precondition(jaStep.title.contains("Qwen") && jaStep.title.contains("ChatGPT") && jaAct.summary.contains("ChatGPT"), "Japanese Qwen -> ChatGPT step & next action must be localized")
         }
 
+        // Verify built-in zero-SIP QwenBridge runner parser, evaluator status, modal & recovery integration (zh-Hans + ja)
+        if case .installed(let msg) = BuiltInQwenBridgeRunner.parseOutput(command: "install", exitCode: 0, rawOutput: "installed|pid:1234|model:gpt-5.4"),
+           msg.contains("gpt-5.4") {} else {
+            fatalError("expected installed outcome from BuiltInQwenBridgeRunner")
+        }
+        if case .updated(let msg) = BuiltInQwenBridgeRunner.parseOutput(command: "update-config", exitCode: 0, rawOutput: "updated|pid:1234|model:claude-sonnet-4-6"),
+           msg.contains("claude-sonnet-4-6") {} else {
+            fatalError("expected updated outcome from BuiltInQwenBridgeRunner")
+        }
+        if case .uninstalled(let msg) = BuiltInQwenBridgeRunner.parseOutput(command: "uninstall", exitCode: 0, rawOutput: "uninstalled"),
+           msg.contains("hosts") {} else {
+            fatalError("expected uninstalled outcome from BuiltInQwenBridgeRunner")
+        }
+        precondition(BuiltInQwenBridgeRunner.parseOutput(command: "install", exitCode: 1, rawOutput: "User canceled. (-128)") == .cancelled)
+        if case .failed(let err) = BuiltInQwenBridgeRunner.parseOutput(command: "install", exitCode: 1, rawOutput: "error:本机 443 端口已被占用"),
+           err.contains("443") {} else {
+            fatalError("expected failed outcome stripping error: prefix")
+        }
+
+        // CH/A 27.3 Qwen-track Mac without bridge: ChatGPT tile offers zero-SIP bridge footer & opens compact 560x356 modal cleanly
+        app.apply(snapshot: qwenCHLocked, confirmed: ["gpt.step2"])
+        rootView.layoutSubtreeIfNeeded()
+        tiles[1].performClick(nil)
+        precondition(app.overlay != nil, "ChatGPT tile modal should open on CH/A Qwen-track Mac")
+        let qbFooterBtn = findButton("不想关 SIP？内置千问桥接直接换 GPT / Claude / Gemini", inside: app.overlay!.body)
+        precondition(qbFooterBtn != nil, "CH/A Qwen-track ChatGPT modal must expose zero-SIP QwenBridge footer button")
+        qbFooterBtn!.performClick(nil)
+        precondition(app.overlay != nil && app.overlay!.body.frame.width == 560 && app.overlay!.body.frame.height == 356, "QwenBridge modal should open at 560x356")
+        precondition(findButton("启用免 SIP 千问桥接", inside: app.overlay!.body) != nil && findButton("测试连通（免密码）", inside: app.overlay!.body) != nil, "QwenBridge install modal buttons must be present")
+        click("关闭")
+
+        // Active healthy QwenBridge satisfies gpt.step0 & gpt.step1 on CH/A 27.3 Mac, appears in diagnostic report, and shows Recovery uninstall button
+        let healthyBridge = QwenBridgePublicStatus(
+            installed: true, running: true, pid: 4321, hostsActive: true, certTrusted: true,
+            provider: "openai", apiFormat: "openai_responses", baseURL: "https://api.openai.com/v1",
+            model: "gpt-5.4", hasAPIKey: true, imageMode: "follow_chat", imageBaseURL: "",
+            imageModel: "gpt-image-1", hasImageAPIKey: false,
+            enableChat: true, enableCompose: true, enableVision: true, enableImage: true,
+            enableWebSearch: true, enableAccountLabel: true, timeoutSeconds: 60, systemPrompt: "", updatedAt: 1797500000
+        )
+        let qwenBridgedSnap = makeSnapshot(
+            region: .chinaMainland(code: "CH/A"),
+            kextDisabled: false,
+            eligibility: qwenCHLocked.eligibility,
+            qwenBridge: healthyBridge
+        )
+        let qwenBridgedState = LaunchpadState(snapshot: qwenBridgedSnap, manualConfirmed: ["gpt.step2"])
+        precondition(qwenBridgedState.status(for: .chatgptExtension) == .available, "healthy zero-SIP QwenBridge must satisfy ChatGPT extension on CH/A 27.3 Mac")
+        let bridgedReport = CompanionPromptGenerator.diagnosticReport(snapshot: qwenBridgedSnap, appVersion: "test")
+        precondition(bridgedReport.contains("QwenBridge") && bridgedReport.contains("gpt-5.4"), "diagnostic report must include healthy QwenBridge status")
+
+        app.apply(snapshot: qwenBridgedSnap, confirmed: ["gpt.step2"])
+        rootView.layoutSubtreeIfNeeded()
+        tiles[7].performClick(nil)
+        precondition(app.overlay != nil && findButton("一键停用并清理千问桥接", inside: app.overlay!.body) != nil, "Recovery modal must expose 1-click QwenBridge uninstall button when installed")
+        click("关闭")
+
+        app.showQwenBridgeModal()
+        precondition(app.overlay != nil && findButton("保存并热更新", inside: app.overlay!.body) != nil && findButton("停用并彻底清理", inside: app.overlay!.body) != nil, "Installed QwenBridge modal must expose hot-reload & full uninstall buttons")
+        click("关闭")
+
+        // Japanese localization for QwenBridge modal & Recovery card
+        click("中/日")
+        rootView.layoutSubtreeIfNeeded()
+        tiles[7].performClick(nil)
+        precondition(app.overlay != nil && findButton("Qwen ブリッジを停止・削除", inside: app.overlay!.body) != nil, "Japanese Recovery modal must localize QwenBridge uninstall button")
+        click("閉じる")
+        app.showQwenBridgeModal()
+        precondition(app.overlay != nil && findButton("保存して反映", inside: app.overlay!.body) != nil && findButton("停止・完全削除", inside: app.overlay!.body) != nil, "Japanese QwenBridge modal buttons must be localized")
+        click("閉じる")
+        click("中/日")
+        rootView.layoutSubtreeIfNeeded()
+
         print("PASS: all-in-one SHA-256 verification, RegionSpoof parser, built-in location/CH-A flows, star milestone flows, Japanese i18n/layout checks, and 8-tile UI tests passed.")
         print("PASS: centered transforms, loading states, immediate result visibility, modal replacement and synchronous hit testing.")
     }

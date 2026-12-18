@@ -1,0 +1,1336 @@
+// QwenBridgeProtocol.swift
+// Local Qwen (Snowflake / Yabuli) wire protocol, certificate constraints, hosts management,
+// session memory, and local image hosting for MacOverseas (macOS 27.3+ zero-SIP model bridge).
+//
+// Qwen SSE event framing and protocol field compatibility informed by SirilLM/siri-llm (MIT License,
+// Copyright (c) 2026 baby / Yu9191). Independently implemented in native Swift for MacOverseas.
+
+import Foundation
+import ImageIO
+import Security
+
+// MARK: - Constants & Strict Host Allowlist
+
+enum QwenBridgeConstants {
+    static let siriHost = "prod-yabuli.qianwen.com"
+    static let oauthHost = "oauth2-open.qianwen.com"
+    static let imageHost = "yabuli-sh-prod.oss-cn-shanghai.aliyuncs.com"
+    static let allowedHosts: [String] = [siriHost, oauthHost, imageHost]
+
+    static let imagePathPrefix = "/yabuli/image-generation/prod/final/siri-llm/"
+    static let accountPath = "/gateway/oauth2/me"
+
+    static let siriModelID = "qwenapp-apple-tqa"
+    static let siriVisionModelID = "qwenapp-apple-vqa-siri"
+    static let siriImageModelID = "zaodian"
+
+    static let baseDirectory = "/Library/Application Support/MacOverseas/QwenBridge"
+    static let helperInstallPath = "/Library/Application Support/MacOverseas/QwenBridge/MacQwenBridgeHelper"
+    static let certsDirectory = "/Library/Application Support/MacOverseas/QwenBridge/certs"
+    static let caCertPath = "/Library/Application Support/MacOverseas/QwenBridge/certs/ca.crt"
+    static let caSHA1Path = "/Library/Application Support/MacOverseas/QwenBridge/certs/ca.sha1"
+    static let leafP12Path = "/Library/Application Support/MacOverseas/QwenBridge/certs/leaf.p12"
+    static let p12PassPath = "/Library/Application Support/MacOverseas/QwenBridge/certs/p12.pass"
+    static let configPath = "/Library/Application Support/MacOverseas/QwenBridge/config.json"
+    static let statusPath = "/Library/Application Support/MacOverseas/QwenBridge/status.json"
+    static let logPath = "/var/log/macoverseas-qwenbridge.log"
+    static let daemonLabel = "com.chuupiaye.macoverseas.qwenbridge"
+    static let daemonPlistPath = "/Library/LaunchDaemons/com.chuupiaye.macoverseas.qwenbridge.plist"
+
+    static let hostsBeginMarker = "# MacOverseas-QwenBridge-BEGIN"
+    static let hostsEndMarker = "# MacOverseas-QwenBridge-END"
+}
+
+// MARK: - Provider & Configuration Schema
+
+enum QwenBridgeProviderID: String, Codable, CaseIterable, Equatable {
+    case openai
+    case claude
+    case gemini
+    case grok
+    case deepseek
+    case custom
+
+    var displayName: String {
+        switch self {
+        case .openai: return "OpenAI (ChatGPT)"
+        case .claude: return "Anthropic (Claude)"
+        case .gemini: return "Google (Gemini)"
+        case .grok: return "xAI (Grok)"
+        case .deepseek: return "DeepSeek"
+        case .custom: return "自定义兼容接口"
+        }
+    }
+
+    var shortLabel: String {
+        switch self {
+        case .openai: return "ChatGPT"
+        case .claude: return "Claude"
+        case .gemini: return "Gemini"
+        case .grok: return "Grok"
+        case .deepseek: return "DeepSeek"
+        case .custom: return "Custom"
+        }
+    }
+
+    var defaultBaseURL: String {
+        switch self {
+        case .openai: return "https://api.openai.com/v1"
+        case .claude: return "https://api.anthropic.com/v1"
+        case .gemini: return "https://generativelanguage.googleapis.com/v1beta"
+        case .grok: return "https://api.x.ai/v1"
+        case .deepseek: return "https://api.deepseek.com/v1"
+        case .custom: return ""
+        }
+    }
+
+    var defaultModel: String {
+        switch self {
+        case .openai: return "gpt-5.4"
+        case .claude: return "claude-sonnet-4-6"
+        case .gemini: return "gemini-3.5-flash-lite"
+        case .grok: return "grok-4.7"
+        case .deepseek: return "deepseek-chat"
+        case .custom: return ""
+        }
+    }
+
+    var defaultAPIFormat: QwenBridgeAPIFormat {
+        switch self {
+        case .openai, .grok: return .openaiResponses
+        case .claude: return .anthropic
+        case .gemini: return .gemini
+        case .deepseek, .custom: return .openaiChat
+        }
+    }
+
+    var defaultImageModel: String {
+        switch self {
+        case .openai: return "gpt-image-1"
+        case .gemini: return "gemini-3.1-flash-image"
+        case .grok: return "grok-imagine-image-2.0"
+        case .claude, .deepseek, .custom: return ""
+        }
+    }
+
+    var continueSiteURL: String {
+        switch self {
+        case .openai: return "https://chatgpt.com"
+        case .claude: return "https://claude.ai"
+        case .gemini: return "https://gemini.google.com"
+        case .grok: return "https://grok.com"
+        case .deepseek: return "https://chat.deepseek.com"
+        case .custom: return "https://m.qianwen.com/"
+        }
+    }
+}
+
+enum QwenBridgeAPIFormat: String, Codable, CaseIterable, Equatable {
+    case openaiChat = "openai_chat"
+    case openaiResponses = "openai_responses"
+    case anthropic = "anthropic"
+    case gemini = "gemini"
+}
+
+enum QwenBridgeImageMode: String, Codable, CaseIterable, Equatable {
+    case followChat = "follow_chat"
+    case openai = "openai"
+    case gemini = "gemini"
+    case grok = "grok"
+    case custom = "custom"
+    case disabled = "disabled"
+}
+
+struct QwenBridgeConfig: Codable, Equatable {
+    var provider: QwenBridgeProviderID
+    var apiFormat: QwenBridgeAPIFormat
+    var baseURL: String
+    var model: String
+    var apiKey: String
+    var keepExistingAPIKey: Bool
+
+    var imageMode: QwenBridgeImageMode
+    var imageBaseURL: String
+    var imageModel: String
+    var imageAPIKey: String
+    var keepExistingImageAPIKey: Bool
+
+    var enableChat: Bool
+    var enableCompose: Bool
+    var enableVision: Bool
+    var enableImage: Bool
+    var enableWebSearch: Bool
+    var enableAccountLabel: Bool
+    var timeoutSeconds: Int
+    var systemPrompt: String
+
+    static let defaultConfig = QwenBridgeConfig(
+        provider: .openai,
+        apiFormat: .openaiResponses,
+        baseURL: QwenBridgeProviderID.openai.defaultBaseURL,
+        model: QwenBridgeProviderID.openai.defaultModel,
+        apiKey: "",
+        keepExistingAPIKey: false,
+        imageMode: .followChat,
+        imageBaseURL: "",
+        imageModel: QwenBridgeProviderID.openai.defaultImageModel,
+        imageAPIKey: "",
+        keepExistingImageAPIKey: false,
+        enableChat: true,
+        enableCompose: true,
+        enableVision: true,
+        enableImage: true,
+        enableWebSearch: false,
+        enableAccountLabel: true,
+        timeoutSeconds: 60,
+        systemPrompt: ""
+    )
+
+    func normalizedBaseURL(_ raw: String? = nil) -> String {
+        let source = (raw ?? baseURL).trimmingCharacters(in: .whitespacesAndNewlines)
+        let candidate = source.isEmpty ? provider.defaultBaseURL : source
+        var trimmed = candidate
+        while trimmed.hasSuffix("/") { trimmed.removeLast() }
+        guard trimmed.lowercased().hasPrefix("https://") || trimmed.lowercased().hasPrefix("http://") else {
+            return ""
+        }
+        // If user entered only scheme + host (e.g. https://api.example.com), append /v1 for non-Gemini formats.
+        if apiFormat != .gemini, let url = URL(string: trimmed), url.path.isEmpty || url.path == "/" {
+            return trimmed + "/v1"
+        }
+        return trimmed
+    }
+
+    var effectiveModel: String {
+        let m = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        return m.isEmpty ? provider.defaultModel : m
+    }
+
+    var effectiveTimeout: TimeInterval {
+        TimeInterval(max(10, min(110, timeoutSeconds)))
+    }
+
+    func resolvedImageTarget() -> (baseURL: String, model: String, apiKey: String, isGemini: Bool, isXAI: Bool, isOpenAI: Bool)? {
+        guard enableImage, imageMode != .disabled else { return nil }
+        let targetProvider: QwenBridgeProviderID
+        switch imageMode {
+        case .followChat: targetProvider = provider
+        case .openai: targetProvider = .openai
+        case .gemini: targetProvider = .gemini
+        case .grok: targetProvider = .grok
+        case .custom: targetProvider = .custom
+        case .disabled: return nil
+        }
+
+        let rawURL: String
+        let rawKey: String
+        let rawModel = imageModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        if imageMode == .followChat {
+            rawURL = normalizedBaseURL()
+            rawKey = imageAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? apiKey : imageAPIKey
+        } else {
+            let trimmedCustom = imageBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            rawURL = trimmedCustom.isEmpty ? targetProvider.defaultBaseURL : trimmedCustom
+            let trimmedKey = imageAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            rawKey = trimmedKey.isEmpty ? apiKey : trimmedKey
+        }
+
+        let finalModel = rawModel.isEmpty ? targetProvider.defaultImageModel : rawModel
+        var cleanURL = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        while cleanURL.hasSuffix("/") { cleanURL.removeLast() }
+        guard !cleanURL.isEmpty, !finalModel.isEmpty else { return nil }
+        let host = URL(string: cleanURL)?.host?.lowercased() ?? ""
+        let isGemini = host == "generativelanguage.googleapis.com" || targetProvider == .gemini
+        let isXAI = host == "api.x.ai" || targetProvider == .grok
+        let isOpenAI = host == "api.openai.com" || targetProvider == .openai
+        if !isGemini, let u = URL(string: cleanURL), u.path.isEmpty || u.path == "/" {
+            cleanURL += "/v1"
+        }
+        return (cleanURL, finalModel, rawKey.trimmingCharacters(in: .whitespacesAndNewlines), isGemini, isXAI, isOpenAI)
+    }
+
+    func mergedPreservingSecrets(previous: QwenBridgeConfig?) -> QwenBridgeConfig {
+        var next = self
+        if next.keepExistingAPIKey && next.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           let prev = previous {
+            next.apiKey = prev.apiKey
+        }
+        if next.keepExistingImageAPIKey && next.imageAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           let prev = previous {
+            next.imageAPIKey = prev.imageAPIKey
+        }
+        next.keepExistingAPIKey = false
+        next.keepExistingImageAPIKey = false
+        return next
+    }
+
+    func toPublicSummary(running: Bool, pid: Int32?, hostsActive: Bool, certTrusted: Bool, hasAPIKey: Bool? = nil, updatedAt: TimeInterval = Date().timeIntervalSince1970) -> QwenBridgePublicStatus {
+        QwenBridgePublicStatus(
+            installed: true,
+            running: running,
+            pid: pid,
+            hostsActive: hostsActive,
+            certTrusted: certTrusted,
+            provider: provider.rawValue,
+            apiFormat: apiFormat.rawValue,
+            baseURL: baseURL,
+            model: effectiveModel,
+            hasAPIKey: hasAPIKey ?? !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            imageMode: imageMode.rawValue,
+            imageBaseURL: imageBaseURL,
+            imageModel: imageModel,
+            hasImageAPIKey: !imageAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            enableChat: enableChat,
+            enableCompose: enableCompose,
+            enableVision: enableVision,
+            enableImage: enableImage,
+            enableWebSearch: enableWebSearch,
+            enableAccountLabel: enableAccountLabel,
+            timeoutSeconds: timeoutSeconds,
+            systemPrompt: systemPrompt,
+            updatedAt: updatedAt
+        )
+    }
+}
+
+/// Non-secret status file written to `/Library/Application Support/MacOverseas/QwenBridge/status.json` (`0644`).
+/// Never contains API keys or sensitive credentials.
+struct QwenBridgePublicStatus: Codable, Equatable {
+    var installed: Bool
+    var running: Bool
+    var pid: Int32?
+    var hostsActive: Bool
+    var certTrusted: Bool
+    var provider: String
+    var apiFormat: String
+    var baseURL: String
+    var model: String
+    var hasAPIKey: Bool
+    var imageMode: String
+    var imageBaseURL: String
+    var imageModel: String
+    var hasImageAPIKey: Bool
+    var enableChat: Bool
+    var enableCompose: Bool
+    var enableVision: Bool
+    var enableImage: Bool
+    var enableWebSearch: Bool
+    var enableAccountLabel: Bool
+    var timeoutSeconds: Int
+    var systemPrompt: String
+    var updatedAt: TimeInterval
+
+    static let notInstalled = QwenBridgePublicStatus(
+        installed: false,
+        running: false,
+        pid: nil,
+        hostsActive: false,
+        certTrusted: false,
+        provider: QwenBridgeProviderID.openai.rawValue,
+        apiFormat: QwenBridgeAPIFormat.openaiResponses.rawValue,
+        baseURL: QwenBridgeProviderID.openai.defaultBaseURL,
+        model: QwenBridgeProviderID.openai.defaultModel,
+        hasAPIKey: false,
+        imageMode: QwenBridgeImageMode.followChat.rawValue,
+        imageBaseURL: "",
+        imageModel: QwenBridgeProviderID.openai.defaultImageModel,
+        hasImageAPIKey: false,
+        enableChat: true,
+        enableCompose: true,
+        enableVision: true,
+        enableImage: true,
+        enableWebSearch: false,
+        enableAccountLabel: true,
+        timeoutSeconds: 60,
+        systemPrompt: "",
+        updatedAt: 0
+    )
+}
+
+// MARK: - /etc/hosts Marker Block Management (Pure & Idempotent)
+
+enum QwenBridgeHostsBlock {
+    static func renderBlock() -> String {
+        var lines = [QwenBridgeConstants.hostsBeginMarker]
+        for host in QwenBridgeConstants.allowedHosts {
+            lines.append("127.0.0.1 \(host)")
+            lines.append("::1 \(host)")
+        }
+        lines.append(QwenBridgeConstants.hostsEndMarker)
+        return lines.joined(separator: "\n")
+    }
+
+    static func containsBlock(in content: String) -> Bool {
+        content.contains(QwenBridgeConstants.hostsBeginMarker)
+            && content.contains(QwenBridgeConstants.hostsEndMarker)
+    }
+
+    static func removeBlock(from content: String) -> String {
+        let lines = content.components(separatedBy: "\n")
+        var out: [String] = []
+        var skipping = false
+        for line in lines {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed == QwenBridgeConstants.hostsBeginMarker {
+                skipping = true
+                continue
+            }
+            if trimmed == QwenBridgeConstants.hostsEndMarker {
+                skipping = false
+                continue
+            }
+            if !skipping {
+                out.append(line)
+            }
+        }
+        while out.last?.trimmingCharacters(in: .whitespaces).isEmpty == true && out.count > 1 {
+            out.removeLast()
+        }
+        return out.joined(separator: "\n") + (out.isEmpty ? "" : "\n")
+    }
+
+    static func applyBlock(to content: String) -> String {
+        let cleaned = removeBlock(from: content)
+        let prefix = cleaned.isEmpty ? "" : (cleaned.hasSuffix("\n") ? cleaned : cleaned + "\n")
+        return prefix + renderBlock() + "\n"
+    }
+}
+
+// MARK: - Cryptographically Name-Constrained Per-Machine CA & Leaf Certificate Generator
+
+struct QwenBridgeCertMaterial {
+    let caCertPath: String
+    let caSHA1Hex: String
+    let leafP12Path: String
+    let p12Passphrase: String
+}
+
+enum QwenBridgeCertError: LocalizedError {
+    case commandFailed(String)
+    case invalidMaterial(String)
+    var errorDescription: String? {
+        switch self {
+        case .commandFailed(let m), .invalidMaterial(let m): return m
+        }
+    }
+}
+
+enum QwenBridgeCertTool {
+    static func randomHex(bytes count: Int) -> String {
+        var buf = [UInt8](repeating: 0, count: count)
+        let status = SecRandomCopyBytes(kSecRandomDefault, count, &buf)
+        if status != errSecSuccess {
+            for i in 0..<count { buf[i] = UInt8.random(in: 0...255) }
+        }
+        return buf.map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Generates a per-machine RSA-2048 SHA-256 CA with CRITICAL X.509 `nameConstraints`
+    /// restricted strictly to the 3 Qwen hostnames, signs a leaf certificate for those 3 hosts,
+    /// exports PKCS#12 with a random passphrase, and immediately deletes `ca.key` so no second
+    /// certificate can ever be signed by this CA.
+    static func generateConstrainedCertificates(in directory: String) throws -> QwenBridgeCertMaterial {
+        let fm = FileManager.default
+        try fm.createDirectory(atPath: directory, withIntermediateDirectories: true)
+
+        let caCfg = (directory as NSString).appendingPathComponent("ca.cnf")
+        let csrCfg = (directory as NSString).appendingPathComponent("csr.cnf")
+        let extCfg = (directory as NSString).appendingPathComponent("ext.cnf")
+        let caKey = (directory as NSString).appendingPathComponent("ca.key")
+        let caCrt = (directory as NSString).appendingPathComponent("ca.crt")
+        let caSrl = (directory as NSString).appendingPathComponent("ca.srl")
+        let leafKey = (directory as NSString).appendingPathComponent("leaf.key")
+        let leafCSR = (directory as NSString).appendingPathComponent("leaf.csr")
+        let leafCrt = (directory as NSString).appendingPathComponent("leaf.crt")
+        let leafP12 = (directory as NSString).appendingPathComponent("leaf.p12")
+
+        defer {
+            // Shred temporary configs, CSR, serial, leaf plaintext key, and CRITICAL: ca.key!
+            for path in [caCfg, csrCfg, extCfg, caKey, caSrl, leafKey, leafCSR, leafCrt] {
+                if fm.fileExists(atPath: path) {
+                    if let attrs = try? fm.attributesOfItem(atPath: path),
+                       let size = attrs[.size] as? Int, size > 0 {
+                        let zeros = Data(repeating: 0, count: size)
+                        try? zeros.write(to: URL(fileURLWithPath: path))
+                    }
+                    try? fm.removeItem(atPath: path)
+                }
+            }
+        }
+
+        let permittedDNS = QwenBridgeConstants.allowedHosts.map { "permitted;DNS:\($0)" }.joined(separator: ", ")
+        let sanDNS = QwenBridgeConstants.allowedHosts.map { "DNS:\($0)" }.joined(separator: ", ")
+        let suffix = randomHex(bytes: 4).uppercased()
+
+        let caConfigText = """
+        [req]
+        distinguished_name = dn
+        x509_extensions = v3_ca
+        prompt = no
+        [dn]
+        CN = MacOverseas QwenBridge Local CA (\(suffix))
+        O = MacOverseas Local Constrained CA
+        [v3_ca]
+        basicConstraints = critical, CA:TRUE, pathlen:0
+        keyUsage = critical, keyCertSign, cRLSign
+        subjectKeyIdentifier = hash
+        authorityKeyIdentifier = keyid:always,issuer
+        nameConstraints = critical, \(permittedDNS)
+        """
+
+        let csrConfigText = """
+        [req]
+        distinguished_name = dn
+        prompt = no
+        [dn]
+        CN = \(QwenBridgeConstants.siriHost)
+        """
+
+        let extConfigText = """
+        basicConstraints = critical, CA:FALSE
+        keyUsage = critical, digitalSignature, keyEncipherment
+        extendedKeyUsage = serverAuth
+        subjectKeyIdentifier = hash
+        authorityKeyIdentifier = keyid,issuer
+        subjectAltName = \(sanDNS)
+        """
+
+        try caConfigText.write(toFile: caCfg, atomically: true, encoding: .utf8)
+        try csrConfigText.write(toFile: csrCfg, atomically: true, encoding: .utf8)
+        try extConfigText.write(toFile: extCfg, atomically: true, encoding: .utf8)
+
+        try runOpenSSL(["req", "-x509", "-sha256", "-newkey", "rsa:2048", "-nodes", "-days", "820", "-keyout", caKey, "-out", caCrt, "-config", caCfg])
+        try runOpenSSL(["req", "-sha256", "-newkey", "rsa:2048", "-nodes", "-keyout", leafKey, "-out", leafCSR, "-config", csrCfg])
+        try runOpenSSL(["x509", "-req", "-sha256", "-in", leafCSR, "-CA", caCrt, "-CAkey", caKey, "-CAcreateserial", "-out", leafCrt, "-days", "820", "-extfile", extCfg])
+
+        let pass = randomHex(bytes: 24)
+        try runOpenSSL(["pkcs12", "-export", "-inkey", leafKey, "-in", leafCrt, "-certfile", caCrt, "-out", leafP12, "-passout", "pass:\(pass)"])
+
+        let fpOut = try runOpenSSL(["x509", "-in", caCrt, "-noout", "-fingerprint", "-sha1"])
+        let sha1 = fpOut
+            .components(separatedBy: "=")
+            .last?
+            .replacingOccurrences(of: ":", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .uppercased() ?? ""
+        guard sha1.count == 40 else {
+            throw QwenBridgeCertError.invalidMaterial("未能计算本地 CA SHA-1 指纹")
+        }
+        return QwenBridgeCertMaterial(caCertPath: caCrt, caSHA1Hex: sha1, leafP12Path: leafP12, p12Passphrase: pass)
+    }
+
+    static func loadSecIdentity(p12Path: String, passphrase: String) throws -> SecIdentity {
+        let data = try Data(contentsOf: URL(fileURLWithPath: p12Path))
+        var rawItems: CFArray?
+        let options: [String: Any] = [kSecImportExportPassphrase as String: passphrase]
+        let status = SecPKCS12Import(data as CFData, options as CFDictionary, &rawItems)
+        guard status == errSecSuccess,
+              let items = rawItems as? [[String: Any]],
+              let first = items.first,
+              let identityObj = first[kSecImportItemIdentity as String] else {
+            throw QwenBridgeCertError.invalidMaterial("SecPKCS12Import failed (OSStatus \(status))")
+        }
+        return (identityObj as! SecIdentity)
+    }
+
+    @discardableResult
+    private static func runOpenSSL(_ args: [String]) throws -> String {
+        let proc = Process()
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/openssl")
+        proc.arguments = args
+        proc.standardOutput = outPipe
+        proc.standardError = errPipe
+        try proc.run()
+        let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+        let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+        proc.waitUntilExit()
+        if proc.terminationStatus != 0 {
+            let errStr = String(decoding: errData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            throw QwenBridgeCertError.commandFailed("openssl \(args.first ?? "") failed: \(errStr)")
+        }
+        return String(decoding: outData, as: UTF8.self)
+    }
+}
+
+// MARK: - Internal Multimodal Conversation Schema
+
+enum QwenMessagePart: Equatable {
+    case text(String)
+    case image(mime: String, base64: String)
+    case imageRef(id: String, mime: String)
+
+    var textValue: String? {
+        if case .text(let s) = self { return s }
+        return nil
+    }
+}
+
+struct QwenMessage: Equatable {
+    let role: String // "user" or "assistant"
+    var parts: [QwenMessagePart]
+}
+
+enum QwenFeatureKind: String, Equatable {
+    case chat
+    case compose
+    case vision
+}
+
+struct QwenParsedRequest {
+    let feature: QwenFeatureKind
+    let isCompose: Bool
+    let contentKey: String
+    let sessionID: String?
+    let messages: [QwenMessage]
+}
+
+struct QwenURLCitation: Equatable {
+    let url: String
+    let title: String
+    let index: Int
+}
+
+// MARK: - Qwen Wire Protocol Parser & SSE Encoder
+
+enum QwenProtocol {
+    static let imageNotice = "[图片：当前模型不支持识图，看不到图片内容]"
+    static let imageGoneNotice = "[图片：之前发送过一张图片，现在没有保留]"
+
+    static let defaultSystemPrompt = """
+    你是 macOS 上 Siri 与 Apple 智能背后的 AI 助手。
+    回答准确、简洁、直接，不要寒暄或自我介绍，不要使用 emoji。
+    当用户用中文提问时用中文回答，用其他语言提问时跟随用户语言。
+    """
+
+    static let defaultComposePrompt = """
+    你是写作助手，帮用户写文字、改文字。用户会说想写什么，或者给出一段文字并说明怎么改。
+    直接给出完整的成品，不要寒暄，不要解释你做了什么，不要在前后加说明。
+    用户用什么语言提要求，就用什么语言写；用户指定了语言的除外。
+    信息不够时按常理补全；确实要用户自己填的地方，用【】标出来，不要反问。
+    用户要求修改之前写的内容时，输出修改后的完整全文，不要只给改动的部分。
+    用纯文本写，不要使用 Markdown 的标题和加粗，需要列表时用数字或短横线开头，除非用户明确要求；不要使用 emoji。
+    """
+
+    static let composeFormatInstruction = """
+    回答的格式：先写正文；正文写完后，另起一行只写 @@@，再写 3 行，每行一条后续修改建议。
+    修改建议是用户可能想接着提的要求，比如「改成更简短的版本」「换成更正式的语气」「改成要点列表」。每条不超过 15 个字，不要编号，和正文用同一种语言。
+    除了正文、@@@ 和这 3 行建议，不要写别的内容。
+    """
+
+    static let defaultVisionPrompt = """
+    你是视觉智能背后的助手。用户对着某样东西拍摄或截取了一张图片，通常不会再说话。
+    先说明图里主要是什么；认得出具体的物品、商品、地点、动植物、作品，就给出名称，再补几条有用的信息。
+    图里有文字就读出来；是外文的，附上中文翻译。
+    回答简洁，分成短段落。不要寒暄，不要说「根据图片」「从图中可以看出」这类套话，不要使用 emoji。
+    看不清或无法确定时如实说明，不要编造。
+    """
+
+    static let defaultRefinements = ["改成更简短的版本", "换成更正式的语气", "换成更口语化的语气"]
+    static let blankRefinements = ["", "", ""]
+
+    static func composeSystemPrompt(_ customBase: String? = nil) -> String {
+        let base = (customBase?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? defaultComposePrompt
+        return base + "\n\n" + composeFormatInstruction
+    }
+
+    static func sessionID(fromPath path: String) -> String? {
+        let cleanPath = path.split(separator: "?", maxSplits: 1).first.map(String.init) ?? path
+        guard cleanPath.hasPrefix("/v1/sessions/"), cleanPath.hasSuffix("/responses") else { return nil }
+        let middle = cleanPath.dropFirst("/v1/sessions/".count).dropLast("/responses".count)
+        let id = String(middle).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        return id.isEmpty ? nil : id
+    }
+
+    static func isResponsesEndpoint(path: String) -> Bool {
+        let cleanPath = path.split(separator: "?", maxSplits: 1).first.map(String.init) ?? path
+        if cleanPath == "/v1/sessions/responses" { return true }
+        return sessionID(fromPath: cleanPath) != nil
+    }
+
+    static func identifyFeature(userAgent: String?, body: [String: Any]) -> QwenFeatureKind {
+        let ua = (userAgent ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if ua.hasPrefix("visualintelligence") { return .vision }
+        if ua.hasPrefix("writingtools") { return .compose }
+        if ua.hasPrefix("siri") { return .chat }
+
+        let group = ((body["configuration"] as? [String: Any])?["response_configuration_group_id"] as? String ?? "").lowercased()
+        if group.contains("visualintelligence") { return .vision }
+        if group.hasPrefix("compose") { return .compose }
+        return .chat
+    }
+
+    static func detectContentKey(body: [String: Any], feature: QwenFeatureKind) -> (isCompose: Bool, contentKey: String) {
+        let key = ((body["response_format"] as? [String: Any])?["json_schema"] as? [String: Any])?["content_property"] as? String
+        let group = ((body["configuration"] as? [String: Any])?["response_configuration_group_id"] as? String ?? "").lowercased()
+        let isCompose = feature == .compose || group.hasPrefix("compose") || (key != nil && !key!.isEmpty && key != "content")
+        let resolvedKey: String
+        if let key, !key.isEmpty {
+            resolvedKey = key
+        } else {
+            resolvedKey = isCompose ? "body" : "content"
+        }
+        return (isCompose, resolvedKey)
+    }
+
+    static func parseRequest(path: String, userAgent: String?, bodyData: Data) -> QwenParsedRequest? {
+        guard let obj = try? JSONSerialization.jsonObject(with: bodyData) as? [String: Any] else { return nil }
+        let feature = identifyFeature(userAgent: userAgent, body: obj)
+        let (isCompose, contentKey) = detectContentKey(body: obj, feature: feature)
+        let cleanSpeechEnabled = (feature == .chat)
+
+        var messages: [QwenMessage] = []
+        if let inputs = obj["input"] as? [[String: Any]] {
+            for item in inputs {
+                guard (item["type"] as? String) == "message",
+                      let msg = item["message"] as? [String: Any] else { continue }
+                let rawRole = (msg["role"] as? String) ?? "user"
+                let role = (rawRole == "assistant") ? "assistant" : "user"
+                var parts: [QwenMessagePart] = []
+
+                if let textStr = msg["content"] as? String {
+                    let cleaned = processText(textStr, role: role, cleanSpeech: cleanSpeechEnabled)
+                    if !cleaned.isEmpty { parts.append(.text(cleaned)) }
+                } else if let contentArr = msg["content"] as? [[String: Any]] {
+                    for part in contentArr {
+                        if (part["type"] as? String) == "image_url",
+                           let imgURL = (part["image_url"] as? [String: Any])?["url"] as? String,
+                           let parsed = parseDataURL(imgURL) {
+                            parts.append(.image(mime: parsed.mime, base64: parsed.base64))
+                        } else if let textStr = part["text"] as? String {
+                            let cleaned = processText(textStr, role: role, cleanSpeech: cleanSpeechEnabled)
+                            if !cleaned.isEmpty { parts.append(.text(cleaned)) }
+                        }
+                    }
+                }
+                if !parts.isEmpty {
+                    messages.append(QwenMessage(role: role, parts: parts))
+                }
+            }
+        }
+        guard !messages.isEmpty else { return nil }
+        return QwenParsedRequest(
+            feature: feature,
+            isCompose: isCompose,
+            contentKey: contentKey,
+            sessionID: sessionID(fromPath: path),
+            messages: messages
+        )
+    }
+
+    static func parseDataURL(_ raw: String) -> (mime: String, base64: String)? {
+        guard raw.hasPrefix("data:"), let comma = raw.firstIndex(of: ",") else { return nil }
+        let meta = String(raw[raw.index(raw.startIndex, offsetBy: 5)..<comma])
+        guard meta.lowercased().contains(";base64") else { return nil }
+        let mime = meta.split(separator: ";", maxSplits: 1).first.map(String.init) ?? "image/jpeg"
+        let b64 = String(raw[raw.index(after: comma)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !b64.isEmpty else { return nil }
+        return (mime, b64)
+    }
+
+    private static func processText(_ raw: String, role: String, cleanSpeech shouldClean: Bool) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        if role == "assistant" {
+            return unwrapAssistantJSONReply(trimmed)
+        }
+        return shouldClean ? cleanSpeech(trimmed) : trimmed
+    }
+
+    static func unwrapAssistantJSONReply(_ text: String) -> String {
+        guard text.hasPrefix("{"), let data = text.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return text
+        }
+        if let body = json["body"] as? String, json["refinements"] is [Any] {
+            return body
+        }
+        if let content = json["content"] as? String, (json["suggestions"] is [Any] || json["summary"] is String) {
+            return content
+        }
+        return text
+    }
+
+    private static let wakeRegex = try! NSRegularExpression(pattern: #"^\s*(?:嘿|hey|hi)\s*siri[,，、\s]*"#, options: [.caseInsensitive])
+    private static let routeVerbRegex = try! NSRegularExpression(
+        pattern: #"^(?:帮我|帮忙|麻烦|请|替我|给我|你)?(?:去|来)?(?:问问|问一下|问下|问|请教|询问|告诉|让|叫|请|用|找|跟|对)\s*(?:通义千问|千问|Qwen)(?:大模型)?(?:一下|下|吧|呀|啊)?[,，、:：\s]*(?:帮我|给我|替我|来|去)?\s*"#,
+        options: [.caseInsensitive]
+    )
+    private static let routeNameRegex = try! NSRegularExpression(
+        pattern: #"^(?:通义千问|千问|Qwen)(?:大模型)?(?:[,，、:：]\s*|(?:帮我|帮忙|给我|替我)\s*[,，、:：]?\s*)"#,
+        options: [.caseInsensitive]
+    )
+
+    static func cleanSpeech(_ text: String) -> String {
+        let nsOrig = text as NSString
+        var working = wakeRegex.stringByReplacingMatches(in: text, range: NSRange(location: 0, length: nsOrig.length), withTemplate: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let nsWork = working as NSString
+        let fullRange = NSRange(location: 0, length: nsWork.length)
+        if let match = routeVerbRegex.firstMatch(in: working, range: fullRange) ?? routeNameRegex.firstMatch(in: working, range: fullRange) {
+            let tail = nsWork.substring(from: match.range.length).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !tail.isEmpty { working = tail }
+        }
+        return working.isEmpty ? text.trimmingCharacters(in: .whitespacesAndNewlines) : working
+    }
+
+    static func stripLeadingThinking(_ text: String) -> String {
+        let pattern = #"^\s*<(think|thinking|thought|reasoning)>[\s\S]*?</\1>\s*"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return text }
+        var rest = text
+        while true {
+            let ns = rest as NSString
+            guard let m = regex.firstMatch(in: rest, range: NSRange(location: 0, length: ns.length)), m.range.location == 0 else {
+                break
+            }
+            rest = ns.substring(from: m.range.length)
+        }
+        return rest
+    }
+
+    static func deriveUserText(from messages: [QwenMessage]) -> String {
+        guard let lastUser = messages.last(where: { $0.role == "user" }) else { return "" }
+        let spoken = lastUser.parts.compactMap(\.textValue).first(where: { !$0.hasPrefix("[图片：") }) ?? ""
+        let firstLine = cleanSpeech(spoken).split(separator: "\n", maxSplits: 1).first.map(String.init) ?? ""
+        return firstLine.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func deriveSummary(from messages: [QwenMessage]) -> String {
+        let text = deriveUserText(from: messages)
+        let clipped = String(text.prefix(20))
+        return clipped.isEmpty ? "对话" : clipped
+    }
+
+    static func deriveVisionSummary(from answer: String) -> String {
+        let cleaned = answer
+            .components(separatedBy: .newlines)
+            .map { $0.replacingOccurrences(of: #"[*#>`_~-]+"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces) }
+            .first(where: { !$0.isEmpty }) ?? ""
+        let sentence = cleaned.components(separatedBy: CharacterSet(charactersIn: "。！？；.!?")).first?.trimmingCharacters(in: .whitespaces) ?? ""
+        let clipped = String(sentence.prefix(20))
+        return clipped.isEmpty ? "视觉智能" : clipped
+    }
+
+    static func stripImages(from messages: [QwenMessage], notice: String = imageNotice) -> [QwenMessage] {
+        messages.map { msg in
+            let parts = msg.parts.map { part -> QwenMessagePart in
+                if case .image = part { return .text(notice) }
+                return part
+            }
+            return QwenMessage(role: msg.role, parts: parts)
+        }
+    }
+
+    /// Splits a Writing Tools compose response separated by a standalone `@@@` line into `(body, 3 refinements)`.
+    static func splitCompose(_ raw: String) -> (body: String, refinements: [String]) {
+        let lines = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .components(separatedBy: "\n")
+        let dividerRegex = try! NSRegularExpression(pattern: #"^[\s*_`>-]*@{3,}[\s*_`-]*$"#)
+        var dividerIdx: Int?
+        for (i, line) in lines.enumerated().reversed() {
+            let ns = line as NSString
+            if dividerRegex.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)) != nil {
+                dividerIdx = i
+                break
+            }
+        }
+        guard let at = dividerIdx else {
+            return (lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines), defaultRefinements)
+        }
+        let body = lines[0..<at].joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        var refs: [String] = []
+        for rawLine in lines[(at + 1)...] {
+            let cleaned = cleanRefinementLine(rawLine)
+            if !cleaned.isEmpty && !refs.contains(cleaned) {
+                refs.append(cleaned)
+                if refs.count == 3 { break }
+            }
+        }
+        for fb in defaultRefinements where refs.count < 3 {
+            if !refs.contains(fb) { refs.append(fb) }
+        }
+        return (body, refs)
+    }
+
+    private static func cleanRefinementLine(_ raw: String) -> String {
+        let leading = CharacterSet(charactersIn: "-*>•·–—「“\"' \t")
+        let trailing = CharacterSet(charactersIn: "」”\"' \t")
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        while let first = s.unicodeScalars.first, leading.contains(first) { s.removeFirst() }
+        while let last = s.unicodeScalars.last, trailing.contains(last) { s.removeLast() }
+        s = s.replacingOccurrences(of: #"^\d{1,2}\s*[.)、）．]\s*"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return String(s.prefix(30))
+    }
+
+    /// Extracts JWT `sub` claim from `Authorization: Bearer <jwt>` for `/gateway/oauth2/me`.
+    static func extractAccountID(fromAuthorizationHeader auth: String?) -> String {
+        guard let auth, !auth.isEmpty else { return "0" }
+        let token = auth.split(separator: " ").last.map(String.init) ?? auth
+        let segments = token.split(separator: ".")
+        guard segments.count >= 2 else { return "0" }
+        var b64 = String(segments[1])
+            .replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+        let rem = b64.count % 4
+        if rem != 0 { b64 += String(repeating: "=", count: 4 - rem) }
+        guard let data = Data(base64Encoded: b64),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let sub = json["sub"] else { return "0" }
+        let text = "\(sub)".trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? "0" : text
+    }
+
+    // MARK: - SSE Frame Serialization
+
+    private static func jsonString(_ object: Any) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.withoutEscapingSlashes]) else {
+            return "{}"
+        }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private static func jsonEscapeString(_ text: String) -> String {
+        // Use JSONSerialization on a single-element array to guarantee RFC 8259 string escaping.
+        let arrJSON = jsonString([text])
+        guard arrJSON.count >= 4 else { return "\"\"" }
+        return String(arrJSON.dropFirst().dropLast())
+    }
+
+    private static func jsonEscapeInner(_ text: String) -> String {
+        let quoted = jsonEscapeString(text)
+        guard quoted.count >= 2 else { return "" }
+        return String(quoted.dropFirst().dropLast())
+    }
+
+    private static func sseFrame(event: String, payload: [String: Any]) -> String {
+        let wrapped: [String: Any] = [event: payload, "type": event]
+        return "event: \(event)\ndata: \(jsonString(wrapped))\n\n"
+    }
+
+    private static func textPart(_ value: String, annotations: [[String: Any]] = []) -> [String: Any] {
+        ["text": ["annotations": annotations, "value": value], "type": "text"]
+    }
+
+    private static func messageItem(content: [[String: Any]]) -> [String: Any] {
+        ["type": "message", "message": ["role": "assistant", "content": content]]
+    }
+
+    static func newSessionID() -> String {
+        "sess_" + UUID().uuidString.lowercased()
+    }
+
+    private static func splitChunks(_ text: String, size: Int = 48) -> [String] {
+        guard !text.isEmpty else { return [] }
+        var chunks: [String] = []
+        var idx = text.startIndex
+        while idx < text.endIndex {
+            let end = text.index(idx, offsetBy: size, limitedBy: text.endIndex) ?? text.endIndex
+            chunks.append(String(text[idx..<end]))
+            idx = end
+        }
+        return chunks
+    }
+
+    private static func openingSSE(sessionID: String, resumed: Bool, responseID: String, choiceID: String, continueURL: String, nowSec: Int) -> String {
+        var out = ""
+        if !resumed {
+            out += sseFrame(event: "session.created", payload: [
+                "expires_at": nowSec + 600,
+                "expires_after": ["seconds": 600, "anchor": "last_active_at"],
+                "last_active_at": nowSec,
+                "created_at": nowSec,
+                "id": sessionID,
+                "object": "session",
+            ])
+        }
+        out += sseFrame(event: "session.response.created", payload: [
+            "notices": [],
+            "session_id": sessionID,
+            "created_at": nowSec,
+            "model": QwenBridgeConstants.siriModelID,
+            "id": responseID,
+            "choices": [],
+            "object": "session.response",
+        ])
+        out += sseFrame(event: "session.response.choices[].added", payload: [
+            "index": 0,
+            "choice": [
+                "output": [],
+                "id": choiceID,
+                "continue_url": continueURL,
+                "status": "incomplete",
+            ],
+        ])
+        return out
+    }
+
+    private static func closingSSE(sessionID: String, responseID: String, choiceID: String, continueURL: String, output: [[String: Any]], model: String, nowSec: Int) -> String {
+        let completed: [String: Any] = [
+            "output": output,
+            "moderation": [],
+            "id": choiceID,
+            "continue_url": continueURL,
+            "status": "completed",
+        ]
+        var out = ""
+        out += sseFrame(event: "session.response.choices[].completed", payload: ["index": 0, "choice": completed])
+        out += sseFrame(event: "session.response.choices[].done", payload: ["index": 0, "choice": completed])
+        out += sseFrame(event: "session.response.done", payload: [
+            "notices": [],
+            "session_id": sessionID,
+            "created_at": nowSec,
+            "model": model,
+            "id": responseID,
+            "choices": [completed],
+            "object": "session.response",
+        ])
+        return out
+    }
+
+    static func buildSiriTextSSE(
+        answer: String,
+        summary: String,
+        continueURL: String,
+        model: String = QwenBridgeConstants.siriModelID,
+        sessionID: String,
+        resumed: Bool,
+        citations: [QwenURLCitation] = [],
+        nowSec: Int = Int(Date().timeIntervalSince1970)
+    ) -> String {
+        let rest = ", \"suggestions\":[\"\", \"\", \"\"], \"summary\": \(jsonEscapeString(summary))"
+        return buildStructuredTextSSE(
+            text: answer,
+            contentKey: "content",
+            trailingMembers: rest,
+            continueURL: continueURL,
+            model: model,
+            sessionID: sessionID,
+            resumed: resumed,
+            citations: citations,
+            nowSec: nowSec
+        )
+    }
+
+    static func buildComposeSSE(
+        body: String,
+        refinements: [String],
+        contentKey: String = "body",
+        continueURL: String,
+        sessionID: String,
+        resumed: Bool,
+        nowSec: Int = Int(Date().timeIntervalSince1970)
+    ) -> String {
+        let refsJSON = refinements.map(jsonEscapeString).joined(separator: ", ")
+        let rest = ", \"refinements\":[\(refsJSON)]"
+        return buildStructuredTextSSE(
+            text: body,
+            contentKey: contentKey,
+            trailingMembers: rest,
+            continueURL: continueURL,
+            model: QwenBridgeConstants.siriModelID,
+            sessionID: sessionID,
+            resumed: resumed,
+            citations: [],
+            nowSec: nowSec
+        )
+    }
+
+    private static func buildStructuredTextSSE(
+        text: String,
+        contentKey: String,
+        trailingMembers: String,
+        continueURL: String,
+        model: String,
+        sessionID: String,
+        resumed: Bool,
+        citations: [QwenURLCitation],
+        nowSec: Int
+    ) -> String {
+        let responseID = "resp_" + UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
+        let choiceID = "choice_" + UUID().uuidString.lowercased()
+        var out = openingSSE(sessionID: sessionID, resumed: resumed, responseID: responseID, choiceID: choiceID, continueURL: continueURL, nowSec: nowSec)
+        out += sseFrame(event: "session.response.choices[].items[].added", payload: [
+            "choice_index": 0,
+            "item": messageItem(content: []),
+            "index": 0,
+        ])
+        out += sseFrame(event: "session.response.choices[].items[].message.content[].added", payload: [
+            "item_index": 0,
+            "choice_index": 0,
+            "index": 0,
+            "content": textPart(""),
+        ])
+
+        let head = "{\(jsonEscapeString(contentKey)):\""
+        var full = ""
+        var started = false
+        for chunk in splitChunks(text) {
+            let fragment = (started ? "" : head) + jsonEscapeInner(chunk)
+            started = true
+            full += fragment
+            out += sseFrame(event: "session.response.choices[].items[].message.content[].text.value.delta", payload: [
+                "item_index": 0,
+                "choice_index": 0,
+                "content_index": 0,
+                "delta": fragment,
+            ])
+        }
+        let tail = (started ? "" : head) + "\"" + trailingMembers + "}"
+        full += tail
+        out += sseFrame(event: "session.response.choices[].items[].message.content[].text.value.delta", payload: [
+            "item_index": 0,
+            "choice_index": 0,
+            "content_index": 0,
+            "delta": tail,
+        ])
+        out += sseFrame(event: "session.response.choices[].items[].message.content[].text.value.done", payload: [
+            "item_index": 0,
+            "choice_index": 0,
+            "content_index": 0,
+            "value": full,
+        ])
+
+        let annList: [[String: Any]] = citations.map { c in
+            [
+                "type": "url_citation",
+                "url_citation": ["url": c.url, "title": c.title],
+            ]
+        }
+        for (i, ann) in annList.enumerated() {
+            out += sseFrame(event: "session.response.choices[].items[].message.content[].text.annotations[].added", payload: [
+                "annotation": ann,
+                "item_index": 0,
+                "choice_index": 0,
+                "content_index": 0,
+                "index": i,
+            ])
+        }
+
+        let content = textPart(full, annotations: annList)
+        let msg = messageItem(content: [content])
+        out += sseFrame(event: "session.response.choices[].items[].message.content[].done", payload: [
+            "item_index": 0,
+            "choice_index": 0,
+            "index": 0,
+            "content": content,
+        ])
+        out += sseFrame(event: "session.response.choices[].items[].done", payload: [
+            "choice_index": 0,
+            "item": msg,
+            "index": 0,
+        ])
+        out += closingSSE(sessionID: sessionID, responseID: responseID, choiceID: choiceID, continueURL: continueURL, output: [msg], model: model, nowSec: nowSec)
+        return out
+    }
+
+    static func buildSiriImageSSE(
+        imageURL: String,
+        width: Int,
+        height: Int,
+        prompt: String,
+        caption: String,
+        summary: String,
+        continueURL: String,
+        sessionID: String,
+        resumed: Bool,
+        nowSec: Int = Int(Date().timeIntervalSince1970)
+    ) -> String {
+        let responseID = "resp_" + UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
+        let choiceID = "choice_" + UUID().uuidString.lowercased()
+
+        func callItem(status: String, images: [[String: Any]] = [], promptStr: String = "", toolName: String? = nil) -> [String: Any] {
+            var inner: [String: Any] = ["status": status, "images": images, "prompt": promptStr]
+            if let toolName { inner["tool_name"] = toolName }
+            return ["type": "image_generator_call", "image_generator_call": inner]
+        }
+
+        let finishedCall = callItem(status: "completed", images: [["url": imageURL]], promptStr: prompt, toolName: "image_generator")
+        let imageObj: [String: Any] = [
+            "type": "image_generator_image",
+            "image_generator_image": [
+                "width": width,
+                "height": height,
+                "prompt": prompt,
+                "url": imageURL,
+            ],
+        ]
+        let payloadJSON = jsonString(["content": caption, "suggestions": ["", "", ""], "summary": summary])
+        let msg = messageItem(content: [imageObj, textPart(payloadJSON)])
+
+        var out = openingSSE(sessionID: sessionID, resumed: resumed, responseID: responseID, choiceID: choiceID, continueURL: continueURL, nowSec: nowSec)
+        out += sseFrame(event: "session.response.choices[].items[].added", payload: ["choice_index": 0, "item": callItem(status: "completed"), "index": 0])
+        out += sseFrame(event: "session.response.choices[].items[].image_generator_call.in_progress", payload: ["item_index": 0, "choice_index": 0, "item": callItem(status: "in_progress")])
+        out += sseFrame(event: "session.response.choices[].items[].image_generator_call.prompt.done", payload: ["item_index": 0, "choice_index": 0, "prompt": prompt])
+        out += sseFrame(event: "session.response.choices[].items[].image_generator_call.generating", payload: ["item_index": 0, "choice_index": 0, "item": callItem(status: "generating", promptStr: prompt)])
+        out += sseFrame(event: "session.response.choices[].items[].image_generator_call.images[].added", payload: ["item_index": 0, "image": ["url": imageURL], "choice_index": 0, "index": 0])
+        out += sseFrame(event: "session.response.choices[].items[].image_generator_call.completed", payload: ["item_index": 0, "choice_index": 0, "item": finishedCall])
+        out += sseFrame(event: "session.response.choices[].items[].done", payload: ["choice_index": 0, "item": finishedCall, "index": 0])
+        out += sseFrame(event: "session.response.choices[].items[].added", payload: ["choice_index": 0, "item": messageItem(content: []), "index": 1])
+        out += sseFrame(event: "session.response.choices[].items[].message.content[].added", payload: ["item_index": 1, "choice_index": 0, "index": 0, "content": imageObj])
+        out += sseFrame(event: "session.response.choices[].items[].message.content[].done", payload: ["item_index": 1, "choice_index": 0, "index": 0, "content": imageObj])
+        out += sseFrame(event: "session.response.choices[].items[].message.content[].added", payload: ["item_index": 1, "choice_index": 0, "index": 1, "content": textPart("")])
+        out += sseFrame(event: "session.response.choices[].items[].message.content[].text.value.delta", payload: ["item_index": 1, "choice_index": 0, "content_index": 1, "delta": payloadJSON])
+        out += sseFrame(event: "session.response.choices[].items[].message.content[].text.value.done", payload: ["item_index": 1, "choice_index": 0, "content_index": 1, "value": payloadJSON])
+        out += sseFrame(event: "session.response.choices[].items[].message.content[].done", payload: ["item_index": 1, "choice_index": 0, "index": 1, "content": textPart(payloadJSON)])
+        out += sseFrame(event: "session.response.choices[].items[].done", payload: ["choice_index": 0, "item": msg, "index": 1])
+        out += closingSSE(sessionID: sessionID, responseID: responseID, choiceID: choiceID, continueURL: continueURL, output: [finishedCall, msg], model: QwenBridgeConstants.siriImageModelID, nowSec: nowSec)
+        return out
+    }
+}
+
+// MARK: - In-Memory Conversation Session Store (Thread-Safe)
+
+final class QwenSessionStore {
+    private struct Entry {
+        var updatedAt: TimeInterval
+        var messages: [QwenMessage]
+    }
+
+    private let lock = NSLock()
+    private var entries: [String: Entry] = [:]
+    private let ttlSeconds: TimeInterval = 3600
+    private let maxSessions = 16
+    private let maxMessages = 24
+    private let maxTextChars = 24_000
+    private let maxPhotoBase64Chars = 3_600_000
+
+    func recall(sessionID: String, now: TimeInterval = Date().timeIntervalSince1970) -> [QwenMessage] {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let entry = entries[sessionID], now - entry.updatedAt < ttlSeconds else {
+            return []
+        }
+        return entry.messages
+    }
+
+    func remember(sessionID: String, messages: [QwenMessage], now: TimeInterval = Date().timeIntervalSince1970) {
+        lock.lock()
+        defer { lock.unlock() }
+        // Trim message count and text budget while ensuring conversation starts with a user turn.
+        var kept = Array(messages.suffix(maxMessages))
+        func textCount(_ list: [QwenMessage]) -> Int {
+            list.reduce(0) { sum, m in sum + m.parts.reduce(0) { $0 + ($1.textValue?.count ?? 0) } }
+        }
+        while !kept.isEmpty && (kept[0].role != "user" || textCount(kept) > maxTextChars) {
+            kept.removeFirst()
+        }
+        // Thin old base64 images beyond budget.
+        var remainingPhoto = maxPhotoBase64Chars
+        for i in stride(from: kept.count - 1, through: 0, by: -1) {
+            for j in stride(from: kept[i].parts.count - 1, through: 0, by: -1) {
+                if case .image(_, let b64) = kept[i].parts[j] {
+                    if b64.count > remainingPhoto {
+                        kept[i].parts[j] = .text(QwenProtocol.imageGoneNotice)
+                    } else {
+                        remainingPhoto -= b64.count
+                    }
+                }
+            }
+        }
+        entries = entries.filter { now - $0.value.updatedAt < ttlSeconds }
+        if !kept.isEmpty {
+            entries[sessionID] = Entry(updatedAt: now, messages: kept)
+        }
+        if entries.count > maxSessions {
+            let sorted = entries.sorted { $0.value.updatedAt < $1.value.updatedAt }
+            for (key, _) in sorted.prefix(entries.count - maxSessions) {
+                entries.removeValue(forKey: key)
+            }
+        }
+    }
+}
+
+// MARK: - In-Memory Local Image Store & Binary Inspector (Thread-Safe)
+
+struct QwenStoredImage {
+    let id: String
+    let mime: String
+    let ext: String
+    let width: Int
+    let height: Int
+    let data: Data
+    let url: String
+    let createdAt: TimeInterval
+}
+
+final class QwenImageStore {
+    private let lock = NSLock()
+    private var images: [String: QwenStoredImage] = [:]
+    private let maxImages = 16
+    private let maxSingleBytes = 12 * 1024 * 1024
+
+    static func inspectImage(_ data: Data) -> (mime: String, ext: String, width: Int, height: Int)? {
+        guard data.count >= 12 else { return nil }
+        let bytes = [UInt8](data.prefix(12))
+        let mime: String
+        let ext: String
+        if bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47 {
+            mime = "image/png"; ext = "png"
+        } else if bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF {
+            mime = "image/jpeg"; ext = "jpg"
+        } else if bytes[0] == 0x52 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x46
+                    && bytes[8] == 0x57 && bytes[9] == 0x45 && bytes[10] == 0x42 && bytes[11] == 0x50 {
+            mime = "image/webp"; ext = "webp"
+        } else {
+            return nil
+        }
+
+        var width = 1024
+        var height = 1024
+        if let src = CGImageSourceCreateWithData(data as CFData, nil),
+           let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] {
+            if let w = props[kCGImagePropertyPixelWidth] as? Int, w > 0 { width = w }
+            if let h = props[kCGImagePropertyPixelHeight] as? Int, h > 0 { height = h }
+        }
+        return (mime, ext, width, height)
+    }
+
+    func store(data: Data) -> QwenStoredImage? {
+        guard data.count > 0, data.count <= maxSingleBytes,
+              let info = Self.inspectImage(data) else { return nil }
+        let id = QwenBridgeCertTool.randomHex(bytes: 16)
+        let url = "https://\(QwenBridgeConstants.imageHost)\(QwenBridgeConstants.imagePathPrefix)\(id).\(info.ext)"
+        let stored = QwenStoredImage(
+            id: id,
+            mime: info.mime,
+            ext: info.ext,
+            width: info.width,
+            height: info.height,
+            data: data,
+            url: url,
+            createdAt: Date().timeIntervalSince1970
+        )
+        lock.lock()
+        defer { lock.unlock() }
+        images[id] = stored
+        if images.count > maxImages {
+            let sorted = images.sorted { $0.value.createdAt < $1.value.createdAt }
+            for (oldKey, _) in sorted.prefix(images.count - maxImages) {
+                images.removeValue(forKey: oldKey)
+            }
+        }
+        return stored
+    }
+
+    func lookup(id: String) -> QwenStoredImage? {
+        lock.lock()
+        defer { lock.unlock() }
+        return images[id]
+    }
+
+    static func extractImageID(fromPath path: String) -> String? {
+        let clean = path.split(separator: "?", maxSplits: 1).first.map(String.init) ?? path
+        guard clean.hasPrefix(QwenBridgeConstants.imagePathPrefix) else { return nil }
+        let file = String(clean.dropFirst(QwenBridgeConstants.imagePathPrefix.count))
+        guard let dot = file.lastIndex(of: ".") else { return nil }
+        let id = String(file[..<dot])
+        let ext = String(file[file.index(after: dot)...]).lowercased()
+        guard ["png", "jpg", "webp"].contains(ext),
+              id.count >= 8,
+              id.allSatisfy({ $0.isHexDigit }) else { return nil }
+        return id
+    }
+}

@@ -5,6 +5,11 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 ## [Unreleased] - 2026-12-18
 
 ### 更新内容
+- **内置 macOS 27.3+ 免关 SIP「千问借壳换大模型」本地定向桥接（完整版，零第三方代理工具依赖，中/日双语）**：
+  - **独立免关 SIP 架构**：无需关闭 SIP、无需 Surge / Shadowrocket / Stash（Clash Verge / FlClash / 直连用户均可用），通过编译期 SHA-256 固化验签的 Universal 2 守护进程 `MacQwenBridgeHelper` 监听 `127.0.0.1:443` / `[::1]:443`，将国行 macOS 27.3 原生「使用千问」扩展无缝替换为 OpenAI（ChatGPT）、Anthropic（Claude）、Google（Gemini）、xAI（Grok）、DeepSeek 或任意自定义 OpenAI/Anthropic 兼容接口（严守开源中立，绝不硬编码商业中转/机场）。
+  - **密码学级安全收敛（X.509 `nameConstraints`）**：每台 Mac 本机独立签发 RSA-2048 SHA-256 根证书并写入强制关键扩展 `nameConstraints = critical`——**严格只允许签发千问 3 个域名**（`prod-yabuli.qianwen.com`、`oauth2-open.qianwen.com`、`yabuli-sh-prod.oss-cn-shanghai.aliyuncs.com`），绝不触碰任何 `*.apple.com` 或其他站点；签发叶证书后立即覆零粉碎销毁 `ca.key`，API Key 保存在 root 专属 `0600` 配置文件且绝不写入脱敏报告或日志。
+  - **完整端到端能力**：支持 Siri 对话与多轮追问记忆、写作工具「撰写」（`@@@` 分隔 + 3 条优化建议）、视觉智能多模态识图、AI 画图与以图改图（含本机 OSS 路径托管与 PNG/JPEG/WebP 校验）、联网搜索引用、系统设置账户标签自定义（`/gateway/oauth2/me` JWT `sub` 提取），以及绕过 `/private/etc/hosts` 直连真实 DNS 的透明透传（不阻断千问 OAuth 登录）。
+  - **克制 UI 入口与一键彻底清理**：保持首页 8 块瓷砖不变，在「ChatGPT 扩展」弹窗底部、顶栏「更多 (`…`)」菜单开放 `560×356` 紧凑配置弹窗（含免密码直连测试与 `SIGHUP` 免重启热更新），并在「安全回退」卡片提供一键停用、撤销系统钥匙串限定 CA 并清理 `/private/etc/hosts` 专用标记块。
 - **新增 macOS 27.3「千问（Qwen）轨 → ChatGPT 轨」自动识别、一键切轨引导与用户态守护进程刷新（中/日双语）**：
   - 零 `sudo` 体检新增解析 `OS_ELIGIBILITY_DOMAIN_BEMBIDION`、`OS_ELIGIBILITY_DOMAIN_AI_LABELING`、`OS_ELIGIBILITY_DOMAIN_FOUNDATION_MODELS` 与 `com.apple.gms.availability.pendingOrOptedInRegion`（`RoW` vs `CN`），并兼容 macOS 27.3 `GREYMATTER` 移除区码字段后的硬件区码阻断判定。
   - 在「Apple 智能」与「ChatGPT 扩展」两块瓷砖精准补齐中国千问轨识别（仅命中时展示 `gpt.step0`，海外 `RoW` 保持零额外界面膨胀）：按机型与状态自动分流至恢复模式引导 / 内置 `RegionSpoof` 安装 / 旧锁解锁 / 外区账户设置 / 海外定位 / 刷新 AI 资格与服务，杜绝 27.3 挂代理误报“假绿灯”或滞留千问轨。
@@ -14,6 +19,9 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 - **中/日文项目主页顶部新增 macOS 27.3 测试与即将发版提示**：在 `README.md` 与 `README.ja.md` 顶部醒目位置添加 GitHub `[!NOTE]` 公告横幅，说明作者正在测试 macOS 27.3 相关功能并即将发布新版本。
 
 ### 修改内容
+- `Helper/QwenBridgeProtocol.swift`、`Helper/QwenBridgeLLM.swift`、`Helper/QwenBridgeServer.swift`、`Helper/QwenBridgeMain.swift`、`Helper/NOTICE-QwenBridge.txt`：新增原生 Swift Universal 2 免关 SIP 千问定向桥接协议栈、X.509 `nameConstraints` 本地 CA 工具、四格式多模型/绘图客户端、`Network.framework` TLS 1.2+ 服务器、绕过 hosts 的 UDP DNS 透明透传、LaunchDaemon CLI 与 `SirilLM/siri-llm`（MIT）协议致谢声明。
+- `Sources/CompanionCore.swift`、`Sources/BuiltInEngines.swift`、`Sources/main.swift`、`build.sh`：集成零 `sudo` 桥接状态体检、脱敏报告摘要、SHA-256 固化提权执行器 `BuiltInQwenBridgeRunner`、「ChatGPT 扩展 / 更多菜单 / 安全回退」入口与 `560×356` 双语配置弹窗，并在 `build.sh` 编译打包 Universal 2 `MacQwenBridgeHelper` 与新增第 4 步零 `sudo` Live Loopback TLS 单测门禁。
+- `Tests/QwenBridgeTests.swift`、`Tests/main.swift`、`Tests/LaunchpadTests.swift`：新增 5 项 QwenBridge 协议/限定 CA/Live Loopback TLS 端到端单测与中/日双语 UI/回退回归测试。
 - `Sources/CompanionCore.swift`：扩展 `EligibilitySnapshot` 解析 27.3 `BEMBIDION` / `AI_LABELING` / `gmsOptedInRegion` 并新增 `isChinaAITrackActive`、`hasStaleChinaGmsCacheAfterEligibilityCleared`、`isChinaAITrackBlockingChatGPT` 与脱敏报告轨道字段；升级 `evaluateAppleIntelligence` 与 `evaluateChatGPTExtension`（命中中国轨时前置 `gpt.step0`）。
 - `Sources/LaunchpadLogic.swift`：新增 `gpt.step0` 6 分支智能路由（国行未放行/已放行、外版国区账单/CN 定位、旧锁、27.3 升级残留千问缓存）并优化 `ai.step1` 中国轨残留引导。
 - `Sources/main.swift`：抽出零 `sudo` `kickstartUserServices`，在 `refreshPCCDaemons` 与 `RegionSpoof` 成功后同步刷新 `gui/<uid>/com.apple.generativeexperiencesd`，从千问轨切离后追加重启提示。
@@ -22,12 +30,17 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 - `README.md`、`README.ja.md`：顶部新增双语 `> [!NOTE]` 测试与发版预告横幅（待新版本发布后可直接移除）。
 
 ### 原因与踩坑
+- macOS 27.3 国行 Mac 若不想关 SIP 装 `RegionSpoof.kext`（或想在保留 iOS App 兼容的前提下使用 GPT / Claude / Gemini），系统设置中的「使用千问」会由 `BlackPowderInferenceExtension`（`_modelmanagerd` 进程）请求阿里千问 3 域名；因此本地限定 CA 必须写入 `/Library/Keychains/System.keychain`（系统级信任）而非用户钥匙串，且必须使用 `RSA-2048 + SHA-256` 并分离 `csr.cnf` / `ext.cnf` 避免 LibreSSL 默认 SHA-1 导致 `SecTrustEvaluateWithError` 报 `-67735`；同时 `hosts` 写入统一操作真实文件 `/private/etc/hosts`（避开 `/etc` 符号链接校验误伤），`DispatchSourceSignal` 保持模块级强引用防 `-O` ARC 提前释放破坏 `SIGHUP` 热重载。
 - 在真实 macOS 27.3（`26C62`）实机与固件配置核验发现：27.3 中 `OS_ELIGIBILITY_DOMAIN_GREYMATTER` 已移除 `DEVICE_REGION_CODE` / `COUNTRY_BILLING` / `COUNTRY_LOCATION` 三个字段，单靠 `GREYMATTER == 4` 无法区分海外 `RoW`（ChatGPT）与国行 `CN`（Qwen / Snowflake）；同时 `ChatGPT 扩展` 原逻辑只测网络与 TUN，27.3 国行用户直接点开会被假绿灯误导。结合 `BEMBIDION`（`ChinaPolicy`）、`FOUNDATION_MODELS`（`Not(ChinaPolicy)`）与 `com.apple.gms.availability.pendingOrOptedInRegion` 即可零 `sudo` 精准判轨，并通过用户态 `LaunchAgent` 刷新 `generativeexperiencesd` 避免触碰高危 root `Vendor/enableMacosAI` 链路。
 - 面对恢复模式、`chflags`/SIP 权限等繁琐多步排障，直接给普通用户贴一大段终端命令门槛偏高、容易劝退；提供带安全边界的现成 AI 陪跑提示词能显著降低实操心理负担，同时诚实界定新版本能力边界避免误导。
 - 放在 `<div align="center">` 首屏主视觉之前采用 GitHub 原生 `[!NOTE]` 提示框，确保桌面端与移动端均首屏直见、兼容深浅色模式，且不破坏居中头图排版结构。
 
 ### 验证方式
-- 在真机 macOS 27.3（`26C62`）运行 `bash build.sh /tmp/MacOverseas-verify.app`：`rules.json` 同步成功，21/21 `CompanionCore` 与 Swift↔JS 一致性单测通过，Launchpad UI 与 27.3 千问 → ChatGPT 中/日双语全分支路由回归单测通过，Universal 2（`x86_64` + `arm64`）编译与严格 Ad-hoc 验签全部通过。
+- 在真机 macOS 27.3（`26C62`）运行 `bash build.sh /tmp/MacOverseas-verify.app` 与 `SKIP_DMG_LAYOUT=1 bash Tools/package.sh /tmp/MacOverseas-pkg-verify` + `hdiutil verify`：
+  - `rules.json` 同步通过，21/21 `CompanionCore` 与 Swift↔JS 一致性单测通过；
+  - 5/5 `QwenBridge` 零 `sudo` 单测全部通过（含真实 RSA-2048 `nameConstraints` CA + `ca.key` 粉碎校验 + `SecTrustEvaluateWithError` 放行千问 3 域名并拒绝 `apple.com`、hosts 幂等读写、四格式 LLM 解析、以及 `127.0.0.1` 临时端口真实 TLS 1.2+ Siri 对话 / chunked 追问 / 写作工具 / 视觉智能 / AI 画图本地托管 GET / 账户名 / 透明透传端到端校验）；
+  - 全套 Launchpad UI 与中/日双语回归单测通过；
+  - Universal 2（`x86_64` + `arm64`）主程序与 `MacQwenBridgeHelper` 编译、SHA-256 固化核对、严格 Ad-hoc 验签及 DMG/ZIP/SHA-256 打包完整性校验全部通过（全程零 `sudo`，未修改宿主机系统配置）。
 - 核对 `AGENTS.md`、`Tools/loop/README.md`、`CHANGELOG.md` 差异与 T3 Code Loop 1 / Loop 2 定时任务更新结果。
 
 ## [v1.2.3] - 2026-12-18

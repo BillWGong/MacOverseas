@@ -14,6 +14,19 @@ private final class MenuClosureItem: NSMenuItem {
     required init(coder: NSCoder) { fatalError() }
 }
 
+private final class ClosurePopUpButton: NSPopUpButton {
+    var onSelectionChange: ((Int) -> Void)?
+    override init(frame buttonFrame: NSRect, pullsDown flag: Bool) {
+        super.init(frame: buttonFrame, pullsDown: flag)
+        target = self
+        action = #selector(selectionChanged)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    @objc private func selectionChanged() {
+        onSelectionChange?(indexOfSelectedItem)
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let surface = LaunchpadBackdropView(frame: NSRect(x: 0, y: 0, width: 700, height: 396))
     private let defaults: UserDefaults
@@ -512,6 +525,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menu.addItem(MenuClosureItem(L("网络纯净度体检…", ja: "ネットワーク清浄度診断…"), key: "k") { [weak self] in
                 self?.showProxyCleanlinessModal()
             })
+            menu.addItem(MenuClosureItem(L("千问借壳换大模型（免关 SIP）…", ja: "Qwen ブリッジでモデル切替（SIP 不要）…")) { [weak self] in
+                self?.showQwenBridgeModal()
+            })
             menu.addItem(MenuClosureItem(L("查看脱敏体检详情", ja: "匿名化診断レポートを表示")) { [weak self] in
                 self?.showDocument(title: L("脱敏体检详情（不含坐标与 IP）", ja: "匿名化診断レポート（座標・実IPなし）"), text: state.sanitizedReport)
             })
@@ -793,6 +809,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 )
                 return
             }
+            if scenario == .chatgptExtension && state.snapshot.qwenBridge.installed {
+                let qb = state.snapshot.qwenBridge
+                let qbNote = qb.running
+                    ? L("\n\n免关 SIP 千问桥接运行中（\(qb.provider.uppercased()) · \(qb.model)），已覆盖 Siri 对话、写作工具、视觉智能与画图。", ja: "\n\nSIP 不要 Qwen ブリッジが稼働中（\(qb.provider.uppercased()) · \(qb.model)）。Siri・作文・視覚・画像生成に対応しています。")
+                    : L("\n\n检测到已安装免关 SIP 千问桥接（当前未运行），可点击下方管理或彻底清理。", ja: "\n\nSIP 不要 Qwen ブリッジが導入済み（停止中）です。下から管理または削除できます。")
+                showNotice(
+                    title: L("\(scenario.tileCaption) · 已可用", ja: "\(scenario.tileCaption) · 利用可能"),
+                    details: state.availableNote(for: scenario) + qbNote,
+                    glyph: "checkmark.circle.fill",
+                    tint: .systemGreen,
+                    secondaryTitle: L("管理千问桥接（免关 SIP）", ja: "Qwen ブリッジを管理"),
+                    secondaryAction: { [weak self] in self?.showQwenBridgeModal() }
+                )
+                return
+            }
             showNotice(
                 title: L("\(scenario.tileCaption) · 已可用", ja: "\(scenario.tileCaption) · 利用可能"),
                 details: state.availableNote(for: scenario),
@@ -821,7 +852,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 : L("（共 \(total) 步）", ja: "（全 \(total) ステップ）")
 
             let showCDNFooter = (scenario == .appleIntelligence && state.shouldShowAppleCDNNotice)
-            let body = presentPopover(width: 468, height: showCDNFooter ? 264 : 228)
+            let showQwenBridgeFooter = (scenario == .chatgptExtension)
+            let hasFooter = showCDNFooter || showQwenBridgeFooter
+            let body = presentPopover(width: 468, height: hasFooter ? 264 : 228)
             body.place(NSImageView(image: scenario.launchIcon), 18, 16, 54, 54).imageScaling = .scaleProportionallyUpOrDown
             body.addText(L("\(scenario.tileCaption) · 差 \(todo.count) 步", ja: "\(scenario.tileCaption) · 残り \(todo.count) 件"), 82, 16, 336, 24, size: 17, weight: .semibold, alignment: .left)
             body.addText(action.summary + " " + progressText, 82, 42, 364, 48, size: 12.5, secondary: true, alignment: .left)
@@ -867,6 +900,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
                 cdnBtn.font = .systemFont(ofSize: 12, weight: .medium)
                 body.place(cdnBtn, 18, 220, 432, 30)
+            } else if showQwenBridgeFooter {
+                let qb = state.snapshot.qwenBridge
+                let footerLabel: String
+                let footerTint: NSColor
+                if qb.running {
+                    footerLabel = L("免关 SIP 千问桥接运行中（\(qb.model)）· 管理或切换模型", ja: "SIP 不要 Qwen ブリッジ稼働中（\(qb.model)）· モデル管理")
+                    footerTint = .systemGreen
+                } else if qb.installed {
+                    footerLabel = L("免关 SIP 千问桥接已安装（未运行）· 点此管理或清理", ja: "SIP 不要 Qwen ブリッジ導入済み（停止中）· 管理・削除")
+                    footerTint = .systemOrange
+                } else {
+                    footerLabel = L("不想关 SIP？内置千问桥接直接换 GPT / Claude / Gemini", ja: "SIP 無効化なし？内蔵 Qwen ブリッジで GPT / Claude / Gemini へ切替")
+                    footerTint = .controlAccentColor
+                }
+                let qbBtn = LaunchActionButton(footerLabel, symbol: "arrow.triangle.2.circlepath.circle.fill", symbolTint: footerTint) { [weak self] _ in
+                    self?.showQwenBridgeModal()
+                }
+                qbBtn.font = .systemFont(ofSize: 12, weight: .medium)
+                body.place(qbBtn, 18, 220, 432, 30)
             }
             window.makeFirstResponder(aiTile)
         }
@@ -1321,14 +1373,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func showRecoveryCard(_ snap: SystemEnvironmentSnapshot) {
         let hasKext = snap.hasRegionSpoofKext
         let hasCDNSpeedup = snap.appleCDNSpeedup.hostsSpeedupActive
+        let hasQwenBridge = snap.qwenBridge.installed
         let hasLocaleBackup = BuiltInLocaleHelper.hasBackedUpLocale(defaults: defaults)
-        let extraCount = (hasKext ? 1 : 0) + (hasCDNSpeedup ? 1 : 0) + (hasLocaleBackup ? 1 : 0)
+        let extraCount = (hasKext ? 1 : 0) + (hasCDNSpeedup ? 1 : 0) + (hasQwenBridge ? 1 : 0) + (hasLocaleBackup ? 1 : 0)
         var notes: [String] = []
         if snap.countrydLocked {
             notes.append(L("国家码已锁定（升级 macOS 前建议先一键恢复）", ja: "国コードがロック中です（macOS 更新前に復元をおすすめします）"))
         }
         if hasLocaleBackup, let origLocale = BuiltInLocaleHelper.backedUpLocaleDisplay(defaults: defaults) {
             notes.append(L("系统地区（AppleLocale）已修改并备份原值（\(origLocale)），可免密码随时还原", ja: "システム地域（AppleLocale）を変更済み（バックアップ：\(origLocale)）。パスワード不要でいつでも復元できます"))
+        }
+        if hasQwenBridge {
+            notes.append(L("已安装免关 SIP 千问桥接（含 3 域名限定 CA 与 hosts，可随时一键彻底清理）", ja: "SIP 不要 Qwen ブリッジ導入済み（3 ドメイン限定 CA＋hosts、ワンクリックで完全削除可能）"))
         }
         if hasKext {
             notes.append(L("已安装国行区码扩展（每次系统大版本/Beta 升级后可能需重刷资格；完全还原请先卸载并在恢复模式切回完整安全性）", ja: "地域コード拡張が導入済みです（大型 OS／Beta 更新後に資格再更新が必要な場合があります。完全復元はアンインストール後にリカバリで完全セキュリティへ戻してください）"))
@@ -1392,6 +1448,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 81, y, 270, 34
             )
         }
+        if hasQwenBridge {
+            y += 42
+            body.place(
+                LaunchActionButton(L("一键停用并清理千问桥接", ja: "Qwen ブリッジを停止・削除"), symbol: "lock.slash") { [weak self] _ in
+                    self?.executeQwenBridgeUninstall()
+                },
+                81, y, 270, 34
+            )
+        }
         if hasKext {
             y += 42
             body.place(
@@ -1400,6 +1465,356 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 },
                 81, y, 270, 34
             )
+        }
+    }
+
+    // MARK: - Built-In Zero-SIP Qwen Bridge Modal & Actions
+
+    func showQwenBridgeModal() {
+        let snap = state?.snapshot
+        let status = snap?.qwenBridge ?? .notInstalled
+        let body = presentPopover(width: 560, height: 356)
+
+        body.addText(
+            L("千问借壳换大模型（免关 SIP · 27.3+）", ja: "Qwen ブリッジでモデル切替（SIP 不要 · 27.3+）"),
+            22, 14, 490, 22, size: 15.5, weight: .semibold, alignment: .left
+        )
+
+        let subtitle: String
+        let subColor: NSColor
+        if status.running {
+            subtitle = L(
+                "● 运行中（PID \(status.pid ?? 0)）· \(status.provider.uppercased()) / \(status.model) · X.509 域名锁死 CA（仅限千问 3 域名）",
+                ja: "● 稼働中（PID \(status.pid ?? 0)）· \(status.provider.uppercased()) / \(status.model) · Qwen 3 ドメイン限定 CA"
+            )
+            subColor = .systemGreen
+        } else if let snap, !snap.isChinaAITrackBlockingChatGPT && !status.installed {
+            subtitle = L(
+                "提示：本机已在海外轨（直接用原生 ChatGPT）；千问桥接仅在 27.3 国行千问轨生效。",
+                ja: "ヒント：この Mac はすでに海外枠です。Qwen ブリッジは 27.3 中国本土枠専用です。"
+            )
+            subColor = .systemOrange
+        } else {
+            subtitle = L(
+                "免关 SIP、免 Surge，仅定向转发千问 3 域名（本机生成域名锁死 CA，绝不影响其他站点，随时一键清理）。",
+                ja: "SIP 不要・Surge 不要。Qwen 3 ドメインのみ転送（ドメイン限定 CA をローカル生成、ワンクリック削除可）。"
+            )
+            subColor = .secondaryLabelColor
+        }
+        let subField = NSTextField(labelWithString: subtitle)
+        subField.font = .systemFont(ofSize: 11.5, weight: status.running ? .medium : .regular)
+        subField.textColor = subColor
+        subField.lineBreakMode = .byTruncatingTail
+        body.place(subField, 22, 39, 516, 18)
+
+        func makeLabel(_ text: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat) {
+            let lbl = NSTextField(labelWithString: text)
+            lbl.font = .systemFont(ofSize: 12, weight: .medium)
+            lbl.textColor = .secondaryLabelColor
+            lbl.alignment = .right
+            body.place(lbl, x, y + 3, w, 18)
+        }
+
+        let providers = QwenBridgeProviderID.allCases
+        let formats = QwenBridgeAPIFormat.allCases
+        let imageModes = QwenBridgeImageMode.allCases
+
+        let currentProvider = QwenBridgeProviderID(rawValue: status.provider) ?? .openai
+        let currentFormat = QwenBridgeAPIFormat(rawValue: status.apiFormat) ?? currentProvider.defaultAPIFormat
+        let currentImageMode = QwenBridgeImageMode(rawValue: status.imageMode) ?? .followChat
+
+        makeLabel(L("服务商", ja: "提供元"), 16, 66, 56)
+        let providerPopup = ClosurePopUpButton(frame: .zero, pullsDown: false)
+        providerPopup.controlSize = .small
+        providerPopup.font = .systemFont(ofSize: 12)
+        for p in providers {
+            let title = (p == .custom) ? L("自定义兼容接口", ja: "カスタム互換 API") : p.displayName
+            providerPopup.addItem(withTitle: title)
+        }
+        providerPopup.selectItem(at: providers.firstIndex(of: currentProvider) ?? 0)
+        body.place(providerPopup, 78, 65, 190, 24)
+
+        makeLabel(L("协议", ja: "形式"), 274, 66, 48)
+        let formatPopup = ClosurePopUpButton(frame: .zero, pullsDown: false)
+        formatPopup.controlSize = .small
+        formatPopup.font = .systemFont(ofSize: 12)
+        let formatTitles: [QwenBridgeAPIFormat: String] = [
+            .openaiResponses: "OpenAI Responses",
+            .openaiChat: "OpenAI Chat (/v1)",
+            .anthropic: "Anthropic (/messages)",
+            .gemini: "Google Gemini",
+        ]
+        for f in formats { formatPopup.addItem(withTitle: formatTitles[f] ?? f.rawValue) }
+        formatPopup.selectItem(at: formats.firstIndex(of: currentFormat) ?? 0)
+        body.place(formatPopup, 328, 65, 210, 24)
+
+        makeLabel(L("接口地址", ja: "API URL"), 16, 98, 56)
+        let baseURLField = NSTextField(string: status.baseURL.isEmpty ? currentProvider.defaultBaseURL : status.baseURL)
+        baseURLField.controlSize = .small
+        baseURLField.font = .monospacedSystemFont(ofSize: 11.5, weight: .regular)
+        baseURLField.placeholderString = "https://api.openai.com/v1"
+        body.place(baseURLField, 78, 97, 460, 23)
+
+        makeLabel(L("对话模型", ja: "モデル"), 16, 130, 56)
+        let modelField = NSTextField(string: status.model.isEmpty ? currentProvider.defaultModel : status.model)
+        modelField.controlSize = .small
+        modelField.font = .monospacedSystemFont(ofSize: 11.5, weight: .regular)
+        modelField.placeholderString = currentProvider.defaultModel
+        body.place(modelField, 78, 129, 190, 23)
+
+        makeLabel("API Key", 274, 130, 50)
+        let apiKeyField = NSSecureTextField(string: "")
+        apiKeyField.controlSize = .small
+        apiKeyField.font = .monospacedSystemFont(ofSize: 11.5, weight: .regular)
+        apiKeyField.placeholderString = status.hasAPIKey
+            ? L("已加密保存（留空不变）", ja: "保存済み（空欄で維持）")
+            : L("填写你的开发者 API Key", ja: "開発者 API Key を入力")
+        body.place(apiKeyField, 328, 129, 210, 23)
+
+        makeLabel(L("AI 绘图", ja: "画像生成"), 16, 162, 56)
+        let imageModePopup = ClosurePopUpButton(frame: .zero, pullsDown: false)
+        imageModePopup.controlSize = .small
+        imageModePopup.font = .systemFont(ofSize: 12)
+        let imgModeTitles: [QwenBridgeImageMode: String] = [
+            .followChat: L("跟随对话服务商", ja: "会話提供元と同じ"),
+            .openai: "OpenAI (gpt-image)",
+            .gemini: "Google Gemini",
+            .grok: "xAI Grok",
+            .custom: L("自定义兼容", ja: "カスタム互換"),
+            .disabled: L("关闭画图", ja: "画像生成オフ"),
+        ]
+        for m in imageModes { imageModePopup.addItem(withTitle: imgModeTitles[m] ?? m.rawValue) }
+        imageModePopup.selectItem(at: imageModes.firstIndex(of: currentImageMode) ?? 0)
+        body.place(imageModePopup, 78, 161, 190, 24)
+
+        makeLabel(L("绘图模型", ja: "画像モデル"), 274, 162, 56)
+        let imageModelField = NSTextField(string: status.imageModel.isEmpty ? currentProvider.defaultImageModel : status.imageModel)
+        imageModelField.controlSize = .small
+        imageModelField.font = .monospacedSystemFont(ofSize: 11.5, weight: .regular)
+        imageModelField.placeholderString = L("留空按服务商默认", ja: "空欄で既定モデル")
+        body.place(imageModelField, 334, 161, 204, 23)
+
+        providerPopup.onSelectionChange = { idx in
+            guard idx >= 0 && idx < providers.count else { return }
+            let p = providers[idx]
+            if let fIdx = formats.firstIndex(of: p.defaultAPIFormat) { formatPopup.selectItem(at: fIdx) }
+            baseURLField.stringValue = p.defaultBaseURL
+            modelField.stringValue = p.defaultModel
+            if imageModes[max(0, imageModePopup.indexOfSelectedItem)] == .followChat {
+                imageModelField.stringValue = p.defaultImageModel
+            }
+        }
+        imageModePopup.onSelectionChange = { idx in
+            guard idx >= 0 && idx < imageModes.count else { return }
+            switch imageModes[idx] {
+            case .followChat:
+                let p = providers[max(0, providerPopup.indexOfSelectedItem)]
+                imageModelField.stringValue = p.defaultImageModel
+            case .openai: imageModelField.stringValue = QwenBridgeProviderID.openai.defaultImageModel
+            case .gemini: imageModelField.stringValue = QwenBridgeProviderID.gemini.defaultImageModel
+            case .grok: imageModelField.stringValue = QwenBridgeProviderID.grok.defaultImageModel
+            case .custom, .disabled: imageModelField.stringValue = ""
+            }
+        }
+
+        func makeCheck(_ title: String, on: Bool, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat) -> NSButton {
+            let cb = NSButton(checkboxWithTitle: title, target: nil, action: nil)
+            cb.controlSize = .small
+            cb.font = .systemFont(ofSize: 12)
+            cb.state = on ? .on : .off
+            body.place(cb, x, y, w, 19)
+            return cb
+        }
+
+        let chatCB = makeCheck(L("Siri 对话与追问", ja: "Siri 会話・追質問"), on: status.enableChat, 22, 196, 166)
+        let composeCB = makeCheck(L("写作工具「撰写」", ja: "作文ツール「作成」"), on: status.enableCompose, 196, 196, 166)
+        let visionCB = makeCheck(L("视觉智能识图", ja: "ビジュアル認識"), on: status.enableVision, 370, 196, 168)
+        let imageCB = makeCheck(L("AI 画图与改图", ja: "AI 画像生成・編集"), on: status.enableImage, 22, 220, 166)
+        let webCB = makeCheck(L("联网搜索引用", ja: "Web 検索・出典"), on: status.enableWebSearch, 196, 220, 166)
+        let acctCB = makeCheck(L("设置页显示模型名", ja: "設定にモデル名表示"), on: status.enableAccountLabel, 370, 220, 168)
+
+        let testLabel = NSTextField(wrappingLabelWithString: L(
+            "需自备开发者 API Key（保存在 root 0600 加密配置，绝不上传或写入日志）；首次使用请先在系统设置打开「使用千问」。",
+            ja: "開発者 API Key が必要です（root 0600 でローカル保存、外部送信なし）。初回はシステム設定で「Qwen を使用」を有効にしてください。"
+        ))
+        testLabel.font = .systemFont(ofSize: 11.5)
+        testLabel.textColor = .secondaryLabelColor
+        testLabel.maximumNumberOfLines = 2
+        body.place(testLabel, 22, 250, 516, 36)
+
+        func collectConfig() -> QwenBridgeConfig? {
+            let p = providers[max(0, providerPopup.indexOfSelectedItem)]
+            let f = formats[max(0, formatPopup.indexOfSelectedItem)]
+            let im = imageModes[max(0, imageModePopup.indexOfSelectedItem)]
+            let rawURL = baseURLField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawModel = modelField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawKey = apiKeyField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let keepKey = rawKey.isEmpty && status.hasAPIKey
+
+            if rawURL.isEmpty && p.defaultBaseURL.isEmpty {
+                testLabel.textColor = .systemRed
+                testLabel.stringValue = L("请先填写有效的自定义接口地址（以 https:// 开头）。", ja: "有効な API URL（https:// 始まり）を入力してください。")
+                return nil
+            }
+            if rawModel.isEmpty && p.defaultModel.isEmpty {
+                testLabel.textColor = .systemRed
+                testLabel.stringValue = L("请先填写对话模型名称。", ja: "モデル名を入力してください。")
+                return nil
+            }
+            if rawKey.isEmpty && !keepKey && p != .custom {
+                testLabel.textColor = .systemRed
+                testLabel.stringValue = L("请先填写该服务商的 API Key（网页版 ChatGPT Plus 登录无法直接当 API Key）。", ja: "このプロバイダの API Key を入力してください。")
+                return nil
+            }
+            return QwenBridgeConfig(
+                provider: p,
+                apiFormat: f,
+                baseURL: rawURL.isEmpty ? p.defaultBaseURL : rawURL,
+                model: rawModel.isEmpty ? p.defaultModel : rawModel,
+                apiKey: rawKey,
+                keepExistingAPIKey: keepKey,
+                imageMode: im,
+                imageBaseURL: "",
+                imageModel: imageModelField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
+                imageAPIKey: "",
+                keepExistingImageAPIKey: status.hasImageAPIKey,
+                enableChat: chatCB.state == .on,
+                enableCompose: composeCB.state == .on,
+                enableVision: visionCB.state == .on,
+                enableImage: imageCB.state == .on && im != .disabled,
+                enableWebSearch: webCB.state == .on,
+                enableAccountLabel: acctCB.state == .on,
+                timeoutSeconds: max(15, status.timeoutSeconds > 0 ? status.timeoutSeconds : 60),
+                systemPrompt: status.systemPrompt
+            )
+        }
+
+        let runTest: () -> Void = {
+            guard let cfg = collectConfig() else { return }
+            if cfg.keepExistingAPIKey && cfg.apiKey.isEmpty {
+                testLabel.textColor = .systemOrange
+                testLabel.stringValue = L("API Key 保存在 root 0600 配置中；如需测试连通请在上方重新粘贴一次 Key（免密码直测）。", ja: "API Key は root 0600 保護中のため、接続テスト時は上に Key を貼り付けて実行してください。")
+                return
+            }
+            testLabel.textColor = .secondaryLabelColor
+            testLabel.stringValue = L("正在直连测试 \(cfg.provider.shortLabel) · \(cfg.effectiveModel)…", ja: "\(cfg.provider.shortLabel) · \(cfg.effectiveModel) へ接続テスト中…")
+            DispatchQueue.global(qos: .userInitiated).async {
+                let res = BuiltInQwenBridgeRunner.testConnection(config: cfg)
+                DispatchQueue.main.async {
+                    testLabel.textColor = res.ok ? .systemGreen : .systemRed
+                    testLabel.stringValue = (res.ok ? "✓ " : "✗ ") + res.summary
+                }
+            }
+        }
+
+        if status.installed {
+            body.place(
+                LaunchActionButton(L("测试连通", ja: "接続テスト"), symbol: "antenna.radiowaves.left.and.right") { _ in runTest() },
+                22, 300, 122, 36
+            )
+            body.place(
+                LaunchActionButton(
+                    status.running ? L("保存并热更新", ja: "保存して反映") : L("重新启用桥接", ja: "ブリッジを再起動"),
+                    symbol: "checkmark.shield.fill",
+                    primary: true
+                ) { [weak self] _ in
+                    guard let cfg = collectConfig() else { return }
+                    self?.executeQwenBridgeInstallOrUpdate(config: cfg, isUpdate: status.running)
+                },
+                154, 300, 198, 36
+            )
+            body.place(
+                LaunchActionButton(L("停用并彻底清理", ja: "停止・完全削除"), symbol: "trash", symbolTint: .systemRed) { [weak self] _ in
+                    self?.executeQwenBridgeUninstall()
+                },
+                362, 300, 176, 36
+            )
+        } else {
+            body.place(
+                LaunchActionButton(L("测试连通（免密码）", ja: "接続テスト"), symbol: "antenna.radiowaves.left.and.right") { _ in runTest() },
+                22, 300, 166, 36
+            )
+            body.place(
+                LaunchActionButton(L("启用免 SIP 千问桥接", ja: "SIP 不要 Qwen ブリッジを有効化"), symbol: "bolt.shield.fill", primary: true) { [weak self] _ in
+                    guard let cfg = collectConfig() else { return }
+                    self?.executeQwenBridgeInstallOrUpdate(config: cfg, isUpdate: false)
+                },
+                198, 300, 340, 36
+            )
+        }
+    }
+
+    private func executeQwenBridgeInstallOrUpdate(config: QwenBridgeConfig, isUpdate: Bool) {
+        busyOperation = true
+        showBusyModal(
+            title: isUpdate
+                ? L("正在热更新千问桥接配置…", ja: "Qwen ブリッジ設定を更新中…")
+                : L("正在启用免关 SIP 千问桥接…", ja: "SIP 不要 Qwen ブリッジを導入中…"),
+            detail: L("请在弹出的管理员密码窗口授权（生成仅限千问 3 域名的本地 CA、写入 3 条 hosts 并启动本地 443 转发）。", ja: "管理者パスワードダイアログで承認してください（Qwen 3 ドメイン限定 CA・hosts 3件・443 転送を構成します）。")
+        )
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let outcome = isUpdate
+                ? BuiltInQwenBridgeRunner.updateConfig(config: config)
+                : BuiltInQwenBridgeRunner.install(config: config)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.busyOperation = false
+                switch outcome {
+                case .cancelled:
+                    self.dismissOverlay()
+                case .installed(let detail), .updated(let detail):
+                    self.showNotice(
+                        title: isUpdate ? L("配置已热更新！", ja: "設定を更新しました！") : L("免关 SIP 千问桥接已就绪！", ja: "SIP 不要 Qwen ブリッジが稼働中！"),
+                        details: detail,
+                        glyph: "checkmark.circle.fill",
+                        tint: .systemGreen,
+                        primaryTitle: L("刷新状态", ja: "状態を再診断"),
+                        primaryAction: { [weak self] in self?.refreshAll() },
+                        secondaryTitle: L("打开 Siri 设置", ja: "Siri 設定を開く"),
+                        secondaryAction: {
+                            if let u = URL(string: "x-apple.systempreferences:com.apple.Siri-Settings.extension") {
+                                NSWorkspace.shared.open(u)
+                            }
+                        }
+                    )
+                case .uninstalled(let detail):
+                    self.showNotice(title: L("已清理", ja: "削除完了"), details: detail, glyph: "checkmark.circle.fill", tint: .systemGreen)
+                case .failed(let err):
+                    self.showNotice(title: L("千问桥接操作失败", ja: "Qwen ブリッジ操作に失敗"), details: err, glyph: "exclamationmark.triangle.fill", tint: .systemRed)
+                }
+            }
+        }
+    }
+
+    private func executeQwenBridgeUninstall() {
+        busyOperation = true
+        showBusyModal(
+            title: L("正在停用并彻底清理千问桥接…", ja: "Qwen ブリッジを停止・完全削除中…"),
+            detail: L("将停止本地转发服务、撤销系统钥匙串中的本地限定 CA 并清理 /etc/hosts。", ja: "ローカル転送の停止、限定 CA の削除、/etc/hosts の復元を実行します。")
+        )
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let outcome = BuiltInQwenBridgeRunner.uninstall()
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.busyOperation = false
+                switch outcome {
+                case .cancelled:
+                    self.dismissOverlay()
+                case .uninstalled(let detail):
+                    self.showNotice(
+                        title: L("已彻底清理千问桥接", ja: "Qwen ブリッジを完全に削除しました"),
+                        details: detail,
+                        glyph: "checkmark.circle.fill",
+                        tint: .systemGreen,
+                        primaryTitle: L("刷新状态", ja: "状態を再診断"),
+                        primaryAction: { [weak self] in self?.refreshAll() }
+                    )
+                case .installed(let detail), .updated(let detail):
+                    self.showNotice(title: L("完成", ja: "完了"), details: detail, glyph: "checkmark.circle.fill", tint: .systemGreen)
+                case .failed(let err):
+                    self.showNotice(title: L("清理失败", ja: "削除に失敗しました"), details: err, glyph: "exclamationmark.triangle.fill", tint: .systemRed)
+                }
+            }
         }
     }
 

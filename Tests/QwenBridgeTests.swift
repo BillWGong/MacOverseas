@@ -1,0 +1,478 @@
+import Foundation
+import Network
+import Security
+
+var qwenPassed = 0
+func qExpect(_ cond: Bool, _ msg: String, file: StaticString = #file, line: UInt = #line) {
+    if !cond {
+        fputs("FAIL [\(file):\(line)]: \(msg)\n", stderr)
+        exit(1)
+    }
+}
+
+func qTest(_ name: String, _ body: () throws -> Void) {
+    do {
+        try body()
+        qwenPassed += 1
+        print("PASS [QwenBridge]: \(name)")
+    } catch {
+        fputs("FAIL [QwenBridge] \(name): \(error)\n", stderr)
+        exit(1)
+    }
+}
+
+// Valid 1x1 red PNG (67 bytes) for binary image inspection & end-to-end hosting tests.
+let samplePNG1x1 = Data(base64Encoded:
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+)!
+
+func loadCertificate(fromPEMPath path: String) -> SecCertificate? {
+    guard let pem = try? String(contentsOfFile: path, encoding: .utf8) else { return nil }
+    let lines = pem.components(separatedBy: .newlines).filter { !$0.hasPrefix("-----") && !$0.isEmpty }
+    guard let der = Data(base64Encoded: lines.joined()) else { return nil }
+    return SecCertificateCreateWithData(nil, der as CFData)
+}
+
+func evaluateTLSChain(leaf: SecCertificate, ca: SecCertificate, host: String) -> Bool {
+    let policy = SecPolicyCreateSSL(true, host as CFString)
+    var trust: SecTrust?
+    let status = SecTrustCreateWithCertificates([leaf] as CFArray, policy, &trust)
+    guard status == errSecSuccess, let trust else { return false }
+    SecTrustSetAnchorCertificates(trust, [ca] as CFArray)
+    SecTrustSetAnchorCertificatesOnly(trust, true)
+    var err: CFError?
+    return SecTrustEvaluateWithError(trust, &err)
+}
+
+func runLiveTLSRequest(
+    port: UInt16,
+    sniHost: String,
+    caCert: SecCertificate,
+    rawHTTPRequest: String
+) throws -> (statusCode: Int, headers: [String: String], body: Data) {
+    let tlsOpts = NWProtocolTLS.Options()
+    let secOpts = tlsOpts.securityProtocolOptions
+    sec_protocol_options_set_tls_server_name(secOpts, sniHost)
+    sec_protocol_options_add_tls_application_protocol(secOpts, "http/1.1")
+    sec_protocol_options_set_verify_block(secOpts, { _, trust, complete in
+        let secTrust = sec_trust_copy_ref(trust).takeRetainedValue()
+        SecTrustSetAnchorCertificates(secTrust, [caCert] as CFArray)
+        SecTrustSetAnchorCertificatesOnly(secTrust, true)
+        SecTrustSetPolicies(secTrust, SecPolicyCreateSSL(true, sniHost as CFString))
+        var err: CFError?
+        let ok = SecTrustEvaluateWithError(secTrust, &err)
+        complete(ok)
+    }, DispatchQueue.global(qos: .userInitiated))
+
+    let params = NWParameters(tls: tlsOpts)
+    let conn = NWConnection(
+        host: NWEndpoint.Host("127.0.0.1"),
+        port: NWEndpoint.Port(rawValue: port)!,
+        using: params
+    )
+    let q = DispatchQueue(label: "MacOverseas.QwenBridgeTest.Client.\(UUID().uuidString)")
+    let sem = DispatchSemaphore(value: 0)
+    var responseBytes = Data()
+    var failure: Error?
+    var finished = false
+    let lock = NSLock()
+
+    func done(_ err: Error? = nil) {
+        lock.lock()
+        if finished { lock.unlock(); return }
+        finished = true
+        failure = err
+        lock.unlock()
+        conn.cancel()
+        sem.signal()
+    }
+
+    func receiveLoop() {
+        conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, isComplete, err in
+            if let data, !data.isEmpty {
+                responseBytes.append(data)
+            }
+            if isComplete || err != nil {
+                done(responseBytes.isEmpty ? err : nil)
+            } else {
+                receiveLoop()
+            }
+        }
+    }
+
+    conn.stateUpdateHandler = { state in
+        switch state {
+        case .ready:
+            conn.send(content: Data(rawHTTPRequest.utf8), completion: .contentProcessed { err in
+                if let err { done(err); return }
+                receiveLoop()
+            })
+        case .failed(let err):
+            done(err)
+        default:
+            break
+        }
+    }
+    conn.start(queue: q)
+    if sem.wait(timeout: .now() + 8) == .timedOut {
+        done(QwenBridgeCertError.commandFailed("Live TLS test timed out"))
+    }
+    if let failure { throw failure }
+
+    let sep = Data("\r\n\r\n".utf8)
+    guard let range = responseBytes.range(of: sep),
+          let headStr = String(data: responseBytes[..<range.lowerBound], encoding: .utf8) else {
+        throw QwenBridgeCertError.invalidMaterial("Malformed HTTP response from loopback TLS server")
+    }
+    let lines = headStr.components(separatedBy: "\r\n")
+    let statusParts = (lines.first ?? "").split(separator: " ")
+    let statusCode = statusParts.count >= 2 ? (Int(statusParts[1]) ?? 0) : 0
+    var headers: [String: String] = [:]
+    for line in lines.dropFirst() {
+        if let idx = line.firstIndex(of: ":") {
+            let k = String(line[..<idx]).trimmingCharacters(in: .whitespaces).lowercased()
+            let v = String(line[line.index(after: idx)...]).trimmingCharacters(in: .whitespaces)
+            headers[k] = v
+        }
+    }
+    let body = Data(responseBytes[range.upperBound...])
+    return (statusCode, headers, body)
+}
+
+@main
+enum QwenBridgeTestRunner {
+    static func main() throws {
+        // MARK: - 1. Cryptographically Name-Constrained Per-Machine CA & Shred Verification
+
+        let tmpCertDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MacOverseasQwenCertTest-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmpCertDir) }
+
+        var generatedMaterial: QwenBridgeCertMaterial!
+        var loadedIdentity: SecIdentity!
+        var loadedCACert: SecCertificate!
+
+qTest("1. Constrained RSA-2048 CA shreds ca.key and enforces X.509 nameConstraints for 3 Qwen hosts only") {
+    generatedMaterial = try QwenBridgeCertTool.generateConstrainedCertificates(in: tmpCertDir.path)
+    let fm = FileManager.default
+    qExpect(fm.fileExists(atPath: generatedMaterial.caCertPath), "ca.crt must exist")
+    qExpect(fm.fileExists(atPath: generatedMaterial.leafP12Path), "leaf.p12 must exist")
+    qExpect(generatedMaterial.caSHA1Hex.count == 40, "CA SHA-1 hex must be 40 chars")
+    for sensitive in ["ca.key", "leaf.key", "leaf.crt", "leaf.csr", "ca.cnf", "csr.cnf", "ext.cnf", "ca.srl"] {
+        let p = tmpCertDir.appendingPathComponent(sensitive).path
+        qExpect(!fm.fileExists(atPath: p), "sensitive temp file must be shredded: \(sensitive)")
+    }
+
+    // Verify critical X.509 Name Constraints in ca.crt via openssl x509 -text
+    let proc = Process()
+    let pipe = Pipe()
+    proc.executableURL = URL(fileURLWithPath: "/usr/bin/openssl")
+    proc.arguments = ["x509", "-in", generatedMaterial.caCertPath, "-noout", "-text"]
+    proc.standardOutput = pipe
+    try proc.run()
+    let certText = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    proc.waitUntilExit()
+    qExpect(certText.contains("X509v3 Name Constraints: critical"), "CA must carry critical Name Constraints")
+    for host in QwenBridgeConstants.allowedHosts {
+        qExpect(certText.contains("DNS:\(host)"), "CA permitted constraints must include \(host)")
+    }
+    qExpect(!certText.contains("apple.com"), "CA must never list apple.com")
+
+    // Load PKCS#12 identity and verify SecTrust evaluates true ONLY for the 3 Qwen hosts
+    loadedIdentity = try QwenBridgeCertTool.loadSecIdentity(
+        p12Path: generatedMaterial.leafP12Path,
+        passphrase: generatedMaterial.p12Passphrase
+    )
+    var leafCertOpt: SecCertificate?
+    qExpect(SecIdentityCopyCertificate(loadedIdentity, &leafCertOpt) == errSecSuccess, "SecIdentityCopyCertificate must succeed")
+    let leafCert = leafCertOpt!
+    loadedCACert = loadCertificate(fromPEMPath: generatedMaterial.caCertPath)!
+
+    for host in QwenBridgeConstants.allowedHosts {
+        qExpect(evaluateTLSChain(leaf: leafCert, ca: loadedCACert, host: host), "SecTrust must accept \(host)")
+    }
+    for forbidden in ["apple.com", "gspe1-ssl.ls.apple.com", "icloud.com", "google.com"] {
+        qExpect(!evaluateTLSChain(leaf: leafCert, ca: loadedCACert, host: forbidden), "SecTrust must reject \(forbidden)")
+    }
+}
+
+// MARK: - 2. /private/etc/hosts Marker Block Idempotency & Clean Removal
+
+qTest("2. QwenBridgeHostsBlock apply/idempotency/remove preserves unrelated hosts & Apple CDN entries") {
+    let original = """
+    127.0.0.1 localhost
+    ::1 localhost
+    1.2.3.4 updates-http.cdn-apple.com # macoverseas-apple-cdn-speedup
+    """
+    qExpect(!QwenBridgeHostsBlock.containsBlock(in: original), "original has no block")
+    let applied = QwenBridgeHostsBlock.applyBlock(to: original)
+    qExpect(QwenBridgeHostsBlock.containsBlock(in: applied), "applied must contain marker block")
+    for host in QwenBridgeConstants.allowedHosts {
+        qExpect(applied.contains("127.0.0.1 \(host)"), "must map IPv4 for \(host)")
+        qExpect(applied.contains("::1 \(host)"), "must map IPv6 for \(host)")
+    }
+    qExpect(applied.contains("# macoverseas-apple-cdn-speedup"), "must preserve unrelated CDN entry")
+
+    let reapplied = QwenBridgeHostsBlock.applyBlock(to: applied)
+    qExpect(reapplied == applied, "applyBlock must be strictly idempotent")
+
+    let removed = QwenBridgeHostsBlock.removeBlock(from: reapplied)
+    qExpect(!QwenBridgeHostsBlock.containsBlock(in: removed), "removed must strip marker block")
+    qExpect(!removed.contains("prod-yabuli.qianwen.com"), "removed must strip Qwen hosts")
+    qExpect(removed.contains("127.0.0.1 localhost") && removed.contains("# macoverseas-apple-cdn-speedup"), "removed must preserve original entries")
+}
+
+// MARK: - 3. Qwen Wire Protocol Helpers, Session Store & Image Store
+
+qTest("3. QwenProtocol cleans speech, unwraps JSON replies, strips <think>, splits Compose @@@ & parses JWT sub") {
+    qExpect(QwenProtocol.cleanSpeech("嘿 Siri，帮我问一下千问今天上海天气怎么样") == "今天上海天气怎么样", "zh wake + route strip")
+    qExpect(QwenProtocol.cleanSpeech("Hey Siri, 问千问 Swift 是什么") == "Swift 是什么", "en wake + zh route strip")
+    qExpect(QwenProtocol.cleanSpeech("千问，帮我写一段简介") == "帮我写一段简介", "name prefix strip")
+
+    qExpect(QwenProtocol.unwrapAssistantJSONReply(#"{"body":"正文内容","refinements":["A","B","C"]}"#) == "正文内容", "unwrap compose JSON")
+    qExpect(QwenProtocol.unwrapAssistantJSONReply(#"{"content":"你好","suggestions":["","",""],"summary":"问候"}"#) == "你好", "unwrap chat JSON")
+    qExpect(QwenProtocol.stripLeadingThinking("<think>先推理一下</think>\n最终答案") == "最终答案", "strip <think>")
+    qExpect(QwenProtocol.stripLeadingThinking("<reasoning>step 1</reasoning>结果") == "结果", "strip <reasoning>")
+
+    let (body, refs) = QwenProtocol.splitCompose("第一段正文\n第二段正文\n@@@\n1. 更正式一些\n- 更简短\n* 补充例子")
+    qExpect(body == "第一段正文\n第二段正文", "compose body mismatch: \(body)")
+    qExpect(refs == ["更正式一些", "更简短", "补充例子"], "compose refinements mismatch: \(refs)")
+
+    let (_, paddedRefs) = QwenProtocol.splitCompose("只有正文\n@@@\n1. 润色一下")
+    qExpect(paddedRefs.count == 3 && paddedRefs[0] == "润色一下", "compose should pad to 3 refinements")
+
+    // JWT header.payload.sig where payload = {"sub":"987654321","iss":"qianwen"}
+    let payloadB64 = Data(#"{"sub":"987654321","iss":"qianwen"}"#.utf8)
+        .base64EncodedString()
+        .replacingOccurrences(of: "+", with: "-")
+        .replacingOccurrences(of: "/", with: "_")
+        .replacingOccurrences(of: "=", with: "")
+    qExpect(QwenProtocol.extractAccountID(fromAuthorizationHeader: "Bearer eyJhbGciOiJub25lIn0.\(payloadB64).sig") == "987654321", "JWT sub extraction")
+    qExpect(QwenProtocol.extractAccountID(fromAuthorizationHeader: "invalid") == "0", "fallback account ID")
+
+    let imgInfo = QwenImageStore.inspectImage(samplePNG1x1)
+    qExpect(imgInfo?.mime == "image/png" && imgInfo?.ext == "png" && imgInfo?.width == 1 && imgInfo?.height == 1, "PNG 1x1 inspection")
+    qExpect(QwenImageStore.inspectImage(Data("not-an-image-at-all".utf8)) == nil, "reject non-image bytes")
+
+    // Session store trims leading assistant message & preserves user-led history
+    let store = QwenSessionStore()
+    store.remember(sessionID: "s1", messages: [
+        QwenMessage(role: "assistant", parts: [.text("orphan")]),
+        QwenMessage(role: "user", parts: [.text("hi")]),
+        QwenMessage(role: "assistant", parts: [.text("hello")]),
+    ])
+    let recalled = store.recall(sessionID: "s1")
+    qExpect(recalled.count == 2 && recalled[0].role == "user", "session must start with user role")
+}
+
+// MARK: - 4. Multi-Provider LLM Request Builders & Response Parsers
+
+qTest("4. QwenBridgeLLMClient builds & parses all 4 wire formats (Responses, Chat, Anthropic, Gemini) + Image APIs") {
+    let msgs = [QwenMessage(role: "user", parts: [.text("画一只猫")])]
+
+    // (a) OpenAI Responses
+    var cfg = QwenBridgeConfig.defaultConfig
+    cfg.provider = .openai
+    cfg.apiFormat = .openaiResponses
+    cfg.apiKey = "sk-test-openai"
+    cfg.model = "gpt-5.4"
+    let respReq = try QwenBridgeLLMClient.buildChatRequest(config: cfg, systemPrompt: "sys", messages: msgs, includeImageTool: true, includeWebSearch: true)
+    qExpect(respReq.url?.absoluteString == "https://api.openai.com/v1/responses", "OpenAI Responses URL")
+    qExpect(respReq.value(forHTTPHeaderField: "Authorization") == "Bearer sk-test-openai", "OpenAI Bearer header")
+    let respParsed = try QwenBridgeLLMClient.parseChatResponse(
+        statusCode: 200,
+        data: Data(#"{"output":[{"type":"function_call","name":"generate_image","arguments":"{\"prompt\":\"a cute cat\",\"caption\":\"给你画好了\"}"},{"type":"message","content":[{"type":"output_text","text":"好的","annotations":[{"type":"url_citation","url":"https://openai.com","title":"OpenAI"}]}]}]}"#.utf8)
+    )
+    qExpect(respParsed.toolCalls.first?.name == "generate_image" && (respParsed.toolCalls.first?.arguments["prompt"] as? String) == "a cute cat", "Responses tool call parse")
+    qExpect(respParsed.citations.first?.url == "https://openai.com", "Responses citation parse")
+
+    // (b) OpenAI Chat Completions
+    cfg.provider = .deepseek
+    cfg.apiFormat = .openaiChat
+    cfg.baseURL = "https://api.deepseek.com/v1"
+    cfg.model = "deepseek-chat"
+    let chatReq = try QwenBridgeLLMClient.buildChatRequest(config: cfg, systemPrompt: "sys", messages: msgs, includeImageTool: true, includeWebSearch: false)
+    qExpect(chatReq.url?.absoluteString == "https://api.deepseek.com/v1/chat/completions", "OpenAI Chat URL")
+    let chatParsed = try QwenBridgeLLMClient.parseChatResponse(
+        statusCode: 200,
+        data: Data(#"{"choices":[{"message":{"content":"<think>thinking</think>最终回复"}}]}"#.utf8)
+    )
+    qExpect(chatParsed.text == "最终回复", "Chat completions <think> strip")
+
+    // (c) Anthropic Messages
+    cfg.provider = .claude
+    cfg.apiFormat = .anthropic
+    cfg.baseURL = "https://api.anthropic.com/v1"
+    cfg.model = "claude-sonnet-4-6"
+    cfg.apiKey = "sk-ant-test"
+    let claudeReq = try QwenBridgeLLMClient.buildChatRequest(config: cfg, systemPrompt: "sys", messages: msgs, includeImageTool: true, includeWebSearch: true)
+    qExpect(claudeReq.url?.absoluteString == "https://api.anthropic.com/v1/messages", "Anthropic URL")
+    qExpect(claudeReq.value(forHTTPHeaderField: "x-api-key") == "sk-ant-test" && claudeReq.value(forHTTPHeaderField: "anthropic-version") == "2023-06-01", "Anthropic headers")
+    let claudeParsed = try QwenBridgeLLMClient.parseChatResponse(
+        statusCode: 200,
+        data: Data(#"{"content":[{"type":"text","text":"Claude 回复"},{"type":"tool_use","name":"generate_image","input":{"prompt":"cat"}}]}"#.utf8)
+    )
+    qExpect(claudeParsed.text == "Claude 回复" && claudeParsed.toolCalls.first?.name == "generate_image", "Anthropic parse")
+
+    // (d) Google Gemini
+    cfg.provider = .gemini
+    cfg.apiFormat = .gemini
+    cfg.baseURL = "https://generativelanguage.googleapis.com/v1beta"
+    cfg.model = "gemini-3.5-flash-lite"
+    cfg.apiKey = "AIzaTest"
+    let gemReq = try QwenBridgeLLMClient.buildChatRequest(config: cfg, systemPrompt: "sys", messages: msgs, includeImageTool: true, includeWebSearch: true)
+    qExpect(gemReq.url?.absoluteString == "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent", "Gemini URL")
+    qExpect(gemReq.value(forHTTPHeaderField: "x-goog-api-key") == "AIzaTest", "Gemini API key header")
+    let gemParsed = try QwenBridgeLLMClient.parseChatResponse(
+        statusCode: 200,
+        data: Data(#"{"candidates":[{"content":{"parts":[{"text":"hidden thought","thought":true},{"text":"Gemini 回复"}]},"groundingMetadata":{"groundingChunks":[{"web":{"uri":"https://ai.google.dev","title":"Google AI"}}]}}]}"#.utf8)
+    )
+    qExpect(gemParsed.text == "Gemini 回复" && gemParsed.citations.first?.url == "https://ai.google.dev", "Gemini thought skip & citation parse")
+
+    // (e) Image generation & editing requests
+    let oaiImgGen = try QwenBridgeLLMClient.buildImageRequest(
+        target: ("https://api.openai.com/v1", "gpt-image-1", "sk-1", false, false, true),
+        prompt: "sunset",
+        referenceImages: []
+    )
+    qExpect(oaiImgGen.url?.absoluteString == "https://api.openai.com/v1/images/generations", "OpenAI image gen URL")
+    let oaiImgEdit = try QwenBridgeLLMClient.buildImageRequest(
+        target: ("https://api.openai.com/v1", "gpt-image-1", "sk-1", false, false, true),
+        prompt: "add sunglasses",
+        referenceImages: [("image/png", samplePNG1x1.base64EncodedString())]
+    )
+    qExpect(oaiImgEdit.url?.absoluteString == "https://api.openai.com/v1/images/edits", "OpenAI image edit URL")
+    let gemImgParsed = try QwenBridgeLLMClient.parseImageResponse(
+        statusCode: 200,
+        data: Data(#"{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"image/png","data":"\#(samplePNG1x1.base64EncodedString())"}}]}}]}"#.utf8)
+    )
+    qExpect(gemImgParsed.base64 == samplePNG1x1.base64EncodedString(), "Gemini image response parse")
+}
+
+// MARK: - 5. Live Loopback TLS End-to-End Server Test (Chat, Follow-Up, Compose, Vision, Image Hosting, Account, Passthrough)
+
+qTest("5. Live loopback TLS 1.2+ server handles Siri chat, chunked follow-up, Compose, Vision, Image gen+GET, Account & Passthrough") {
+    var cfg = QwenBridgeConfig.defaultConfig
+    cfg.provider = .openai
+    cfg.model = "gpt-5.4"
+    cfg.apiKey = "sk-live-test"
+    cfg.imageMode = .followChat
+    cfg.imageModel = "gpt-image-1"
+    cfg.enableWebSearch = true
+
+    var observedFollowUpMessageCount = 0
+    var passthroughCalledPath = ""
+
+    let orchestrator = QwenBridgeOrchestrator(
+        config: cfg,
+        chatExecutor: { _, _, messages, allowImg, _ in
+            let lastText = messages.last?.parts.compactMap(\.textValue).joined(separator: " ") ?? ""
+            if lastText.contains("追问") {
+                observedFollowUpMessageCount = messages.count
+                return QwenLLMReply(text: "这是基于上下文的追问回答", toolCalls: [], citations: [])
+            }
+            if lastText.contains("写一封请假条") {
+                return QwenLLMReply(text: "老板您好，明天请假一天。\n@@@\n1. 更正式\n2. 更简洁\n3. 补充交接安排", toolCalls: [], citations: [])
+            }
+            if messages.last?.parts.contains(where: { if case .image = $0 { return true }; return false }) == true {
+                return QwenLLMReply(text: "图片里是一个纯红像素点。", toolCalls: [], citations: [])
+            }
+            if allowImg && lastText.contains("画一只橘猫") {
+                return QwenLLMReply(
+                    text: "",
+                    toolCalls: [QwenToolCall(name: "generate_image", arguments: ["prompt": "orange cat", "caption": "已为你画好橘猫"])],
+                    citations: []
+                )
+            }
+            return QwenLLMReply(
+                text: "首轮来自 ChatGPT 的回答",
+                toolCalls: [],
+                citations: [QwenURLCitation(url: "https://openai.com/news", title: "OpenAI News", index: 1)]
+            )
+        },
+        imageExecutor: { _, _, _ in
+            return samplePNG1x1
+        },
+        passthroughExecutor: { req in
+            passthroughCalledPath = req.path
+            return QwenHTTPResponse.plain("PASSTHROUGH_OK:\(req.host)\(req.path)", statusCode: 200, reason: "OK").serialize()
+        }
+    )
+
+    let server = QwenBridgeTLSServer(identity: loadedIdentity, orchestrator: orchestrator)
+    try server.start(port: 0, bindIPv6: false)
+    defer { server.stop() }
+    let port = server.boundPort
+    qExpect(port > 0, "ephemeral TLS port must be bound")
+
+    // (a) Siri Chat turn 1 (real Apple/Qwen Yabuli `input[].message` wire schema)
+    let chatBody = #"{"input":[{"type":"message","message":{"role":"user","content":[{"type":"text","text":"嘿 Siri，问千问今天怎么样"}]}}]}"#
+    let chatReq = "POST /v1/sessions/responses HTTP/1.1\r\nHost: prod-yabuli.qianwen.com\r\nUser-Agent: Siri/27.3\r\nContent-Length: \(chatBody.utf8.count)\r\n\r\n\(chatBody)"
+    let chatRes = try runLiveTLSRequest(port: port, sniHost: "prod-yabuli.qianwen.com", caCert: loadedCACert, rawHTTPRequest: chatReq)
+    let chatSSE = String(decoding: chatRes.body, as: UTF8.self)
+    qExpect(chatRes.statusCode == 200 && (chatRes.headers["content-type"]?.contains("text/event-stream") == true), "Siri chat must return 200 SSE (got status=\(chatRes.statusCode), ct=\(chatRes.headers["content-type"] ?? "nil"))")
+    qExpect(chatSSE.contains("event: session.created") && chatSSE.contains("首轮来自 ChatGPT 的回答") && chatSSE.contains("https://openai.com/news"), "Siri chat SSE payload & citation")
+
+    // Extract session.id cleanly from `session.created` SSE data payload (key-order independent)
+    let createdDataLine = chatSSE.components(separatedBy: "\n").first(where: { $0.hasPrefix("data: ") && $0.contains("\"session.created\"") })
+    qExpect(createdDataLine != nil, "must emit session.created data line in SSE")
+    let createdJSON = try JSONSerialization.jsonObject(with: Data(createdDataLine!.dropFirst(6).utf8)) as? [String: Any]
+    let sessionID = (createdJSON?["session.created"] as? [String: Any])?["id"] as? String ?? ""
+    qExpect(!sessionID.isEmpty, "must emit session.id in SSE")
+
+    // (b) Follow-up turn 2 using Transfer-Encoding: chunked
+    let followBody = #"{"input":[{"type":"message","message":{"role":"user","content":"继续追问一下"}}]}"#
+    let hexLen = String(followBody.utf8.count, radix: 16)
+    let chunkedReq = "POST /v1/sessions/\(sessionID)/responses HTTP/1.1\r\nHost: prod-yabuli.qianwen.com\r\nTransfer-Encoding: chunked\r\n\r\n\(hexLen)\r\n\(followBody)\r\n0\r\n\r\n"
+    let followRes = try runLiveTLSRequest(port: port, sniHost: "prod-yabuli.qianwen.com", caCert: loadedCACert, rawHTTPRequest: chunkedReq)
+    let followSSE = String(decoding: followRes.body, as: UTF8.self)
+    qExpect(followRes.statusCode == 200 && followSSE.contains("基于上下文的追问回答"), "chunked follow-up SSE must succeed")
+    qExpect(observedFollowUpMessageCount == 3, "follow-up must recall 2 prior turns + 1 new user turn (got \(observedFollowUpMessageCount))")
+
+    // (c) Writing Tools Compose
+    let composeBody = #"{"input":[{"type":"message","message":{"role":"user","content":"写一封请假条"}}],"response_format":{"type":"json_schema","json_schema":{"content_property":"body"}}}"#
+    let composeReq = "POST /v1/sessions/responses HTTP/1.1\r\nHost: prod-yabuli.qianwen.com\r\nUser-Agent: WritingTools/27.3\r\nContent-Length: \(composeBody.utf8.count)\r\n\r\n\(composeBody)"
+    let composeRes = try runLiveTLSRequest(port: port, sniHost: "prod-yabuli.qianwen.com", caCert: loadedCACert, rawHTTPRequest: composeReq)
+    let composeSSE = String(decoding: composeRes.body, as: UTF8.self)
+    qExpect(composeRes.statusCode == 200 && composeSSE.contains("明天请假一天") && composeSSE.contains("补充交接安排"), "Writing Tools compose SSE")
+
+    // (d) Visual Intelligence
+    let visBody = #"{"input":[{"type":"message","message":{"role":"user","content":[{"type":"image_url","image_url":{"url":"data:image/png;base64,\#(samplePNG1x1.base64EncodedString())"}},{"type":"text","text":"这是什么"}]}}]}"#
+    let visReq = "POST /v1/sessions/responses HTTP/1.1\r\nHost: prod-yabuli.qianwen.com\r\nUser-Agent: VisualIntelligence/27.3\r\nContent-Length: \(visBody.utf8.count)\r\n\r\n\(visBody)"
+    let visRes = try runLiveTLSRequest(port: port, sniHost: "prod-yabuli.qianwen.com", caCert: loadedCACert, rawHTTPRequest: visReq)
+    let visSSE = String(decoding: visRes.body, as: UTF8.self)
+    qExpect(visRes.statusCode == 200 && visSSE.contains("qwenapp-apple-vqa-siri") && visSSE.contains("纯红像素点"), "Visual Intelligence SSE")
+
+    // (e) Image Generation + Local Image Hosting GET
+    let imgPromptBody = #"{"input":[{"type":"message","message":{"role":"user","content":"帮我画一只橘猫"}}]}"#
+    let imgReq = "POST /v1/sessions/responses HTTP/1.1\r\nHost: prod-yabuli.qianwen.com\r\nContent-Length: \(imgPromptBody.utf8.count)\r\n\r\n\(imgPromptBody)"
+    let imgRes = try runLiveTLSRequest(port: port, sniHost: "prod-yabuli.qianwen.com", caCert: loadedCACert, rawHTTPRequest: imgReq)
+    let imgSSE = String(decoding: imgRes.body, as: UTF8.self)
+    qExpect(imgRes.statusCode == 200 && imgSSE.contains("image_generator_image") && imgSSE.contains("已为你画好橘猫"), "Image gen SSE")
+    let imgURLRegex = try NSRegularExpression(pattern: #"https://yabuli-sh-prod\.oss-cn-shanghai\.aliyuncs\.com(/yabuli/image-generation/prod/final/siri-llm/[0-9a-f]+\.png)"#)
+    let nsImgSSE = imgSSE as NSString
+    let imgMatch = imgURLRegex.firstMatch(in: imgSSE, range: NSRange(location: 0, length: nsImgSSE.length))
+    qExpect(imgMatch != nil, "Image gen SSE must emit local OSS image URL")
+    let hostedPath = nsImgSSE.substring(with: imgMatch!.range(at: 1))
+
+    let getImgReq = "GET \(hostedPath) HTTP/1.1\r\nHost: yabuli-sh-prod.oss-cn-shanghai.aliyuncs.com\r\n\r\n"
+    let getImgRes = try runLiveTLSRequest(port: port, sniHost: "yabuli-sh-prod.oss-cn-shanghai.aliyuncs.com", caCert: loadedCACert, rawHTTPRequest: getImgReq)
+    qExpect(getImgRes.statusCode == 200 && getImgRes.headers["content-type"] == "image/png" && getImgRes.body == samplePNG1x1, "Local hosted image GET must return exact PNG bytes")
+
+    // (f) Account Display Label (/gateway/oauth2/me)
+    let subPayload = Data(#"{"sub":"424242"}"#.utf8).base64EncodedString().replacingOccurrences(of: "=", with: "")
+    let meReq = "GET /gateway/oauth2/me HTTP/1.1\r\nHost: oauth2-open.qianwen.com\r\nAuthorization: Bearer hdr.\(subPayload).sig\r\n\r\n"
+    let meRes = try runLiveTLSRequest(port: port, sniHost: "oauth2-open.qianwen.com", caCert: loadedCACert, rawHTTPRequest: meReq)
+    let meBody = String(decoding: meRes.body, as: UTF8.self)
+    qExpect(meRes.statusCode == 200 && meBody.contains("\"id\":\"424242\"") && meBody.contains("ChatGPT · gpt-5.4"), "Account endpoint JSON: \(meBody)")
+
+    // (g) Transparent Passthrough for non-intercepted OAuth path
+    let passReq = "GET /gateway/oauth/authorize?client_id=apple HTTP/1.1\r\nHost: oauth2-open.qianwen.com\r\n\r\n"
+    let passRes = try runLiveTLSRequest(port: port, sniHost: "oauth2-open.qianwen.com", caCert: loadedCACert, rawHTTPRequest: passReq)
+    let passBody = String(decoding: passRes.body, as: UTF8.self)
+    qExpect(passRes.statusCode == 200 && passthroughCalledPath == "/gateway/oauth/authorize?client_id=apple" && passBody.contains("PASSTHROUGH_OK"), "OAuth authorize must route to passthrough")
+}
+
+        print("ALL \(qwenPassed) QWENBRIDGE UNIT & LIVE LOOPBACK TLS TESTS PASSED.")
+    }
+}
