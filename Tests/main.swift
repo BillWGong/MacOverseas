@@ -100,6 +100,7 @@ func makeSnapshot(
         deviceLocaleInput: "US",
         linwoodAvailabilityInput: 1
     ),
+    eligibilityLockedFiles: [EligibilityLockedFile] = [],
     probes: NetworkProbeSnapshot = makeProbes()
 ) -> SystemEnvironmentSnapshot {
     SystemEnvironmentSnapshot(
@@ -126,6 +127,7 @@ func makeSnapshot(
         geoServicesCountryCode: countrydCombined.first,
         tileGroupStatus: tileStatus,
         eligibility: eligibility,
+        eligibilityLockedFiles: eligibilityLockedFiles,
         probes: probes
     )
 }
@@ -779,6 +781,63 @@ test("Japanese localization resolution, Apple Intelligence ja-JP detection, and 
         let doItAllJA = CompanionPromptGenerator.aiDoItAllPrompt(snapshot: makeSnapshot(region: .chinaMainland(code: "CH/A")), focusScenario: .appleIntelligence, manualDoneIDs: [], appVersion: "1.1.0")
         expect(doItAllJA.contains("完了済み") && doItAllJA.contains("残りの未完了ステップ") && doItAllJA.contains("/var/db/mac-location-preferences-probe/"), "Japanese AI prompt includes safety guardrails")
     }
+}
+
+test("Eligibility uchg lock detection, command allowlisting, and bilingual step-1 blocker work cleanly (zero sudo)") {
+    let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("macoverseas-uchg-test-\(UUID().uuidString)")
+    try! FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+    let lockedFile = tmpDir.appendingPathComponent("eligibility.plist")
+    let normalFile = tmpDir.appendingPathComponent("normal.plist")
+    let symlinkFile = tmpDir.appendingPathComponent("symlink.plist")
+    try! Data("test".utf8).write(to: lockedFile)
+    try! Data("test".utf8).write(to: normalFile)
+    try! FileManager.default.createSymbolicLink(at: symlinkFile, withDestinationURL: lockedFile)
+
+    let lockProc = Process()
+    lockProc.executableURL = URL(fileURLWithPath: "/usr/bin/chflags")
+    lockProc.arguments = ["uchg", lockedFile.path]
+    try! lockProc.run()
+    lockProc.waitUntilExit()
+    defer {
+        let unlockProc = Process()
+        unlockProc.executableURL = URL(fileURLWithPath: "/usr/bin/chflags")
+        unlockProc.arguments = ["nouchg", lockedFile.path]
+        try? unlockProc.run()
+        unlockProc.waitUntilExit()
+        try? FileManager.default.removeItem(at: tmpDir)
+    }
+
+    let found = LocalSystemInspector.inspectEligibilityLockedFiles(paths: [lockedFile.path, normalFile.path, symlinkFile.path])
+    expect(found.count == 1 && found[0].path == lockedFile.path && found[0].flags == "uchg" && !found[0].isSystemImmutable, "lstat detects uchg regular file while ignoring normal files and symlinks")
+
+    let cmd = EligibilityUnlockCommandBuilder.shellCommand(for: [
+        "/private/var/db/eligibilityd/eligibility.plist",
+        "/tmp/untrusted-injected; rm -rf /",
+        "/private/var/db/os_eligibility/eligibility.plist",
+    ])
+    expect(
+        cmd == "sudo chflags nouchg '/private/var/db/eligibilityd/eligibility.plist' '/private/var/db/os_eligibility/eligibility.plist'",
+        "unlock command strictly allowlists official eligibility paths only"
+    )
+
+    let snap = makeSnapshot(
+        region: .spoofedByKext(code: "LL/A"),
+        hasSpoofKext: true,
+        eligibilityLockedFiles: [
+            EligibilityLockedFile(path: "/private/var/db/eligibilityd/eligibility.plist", flags: "uchg"),
+            EligibilityLockedFile(path: "/private/var/db/os_eligibility/eligibility.plist", flags: "uchg"),
+        ]
+    )
+    let evalZH = AppLanguageManager.withLanguage(.zhHans) {
+        ScenarioEvaluator.evaluate(.appleIntelligence, snapshot: snap, probesLoading: false)
+    }
+    expect(evalZH.steps[0].completed == false && (evalZH.steps[0].blockerReason?.contains("uchg") == true), "zh-Hans uchg blocker guides unlock")
+    let evalJA = AppLanguageManager.withLanguage(.ja) {
+        ScenarioEvaluator.evaluate(.appleIntelligence, snapshot: snap, probesLoading: false)
+    }
+    expect(evalJA.steps[0].completed == false && (evalJA.steps[0].blockerReason?.contains("ロック解除") == true), "Japanese uchg blocker guides unlock")
+    let report = CompanionPromptGenerator.diagnosticReport(snapshot: snap, appVersion: "1.2.0")
+    expect(report.contains("EligibilityLocks: /private/var/db/eligibilityd/eligibility.plist (uchg)"), "diagnostic report surfaces EligibilityLocks")
 }
 
 print("\(passed) CompanionCore & Swift<->JS parity tests passed.")

@@ -43,6 +43,40 @@ import QuartzCore
         if case .needsReboot = RegionSpoofParser.classify(command: .uninstall, exitCode: 0, rawOutput: "已移除 kext / LaunchDaemon") {} else {
             fatalError("expected needsReboot on uninstall")
         }
+        let issue1Log = """
+        ==> 刷新 Apple 智能守护进程(清掉旧区域缓存)...
+        2026-12-17 23:39:01 FAILED: eligibility files are locked; unlock them first:
+        /private/var/db/eligibilityd/eligibility.plist (uchg)
+        /private/var/db/os_eligibility/eligibility.plist (uchg)
+        ! 本次资格刷新未验证成功，请检查上面的原始错误。
+        """
+        if case .needsEligibilityUnlock(let summary, let lockedFiles, let hasSys, _) = RegionSpoofParser.classify(command: .refresh, exitCode: 1, rawOutput: issue1Log) {
+            precondition(!hasSys, "uchg lock must not be marked system immutable")
+            precondition(lockedFiles == ["/private/var/db/eligibilityd/eligibility.plist", "/private/var/db/os_eligibility/eligibility.plist"], "expected exact locked file list: \(lockedFiles)")
+            precondition(summary.contains("uchg") && summary.contains("chflags nouchg"), "summary should guide user clearly")
+        } else {
+            fatalError("expected needsEligibilityUnlock for uchg-locked eligibility files")
+        }
+        AppLanguageManager.withLanguage(.ja) {
+            if case .needsEligibilityUnlock(let jaSummary, _, let hasSys, _) = RegionSpoofParser.classify(command: .refresh, exitCode: 1, rawOutput: issue1Log) {
+                precondition(!hasSys && jaSummary.contains("ロック解除"), "Japanese uchg summary should be localized")
+            } else {
+                fatalError("expected Japanese needsEligibilityUnlock")
+            }
+        }
+        if case .needsEligibilityUnlock(_, let schgFiles, let hasSys, _) = RegionSpoofParser.classify(command: .refresh, exitCode: 1, rawOutput: "FAILED: eligibility files are locked; unlock them first:\n/private/var/db/eligibilityd/eligibility.plist (schg)") {
+            precondition(hasSys && schgFiles == ["/private/var/db/eligibilityd/eligibility.plist"], "schg lock must set hasSystemImmutable=true")
+        } else {
+            fatalError("expected needsEligibilityUnlock for schg lock")
+        }
+        let uchgSnap = makeSnapshot(
+            region: .spoofedByKext(code: "LL/A"),
+            hasSpoofKext: true,
+            eligibilityLockedFiles: [EligibilityLockedFile(path: "/private/var/db/eligibilityd/eligibility.plist", flags: "uchg")]
+        )
+        let uchgState = LaunchpadState(snapshot: uchgSnap, manualConfirmed: [])
+        let uchgFirstStep = uchgState.remainingSteps(for: .appleIntelligence).first!
+        precondition(uchgState.nextAction(for: uchgFirstStep).destination == .builtInRegionSpoofUnlockAndRefresh, "uchg lock must route ai.step1 to one-click unlock-refresh")
         precondition(RegionSpoofParser.classify(command: .install, exitCode: 1, rawOutput: "execution error: User canceled. (-128)") == .cancelled)
         precondition(BuiltInLocaleHelper.targetLocale(currentLocale: "zh-Hans_CN", targetRegion: "US") == "zh-Hans_US")
         precondition(BuiltInLocaleHelper.targetLocale(currentLocale: "zh_Hans_CN", targetRegion: "US") == "zh_Hans_US")

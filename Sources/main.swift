@@ -872,7 +872,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .builtInLocation: btnSymbol = "location.fill"
         case .builtInSwitchRegionToUS: btnSymbol = "globe"
         case .builtInResetMapsCache: btnSymbol = "trash.circle"
-        case .builtInRegionSpoofInstall, .builtInRegionSpoofRefresh: btnSymbol = "bolt.shield.fill"
+        case .builtInRegionSpoofInstall, .builtInRegionSpoofRefresh, .builtInRegionSpoofUnlockAndRefresh: btnSymbol = "bolt.shield.fill"
         case .builtInRecoveryGuide: btnSymbol = "list.number"
         case .copyBootArgsCleanup: btnSymbol = "terminal"
         case .settings: btnSymbol = "gearshape"
@@ -1012,6 +1012,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 ja: "SIP を変更せず、この Mac の Apple Intelligence 資格キャッシュを再計算します。"
             )
             btnTitle = L("确认刷新", ja: "更新を実行")
+        case .unlockAndRefresh:
+            title = L("一键解锁旧锁并刷新资格", ja: "ロック解除して資格を更新")
+            let locked = state?.snapshot.eligibilityLockedFiles.map(\.shortDisplay).joined(separator: "\n") ?? "/private/var/db/eligibilityd/eligibility.plist (uchg)"
+            desc = L(
+                "将仅对下列旧方案遗留锁定的官方 eligibility 资格文件执行 chflags nouchg 解锁，然后重新刷新 Apple 智能资格缓存：\n\n\(locked)",
+                ja: "旧方式でロックされた以下の公式 eligibility ファイルのみ chflags nouchg で解除し、Apple Intelligence 資格キャッシュを再計算します：\n\n\(locked)"
+            )
+            btnTitle = L("确认解锁并刷新", ja: "解除して更新")
         case .uninstall:
             title = L("一键卸载国行区码解锁", ja: "地域コード解除をアンインストール")
             desc = L(
@@ -1093,6 +1101,64 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         secondaryTitle: L("查看日志", ja: "ログを表示"),
                         secondaryAction: { [weak self] in self?.showDocument(title: L("执行日志", ja: "実行ログ"), text: log) }
                     )
+                case .needsEligibilityUnlock(let summary, let lockedFiles, let hasSystemImmutable, let log):
+                    let unlockCmd = EligibilityUnlockCommandBuilder.shellCommand(
+                        for: lockedFiles,
+                        includeSystemFlag: hasSystemImmutable
+                    )
+                    if !hasSystemImmutable && command != .unlockAndRefresh {
+                        self.showNotice(
+                            title: L("检测到旧方案资格文件锁（uchg）", ja: "旧方式の資格ファイルロック（uchg）を検出"),
+                            details: summary,
+                            glyph: "lock.open.fill",
+                            tint: .systemOrange,
+                            primaryTitle: L("一键解锁并刷新资格", ja: "ロック解除して更新"),
+                            primaryAction: { [weak self] in
+                                self?.executeRegionSpoof(.unlockAndRefresh, for: scenario)
+                            },
+                            secondaryTitle: L("复制解锁命令", ja: "解除コマンドをコピー"),
+                            secondaryAction: { [weak self] in
+                                _ = self?.copyToPasteboard(unlockCmd)
+                                self?.showNotice(
+                                    title: L("已复制解锁命令", ja: "解除コマンドをコピーしました"),
+                                    details: L(
+                                        "已在剪贴板放入：\n\(unlockCmd)\n\n可在终端执行后回到软件再点刷新。",
+                                        ja: "クリップボードにコピーしました：\n\(unlockCmd)\n\nターミナルで実行してから再診断してください。"
+                                    ),
+                                    glyph: "terminal.fill",
+                                    tint: .controlAccentColor,
+                                    primaryTitle: L("知道了", ja: "了解"),
+                                    secondaryTitle: L("查看日志", ja: "ログを表示"),
+                                    secondaryAction: { [weak self] in self?.showDocument(title: L("错误日志", ja: "エラーログ"), text: log) }
+                                )
+                            }
+                        )
+                    } else {
+                        self.showNotice(
+                            title: hasSystemImmutable
+                                ? L("资格文件带有系统锁（schg）", ja: "資格ファイルにシステムロック（schg）あり")
+                                : L("资格文件仍处于锁定状态", ja: "資格ファイルがロックされたままです"),
+                            details: summary,
+                            glyph: "lock.shield.fill",
+                            tint: .systemRed,
+                            primaryTitle: L("复制解锁命令", ja: "解除コマンドをコピー"),
+                            primaryAction: { [weak self] in
+                                _ = self?.copyToPasteboard(unlockCmd)
+                                self?.showNotice(
+                                    title: L("已复制解锁命令", ja: "解除コマンドをコピーしました"),
+                                    details: L(
+                                        "已在剪贴板放入：\n\(unlockCmd)\n\n解除锁定后回到软件重新检测即可。",
+                                        ja: "クリップボードにコピーしました：\n\(unlockCmd)\n\nロック解除後にアプリで再診断してください。"
+                                    ),
+                                    glyph: "terminal.fill",
+                                    tint: .controlAccentColor,
+                                    primaryTitle: L("知道了", ja: "了解")
+                                )
+                            },
+                            secondaryTitle: L("查看日志", ja: "ログを表示"),
+                            secondaryAction: { [weak self] in self?.showDocument(title: L("错误日志", ja: "エラーログ"), text: log) }
+                        )
+                    }
                 case .failed(let message, let log):
                     self.showNotice(
                         title: L("未能完成", ja: "完了できませんでした"),
@@ -2439,6 +2505,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             confirmAndRunRegionSpoof(.install, for: scenario)
         case .builtInRegionSpoofRefresh:
             confirmAndRunRegionSpoof(.refresh, for: scenario)
+        case .builtInRegionSpoofUnlockAndRefresh:
+            confirmAndRunRegionSpoof(.unlockAndRefresh, for: scenario)
         case .builtInRecoveryGuide:
             showRecoveryModeGuideModal(for: scenario)
         case .copyBootArgsCleanup:

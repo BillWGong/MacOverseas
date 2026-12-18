@@ -210,6 +210,40 @@ struct EligibilityDomainInfo: Equatable {
     }
 }
 
+struct EligibilityLockedFile: Equatable {
+    let path: String
+    let flags: String
+
+    var isSystemImmutable: Bool {
+        flags.contains("schg")
+    }
+
+    var shortDisplay: String {
+        "\(path) (\(flags))"
+    }
+}
+
+enum EligibilityUnlockCommandBuilder {
+    static let allowlistedPaths: [String] = [
+        "/private/var/db/eligibilityd/eligibility.plist",
+        "/private/var/db/eligibilityd/eligibility_inputs.plist",
+        "/private/var/db/eligibilityd/datastore.data",
+        "/private/var/db/eligibilityd/datastore.data-shm",
+        "/private/var/db/eligibilityd/datastore.data-wal",
+        "/private/var/db/os_eligibility/eligibility.plist",
+    ]
+
+    static func shellCommand(for paths: [String], includeSystemFlag: Bool = false) -> String {
+        let valid = paths.filter { allowlistedPaths.contains($0) }
+        let targets = valid.isEmpty ? ["/private/var/db/eligibilityd/eligibility.plist", "/private/var/db/os_eligibility/eligibility.plist"] : valid
+        let quoted = targets.map { "'\($0)'" }.joined(separator: " ")
+        if includeSystemFlag {
+            return "sudo chflags nouchg,noschg \(quoted)"
+        }
+        return "sudo chflags nouchg \(quoted)"
+    }
+}
+
 struct EligibilitySnapshot: Equatable {
     let greymatter: EligibilityDomainInfo?
     let americium: EligibilityDomainInfo?
@@ -1074,6 +1108,7 @@ struct SystemEnvironmentSnapshot: Equatable {
     let geoServicesCountryCode: String?
     let tileGroupStatus: ActiveTileGroupStatus
     let eligibility: EligibilitySnapshot
+    let eligibilityLockedFiles: [EligibilityLockedFile]
     let probes: NetworkProbeSnapshot
     let appleCDNSpeedup: AppleCDNSpeedupState
 
@@ -1122,6 +1157,7 @@ struct SystemEnvironmentSnapshot: Equatable {
         geoServicesCountryCode: String?,
         tileGroupStatus: ActiveTileGroupStatus,
         eligibility: EligibilitySnapshot,
+        eligibilityLockedFiles: [EligibilityLockedFile] = [],
         probes: NetworkProbeSnapshot,
         appleCDNSpeedup: AppleCDNSpeedupState = .empty
     ) {
@@ -1154,6 +1190,7 @@ struct SystemEnvironmentSnapshot: Equatable {
         self.geoServicesCountryCode = geoServicesCountryCode
         self.tileGroupStatus = tileGroupStatus
         self.eligibility = eligibility
+        self.eligibilityLockedFiles = eligibilityLockedFiles
         self.probes = probes
         self.appleCDNSpeedup = appleCDNSpeedup
     }
@@ -1833,6 +1870,7 @@ enum LocalSystemInspector {
         let inputsData = (try? Data(contentsOf: URL(fileURLWithPath: "/private/var/db/eligibilityd/eligibility_inputs.plist")))
             ?? (try? Data(contentsOf: URL(fileURLWithPath: "/private/var/db/os_eligibility/eligibility_inputs.plist")))
         let eligibility = CompanionParsers.parseEligibility(eligibilityData: eligData, inputsData: inputsData)
+        let eligibilityLockedFiles = inspectEligibilityLockedFiles()
         let cdnSpeedup = readAppleCDNSpeedupState()
 
         return SystemEnvironmentSnapshot(
@@ -1863,9 +1901,27 @@ enum LocalSystemInspector {
             geoServicesCountryCode: geoCC,
             tileGroupStatus: tileStatus,
             eligibility: eligibility,
+            eligibilityLockedFiles: eligibilityLockedFiles,
             probes: probes,
             appleCDNSpeedup: cdnSpeedup
         )
+    }
+
+    static func inspectEligibilityLockedFiles(
+        paths: [String] = EligibilityUnlockCommandBuilder.allowlistedPaths
+    ) -> [EligibilityLockedFile] {
+        var found: [EligibilityLockedFile] = []
+        for path in paths {
+            var st = stat()
+            guard lstat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG else { continue }
+            var names: [String] = []
+            if (st.st_flags & UInt32(UF_IMMUTABLE)) != 0 { names.append("uchg") }
+            if (st.st_flags & UInt32(SF_IMMUTABLE)) != 0 { names.append("schg") }
+            if !names.isEmpty {
+                found.append(EligibilityLockedFile(path: path, flags: names.joined(separator: ",")))
+            }
+        }
+        return found
     }
 
     static func readAppleCDNSpeedupState() -> AppleCDNSpeedupState {
@@ -2322,8 +2378,9 @@ enum ScenarioEvaluator {
         let hardwareOK = s.isAppleSilicon
         let osOK = s.supportsAppleIntelligenceOS
         let regionOK = s.regionClass.isHardwareRegionReady && !s.eligibility.isDeviceRegionBlockedByEligibility
+        let eligLocksClear = s.eligibilityLockedFiles.isEmpty
         let gmReadyOrAbsent = s.eligibility.greymatter?.isEligible ?? true
-        let step1OK = hardwareOK && osOK && regionOK && !s.amfiBypassDetected
+        let step1OK = hardwareOK && osOK && regionOK && eligLocksClear && !s.amfiBypassDetected
 
         // Step 2: Outer App Store/Billing account + language
         // Live eligibility.plist truth: GREYMATTER (Apple Intelligence core) accepts Chinese, Japanese, etc. on macOS 15.4+ (status==3),
@@ -2393,6 +2450,18 @@ enum ScenarioEvaluator {
                 value: L("含 amfi_get_out_of_my_way=1（破坏 PCC）", ja: "amfi_get_out_of_my_way=1 を検出（PCC が動作不可）"),
                 status: .fail,
                 hint: L("必须移除该 boot-args，否则端侧 AI 可用但云端 Siri 必报错。", ja: "この boot-args を削除しないと、オンデバイス AI は動いてもクラウド Siri（PCC）が必ず失敗します。")
+            ))
+        }
+        if !s.eligibilityLockedFiles.isEmpty {
+            let hasSystemLock = s.eligibilityLockedFiles.contains(where: \.isSystemImmutable)
+            let lockNames = s.eligibilityLockedFiles.map { URL(fileURLWithPath: $0.path).lastPathComponent + "(\($0.flags))" }.joined(separator: ", ")
+            step1Checks.append(ScenarioCheckItem(
+                title: L("旧方案资格文件锁", ja: "旧方式の資格ファイルロック"),
+                value: L("检测到 \(s.eligibilityLockedFiles.count) 处只读锁：\(lockNames)", ja: "\(s.eligibilityLockedFiles.count) 件のロックを検出：\(lockNames)"),
+                status: .fail,
+                hint: hasSystemLock
+                    ? L("检测到系统级 schg 锁，需在关闭 SIP 或恢复模式下用 chflags noschg 解除后，eligibilityd 才能重新写入资格。", ja: "システム保護ロック（schg）が検出されました。SIP 無効状態またはリカバリモードで chflags noschg を実行して解除する必要があります。")
+                    : L("旧版改 eligibility.plist 教程遗留的 uchg 锁会阻止 eligibilityd 写入更新，点击「一键解锁旧锁并刷新资格」即可解除。", ja: "旧手順で eligibility.plist に残った uchg ロックが eligibilityd の更新を妨げています。「ロック解除して資格を更新」で解除できます。")
             ))
         }
         if s.regionClass.isChinaMainland {
@@ -2528,6 +2597,12 @@ enum ScenarioEvaluator {
             if !hardwareOK { return L("当前为 Intel 机型，Apple 智能仅支持 Apple Silicon（M1+）", ja: "Intel Mac のため、Apple Intelligence は Apple シリコン（M1 以降）専用です") }
             if !osOK { return L("当前系统为 macOS \(s.osMajorVersion).\(s.osMinorVersion)，低于 Apple 智能最低要求（macOS 15.1+）", ja: "現在の macOS \(s.osMajorVersion).\(s.osMinorVersion) は Apple Intelligence の最低要件（macOS 15.1 以降）を満たしていません") }
             if s.amfiBypassDetected { return L("启动参数含 AMFI 绕过项，会直接破坏云端 PCC", ja: "起動引数に AMFI 回避フラグが含まれており、クラウド PCC が動作しません") }
+            if !eligLocksClear {
+                let hasSchg = s.eligibilityLockedFiles.contains(where: \.isSystemImmutable)
+                return hasSchg
+                    ? L("旧方案给 eligibility 资格文件加了 schg 系统锁，导致 eligibilityd 无法写入更新；请先解除锁定再刷新", ja: "旧方式により eligibility ファイルへ schg ロックが設定されており更新できません。ロックを解除してから再更新してください")
+                    : L("旧方案给 eligibility.plist 加了 uchg 只读锁，导致资格无法刷新；点击一键解锁旧锁并刷新即可", ja: "旧方式の uchg ロックが eligibility.plist に残っているため更新できません。ワンクリックでロック解除＆更新してください")
+            }
             if !regionOK { return L("国行 CH/A 设备被系统资格门拦截，需通过内置组件伪装区码", ja: "中国本土版 CH/A はシステム制限の対象のため、内蔵コンポーネントで地域コードを偽装する必要があります") }
             if !gmReadyOrAbsent, let gm = s.eligibility.greymatter {
                 return L("eligibilityd 资格尚未就绪（GREYMATTER answer=\(gm.answer)），请刷新 AI 资格或重启 Mac", ja: "eligibilityd の資格が未完了です（GREYMATTER answer=\(gm.answer)）。資格を更新するか Mac を再起動してください")
@@ -3336,6 +3411,7 @@ enum CompanionPromptGenerator {
         - Language & Locale: PrimaryLanguage=\(s.primaryLanguage) | AppleLocale=\(s.localeIdentifier) (region=\(s.systemRegionCode))
         - Account Regions (eligibility_inputs): AppStore=\(storeCC) | iCloud=\(iCloudCC) | LocationSetter=\(setter) | linwoodAvailability=\(linwoodVal)
         - Eligibility: \(eligLine)
+        - EligibilityLocks: \(s.eligibilityLockedFiles.isEmpty ? "none" : s.eligibilityLockedFiles.map(\.shortDisplay).joined(separator: ", "))
         - Proxy: \(p.proxyMode.label) | Client=\(s.detectedProxyAppName ?? "unknown") | Fake-IP=\(p.fakeIPDetected ? "yes" : "no") | IPv6Leak=\(p.ipv6BypassRisk) | MITM=\(mitmText)
         - Proxy Cleanliness: \(cleanSummary)
         - Apple Model CDN (updates.cdn-apple.com): \(cdnSummary)

@@ -147,6 +147,71 @@ refresh_ai(){
   /bin/bash "$LOADER_SRC" --refresh-only
 }
 
+unlock_elig_files(){
+  local f fl unlocked=0 failed=0
+  for f in $ELIG_FILES; do
+    [ -e "$f" ] || continue
+    if [ -L "$f" ] || [ ! -f "$f" ]; then
+      die "拒绝解除非普通文件或符号链接的锁定: $f"
+    fi
+    fl="$(stat -f %Sf "$f" 2>/dev/null)"
+    case "$fl" in
+      *schg*)
+        warn "检测到系统不可变锁 (schg): $f ($fl)"
+        if /usr/bin/chflags noschg "$f" 2>/dev/null; then
+          unlocked=$((unlocked + 1))
+        else
+          err "无法解除 schg 锁（通常受 SIP 保护，需在恢复模式或关闭 SIP 后解除）: $f"
+          failed=1
+        fi
+        ;;
+    esac
+    fl="$(stat -f %Sf "$f" 2>/dev/null)"
+    case "$fl" in
+      *uchg*)
+        info "解除旧方案只读锁 (uchg): $f"
+        if /usr/bin/chflags nouchg "$f" 2>/dev/null; then
+          unlocked=$((unlocked + 1))
+        else
+          err "解除 uchg 锁失败: $f"
+          failed=1
+        fi
+        ;;
+    esac
+  done
+  [ "$failed" = 0 ] || return 1
+  local remain; remain="$(elig_locked_files)"
+  if [ -n "$remain" ]; then
+    err "仍有资格文件处于锁定状态:"
+    printf '%s\n' "$remain" | sed 's/^/  /'
+    return 1
+  fi
+  if [ "$unlocked" -gt 0 ]; then
+    ok "已解除 $unlocked 处旧方案 eligibility 资格文件锁"
+  else
+    info "未发现需要解除的 eligibility 资格文件锁"
+  fi
+}
+
+do_unlock_refresh(){
+  banner
+  unlock_elig_files || return 1
+  if region_is_LL; then
+    local rc=0
+    refresh_ai || rc=$?
+    do_status quiet
+    [ "$rc" = 0 ] || { err "本次资格刷新未验证成功，请检查上面的原始错误。"; return "$rc"; }
+    [ "$(greymatter)" = 4 ] || { warn "资格已重新计算，但尚未通过；请检查 diagnose 的逐项输入。"; return 2; }
+    ok "GREYMATTER=4，资格已通过（PCC 需单独验证）"
+  else
+    local rc=0
+    refresh_ai || rc=$?
+    [ "$rc" = 0 ] || { err "本次资格刷新未验证成功，请检查上面的原始错误。"; return "$rc"; }
+    [ "$(greymatter)" = 4 ] || { warn "资格已重新计算，但尚未通过（region=$(region_label)）；如为国行机型请先安装 RegionSpoof。"; return 2; }
+    ok "GREYMATTER=4，资格已通过"
+  fi
+}
+
 do_refresh(){
   banner
   region_is_LL || die "region 尚未变为 LL/A，请先检查 kext：sudo ./install.sh diagnose"
@@ -517,7 +582,8 @@ case "${1:-install}" in
   uninstall|remove) do_uninstall ;;
   status|verify|doctor) do_status ;;
   refresh)        do_refresh ;;
+  unlock-refresh) do_unlock_refresh ;;
   diagnose|report|log) do_diagnose ;;
   pcc|cloud) shift; exec "$PCC_DIAG" "$@" ;;
-  *) echo "用法: sudo $0 [install|status|refresh|diagnose|pcc|uninstall]"; exit 1 ;;
+  *) echo "用法: sudo $0 [install|status|refresh|unlock-refresh|diagnose|pcc|uninstall]"; exit 1 ;;
 esac

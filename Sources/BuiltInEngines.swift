@@ -324,6 +324,7 @@ enum BuiltInLocationRunner {
 enum RegionSpoofCommand: String, Equatable {
     case install
     case refresh
+    case unlockAndRefresh
     case uninstall
     case status
     case pcc
@@ -332,6 +333,7 @@ enum RegionSpoofCommand: String, Equatable {
         switch self {
         case .install: return []
         case .refresh: return ["refresh"]
+        case .unlockAndRefresh: return ["unlock-refresh"]
         case .uninstall: return ["uninstall"]
         case .status: return ["status"]
         case .pcc: return ["pcc"]
@@ -344,6 +346,7 @@ enum RegionSpoofOutcome: Equatable {
     case needsPrivacyApproval(summary: String, log: String)
     case needsRecoveryMode(summary: String, log: String)
     case needsReboot(summary: String, log: String)
+    case needsEligibilityUnlock(summary: String, lockedFiles: [String], hasSystemImmutable: Bool, log: String)
     case cancelled
     case failed(message: String, log: String)
 }
@@ -351,6 +354,27 @@ enum RegionSpoofOutcome: Equatable {
 enum RegionSpoofParser {
     static func stripANSI(_ raw: String) -> String {
         raw.replacingOccurrences(of: #"\u{001B}\[[0-9;]*[A-Za-z]"#, with: "", options: .regularExpression)
+    }
+
+    static func extractLockedEligibilityFiles(from log: String) -> (paths: [String], hasSystemImmutable: Bool) {
+        var paths: [String] = []
+        var hasSchg = false
+        for rawLine in log.split(whereSeparator: \.isNewline) {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let range = line.range(of: #"/private/var/db/(?:eligibilityd|os_eligibility)/[^\s(]+"#, options: .regularExpression) else {
+                continue
+            }
+            let path = String(line[range])
+            if line.contains("uchg") || line.contains("schg") {
+                if !paths.contains(path) {
+                    paths.append(path)
+                }
+                if line.contains("schg") {
+                    hasSchg = true
+                }
+            }
+        }
+        return (paths, hasSchg)
     }
 
     static func classify(command: RegionSpoofCommand, exitCode: Int32, rawOutput: String) -> RegionSpoofOutcome {
@@ -370,6 +394,36 @@ enum RegionSpoofParser {
                 )
             }
             return .failed(message: BuiltInLocationRunner.cleanOSAScriptError(log), log: log)
+        }
+
+        if log.contains("FAILED: eligibility files are locked")
+            || log.contains("资格文件被 uchg/schg 锁定")
+            || log.contains("无法解除 schg 锁")
+            || log.contains("仍有资格文件处于锁定状态")
+        {
+            let extracted = extractLockedEligibilityFiles(from: log)
+            let filesListText = extracted.paths.isEmpty
+                ? "/private/var/db/eligibilityd/eligibility.plist"
+                : extracted.paths.joined(separator: "\n")
+            let hasSys = extracted.hasSystemImmutable || log.contains("无法解除 schg 锁")
+            let summary: String
+            if hasSys {
+                summary = L(
+                    "检测到旧教程给 Apple 智能资格文件加了系统级不可变锁（schg），导致 eligibilityd 无法写入新资格：\n\n\(filesListText)\n\n请先关闭 SIP 或在恢复模式解锁后重试，可点击下方复制解锁命令。",
+                    ja: "旧手順により Apple Intelligence 資格ファイルへシステム保護ロック（schg）が設定されており、eligibilityd が更新できません：\n\n\(filesListText)\n\nSIP 無効状態またはリカバリモードでロックを解除してから再試行してください。"
+                )
+            } else {
+                summary = L(
+                    "检测到旧方案曾给 Apple 智能资格文件加过只读锁（uchg），导致 eligibilityd 无法写入刷新：\n\n\(filesListText)\n\n可直接点击下方「一键解锁并刷新资格」（仅对上述官方资格路径执行 chflags nouchg）后继续。",
+                    ja: "旧方式により Apple Intelligence 資格ファイルに読み取り専用ロック（uchg）が残っており、更新に失敗しました：\n\n\(filesListText)\n\n下の「ロック解除して更新」から対象ファイルのみ chflags nouchg で解除して続行できます。"
+                )
+            }
+            return .needsEligibilityUnlock(
+                summary: summary,
+                lockedFiles: extracted.paths,
+                hasSystemImmutable: hasSys,
+                log: log
+            )
         }
 
         if log.contains("本地启动策略未允许第三方 kext")
@@ -532,6 +586,8 @@ enum BuiltInRegionSpoofRunner {
                 promptText = L("Mac外区伴侣需要管理员权限以卸载国行区码伪装扩展（RegionSpoof）。", ja: "MacOverseas は地域コード偽装拡張（RegionSpoof）をアンインストールするため管理者権限を必要とします。")
             case .refresh:
                 promptText = L("Mac外区伴侣需要管理员权限以刷新本机 Apple 智能资格缓存。", ja: "MacOverseas は Apple Intelligence 資格キャッシュを更新するため管理者権限を必要とします。")
+            case .unlockAndRefresh:
+                promptText = L("Mac外区伴侣需要管理员权限以解除旧方案遗留的 eligibility.plist 只读锁（chflags nouchg）并刷新 Apple 智能资格缓存。", ja: "MacOverseas は旧方式の eligibility.plist ロック（chflags nouchg）を解除して Apple Intelligence 資格キャッシュを更新するため管理者権限を必要とします。")
             default:
                 promptText = L("Mac外区伴侣需要管理员权限以安装并加载内置国行区码解锁组件（RegionSpoof）。", ja: "MacOverseas は地域コード解除コンポーネント（RegionSpoof）をインストールするため管理者権限を必要とします。")
             }
