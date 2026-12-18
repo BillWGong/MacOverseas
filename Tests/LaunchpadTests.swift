@@ -1068,6 +1068,63 @@ import QuartzCore
         precondition(app.overlay != nil && findButton("保存并热更新", inside: app.overlay!.body) != nil && findButton("停用并彻底清理", inside: app.overlay!.body) != nil, "Installed QwenBridge tile must open hot-reload & full uninstall modal")
         click("关闭")
 
+        // Healthy QwenBridge + System Settings Qwen disabled -> orange 待开千问 status + direct Siri Settings guidance across tile, ChatGPT step, modal & outcome notice
+        let qwenBridgedDisabledSnap = makeSnapshot(
+            region: .chinaMainland(code: "CH/A"),
+            kextDisabled: false,
+            eligibility: qwenCHLocked.eligibility,
+            qwenBridge: healthyBridge,
+            systemQwenExtension: .disabled
+        )
+        let qwenBridgedEnabledSnap = makeSnapshot(
+            region: .chinaMainland(code: "CH/A"),
+            kextDisabled: false,
+            eligibility: qwenCHLocked.eligibility,
+            qwenBridge: healthyBridge,
+            systemQwenExtension: .enabled
+        )
+        precondition(
+            LaunchpadState(snapshot: qwenBridgedEnabledSnap, manualConfirmed: []).status(for: .chatgptExtension) == .available,
+            "enabled System Qwen with healthy bridge must satisfy ChatGPT tile even with empty manualConfirmed"
+        )
+
+        app.apply(snapshot: qwenBridgedDisabledSnap, confirmed: ["gpt.step2"])
+        rootView.layoutSubtreeIfNeeded()
+        precondition(tiles[2].status == .bridgeNeedsQwen && tiles[2].status?.label == "待开千问", "running bridge with disabled System Qwen must show orange 待开千问 status")
+        precondition(app.state?.status(for: .chatgptExtension) == .remaining(1), "ChatGPT tile must remain 1-step pending when System Qwen is disabled")
+
+        // Clicking ChatGPT tile directly guides to System Settings -> Qwen instead of showing the 3-card chooser
+        tiles[1].performClick(nil)
+        precondition(app.overlay != nil && findButton("打开 Siri 设置去开千问", inside: app.overlay!.body) != nil, "ChatGPT tile must open direct Siri Settings Qwen guidance when bridge is already running")
+        click("关闭")
+
+        // Clicking QwenBridge tile shows orange reminder + inline 打开 Siri 设置 button without truncation
+        tiles[2].performClick(nil)
+        precondition(app.overlay != nil, "bridgeNeedsQwen tile must still open QwenBridge modal")
+        let zhInlineSiriBtn = findButton("打开 Siri 设置", inside: app.overlay!.body)
+        precondition(zhInlineSiriBtn != nil, "QwenBridge modal must expose inline 打开 Siri 设置 button when System Qwen is disabled")
+        let disabledModalFields = collectSubviews(of: NSTextField.self, inside: app.overlay!.body)
+        if let warnSub = disabledModalFields.first(where: { $0.stringValue.contains("还差 1 步") }) {
+            let neededW = ceil(warnSub.sizeThatFits(NSSize(width: 2000, height: 24)).width)
+            precondition(neededW <= warnSub.frame.width + 2, "zh disabled-Qwen modal subtitle truncated: \(neededW) > \(warnSub.frame.width)")
+        } else {
+            fatalError("expected orange disabled-Qwen subtitle inside QwenBridge modal")
+        }
+        click("关闭")
+
+        // Outcome modal when System Qwen is disabled promotes orange final-step guidance with non-truncated primary & secondary buttons
+        app.presentQwenBridgeOutcome(.installed(detail: "桥接已启动"), isUpdate: false, qwenExtensionState: .disabled)
+        precondition(app.overlay != nil, "disabled-Qwen outcome notice must open")
+        let zhGoQwenBtn = findButton("打开 Siri 设置开千问", inside: app.overlay!.body)
+        let zhRefBtn = findButton("我已开启，刷新", inside: app.overlay!.body)
+        precondition(zhGoQwenBtn != nil && zhRefBtn != nil, "disabled-Qwen outcome notice must show primary 打开 Siri 设置开千问 and secondary 我已开启，刷新")
+        for b in [zhGoQwenBtn!, zhRefBtn!] {
+            let font = b.font ?? NSFont.systemFont(ofSize: 13, weight: .medium)
+            let tw = ceil((b.title as NSString).size(withAttributes: [.font: font]).width)
+            precondition(tw <= b.frame.width - 14, "zh outcome button truncated: '\(b.title)' \(tw)px > \(b.frame.width - 14)px")
+        }
+        click("关闭")
+
         // Japanese localization + header geometry check + QwenBridge 27.3+ tile & Recovery button
         app.apply(snapshot: qwenCHLocked, confirmed: ["gpt.step2"])
         click("中/日")
@@ -1096,6 +1153,31 @@ import QuartzCore
         tiles[2].performClick(nil)
         precondition(app.overlay != nil && findButton("保存して反映", inside: app.overlay!.body) != nil && findButton("停止・完全削除", inside: app.overlay!.body) != nil, "Japanese QwenBridge modal buttons must be localized")
         precondition(findButton("中継 API へ", inside: app.overlay!.body) != nil, "Japanese QwenBridge modal must localize relay switch button")
+        click("閉じる")
+
+        // Japanese disabled-Qwen guidance check (tile status, modal inline button, outcome notice)
+        app.apply(snapshot: qwenBridgedDisabledSnap, confirmed: ["gpt.step2"])
+        rootView.layoutSubtreeIfNeeded()
+        precondition(tiles[2].status == .bridgeNeedsQwen && tiles[2].status?.label == "Qwen 未有効", "Japanese disabled-Qwen tile status must be Qwen 未有効")
+        tiles[2].performClick(nil)
+        precondition(app.overlay != nil && findButton("Siri 設定を開く", inside: app.overlay!.body) != nil, "Japanese QwenBridge modal must show inline Siri 設定を開く button when Qwen is disabled")
+        let jaDisabledFields = collectSubviews(of: NSTextField.self, inside: app.overlay!.body)
+        if let jaWarnSub = jaDisabledFields.first(where: { $0.stringValue.contains("あと 1 歩") }) {
+            let neededW = ceil(jaWarnSub.sizeThatFits(NSSize(width: 2000, height: 24)).width)
+            precondition(neededW <= jaWarnSub.frame.width + 2, "ja disabled-Qwen modal subtitle truncated: \(neededW) > \(jaWarnSub.frame.width)")
+        } else {
+            fatalError("expected Japanese orange disabled-Qwen subtitle inside QwenBridge modal")
+        }
+        click("閉じる")
+        app.presentQwenBridgeOutcome(.installed(detail: "ok"), isUpdate: false, qwenExtensionState: .disabled)
+        let jaGoQwenBtn = findButton("Siri 設定を開く", inside: app.overlay!.body)
+        let jaRefBtn = findButton("有効化済み・再診断", inside: app.overlay!.body)
+        precondition(jaGoQwenBtn != nil && jaRefBtn != nil, "Japanese disabled-Qwen outcome notice must localize both buttons")
+        for b in [jaGoQwenBtn!, jaRefBtn!] {
+            let font = b.font ?? NSFont.systemFont(ofSize: 13, weight: .medium)
+            let tw = ceil((b.title as NSString).size(withAttributes: [.font: font]).width)
+            precondition(tw <= b.frame.width - 14, "ja outcome button truncated: '\(b.title)' \(tw)px > \(b.frame.width - 14)px")
+        }
         click("閉じる")
         let jaPortConflict = BuiltInQwenBridgeRunner.parseOutput(
             command: "install",

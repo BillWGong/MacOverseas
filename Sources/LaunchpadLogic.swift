@@ -56,6 +56,7 @@ enum LaunchTileStatus: Equatable {
     case unsupported
     case recovery
     case bridgeRunning
+    case bridgeNeedsQwen
     case bridgeStopped
     case bridgeReady
     case bridgeOSOnly
@@ -70,6 +71,7 @@ enum LaunchTileStatus: Equatable {
         case .unsupported: return L("暂不支持", ja: "非対応")
         case .recovery: return L("一键还原", ja: "ワンクリック復元")
         case .bridgeRunning: return L("运行中", ja: "稼働中")
+        case .bridgeNeedsQwen: return L("待开千问", ja: "Qwen 未有効")
         case .bridgeStopped: return L("未运行", ja: "停止中")
         case .bridgeReady: return L("免 SIP 可用", ja: "SIP 不要")
         case .bridgeOSOnly: return L("27.3 专有", ja: "27.3 専用")
@@ -142,7 +144,11 @@ struct LaunchpadState {
             return status(for: scenario)
         }
         let qb = snapshot.qwenBridge
-        if qb.running { return .bridgeRunning }
+        if qb.running {
+            if !qb.certTrusted || !qb.hostsActive { return .bridgeStopped }
+            if snapshot.systemQwenExtension == .disabled { return .bridgeNeedsQwen }
+            return .bridgeRunning
+        }
         if qb.installed { return .bridgeStopped }
         if snapshot.isEligibleForQwenBridgeUI { return .bridgeReady }
         if !snapshot.isAppleSilicon || (!snapshot.supportsChinaAITrackOS && !snapshot.eligibility.isChinaAITrackActive) {
@@ -399,6 +405,15 @@ struct LaunchpadState {
             )
 
         case "gpt.step2":
+            if snapshot.isChinaAITrackBlockingChatGPT && snapshot.qwenBridge.isHealthy {
+                return LaunchNextAction(
+                    summary: L("本地桥接已在运行，打开「系统设置 → Apple 智能与 Siri → 扩展 → 千问」，开启「使用千问」并登录即可生效。", ja: "ローカルブリッジは稼働中です。「システム設定 → Apple Intelligence と Siri → 拡張機能 → Qwen」で「Qwen を使用」をオンにしてサインインしてください。"),
+                    buttonLabel: L("打开 Siri 设置去开千问", ja: "Siri 設定で Qwen を開く"),
+                    destination: .settings(url: siriURL),
+                    canRefreshPCC: true,
+                    canCopyProxyAI: false
+                )
+            }
             return LaunchNextAction(
                 summary: L("打开系统设置启用「使用 ChatGPT」（如报不可用，临时全局关开一次开关即可）。", ja: "システム設定で「ChatGPT を使用」をオンにします（利用不可と出たら一時的に Global でオフ→オン）。"),
                 buttonLabel: L("打开 Siri 与 ChatGPT 设置", ja: "Siri・ChatGPT 設定を開く"),

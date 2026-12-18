@@ -385,7 +385,7 @@ final class LaunchTileButton: NSButton {
         let color: NSColor
         switch next {
         case .available, .bridgeRunning: (symbol, color) = ("checkmark", .systemGreen)
-        case .remaining, .confirm, .bridgeStopped: (symbol, color) = ("circle.fill", .systemOrange)
+        case .remaining, .confirm, .bridgeStopped, .bridgeNeedsQwen: (symbol, color) = ("circle.fill", .systemOrange)
         case .checking: (symbol, color) = ("ellipsis", .secondaryLabelColor)
         case .unsupported, .bridgeOSOnly: (symbol, color) = ("minus.circle", .secondaryLabelColor)
         case .bridgeNotNeeded: (symbol, color) = ("checkmark", .secondaryLabelColor)

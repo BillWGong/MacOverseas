@@ -178,7 +178,10 @@ qTest("1. Constrained RSA-2048 CA shreds ca.key and enforces X.509 nameConstrain
     }
     qExpect(!certText.contains("apple.com"), "CA must never list apple.com")
 
-    // Load PKCS#12 identity and verify SecTrust evaluates true ONLY for the 3 Qwen hosts
+    // Load PKCS#12 identity in memory (kSecImportToMemoryOnly on macOS 15+) and verify:
+    // (a) SecKeyCreateSignature succeeds (regression guard against -25308 Keychain ACL errors after upgrade),
+    // (b) leaf cert is NOT written into user/system keychains,
+    // (c) SecTrust evaluates true ONLY for the 3 Qwen hosts.
     loadedIdentity = try QwenBridgeCertTool.loadSecIdentity(
         p12Path: generatedMaterial.leafP12Path,
         passphrase: generatedMaterial.p12Passphrase
@@ -186,7 +189,63 @@ qTest("1. Constrained RSA-2048 CA shreds ca.key and enforces X.509 nameConstrain
     var leafCertOpt: SecCertificate?
     qExpect(SecIdentityCopyCertificate(loadedIdentity, &leafCertOpt) == errSecSuccess, "SecIdentityCopyCertificate must succeed")
     let leafCert = leafCertOpt!
+    let leafSHA1 = QwenBridgeTrustTool.sha1Hex(of: leafCert)
+    qExpect(leafSHA1.count == 40, "leaf SHA-1 must be 40 hex chars")
+
+    var privKeyOpt: SecKey?
+    qExpect(SecIdentityCopyPrivateKey(loadedIdentity, &privKeyOpt) == errSecSuccess && privKeyOpt != nil, "SecIdentityCopyPrivateKey must succeed")
+    var signErr: Unmanaged<CFError>?
+    let sampleSig = SecKeyCreateSignature(
+        privKeyOpt!,
+        .rsaSignatureMessagePKCS1v15SHA256,
+        Data("macoverseas-tls-handshake-signing-check".utf8) as CFData,
+        &signErr
+    )
+    qExpect(sampleSig != nil && signErr == nil, "In-memory leaf private key must sign cleanly without -25308 errSecInteractionNotAllowed (err=\(String(describing: signErr?.takeRetainedValue())))")
+
+    if #available(macOS 15.0, *) {
+        var kcItems: CFTypeRef?
+        let kcStatus = SecItemCopyMatching([
+            kSecClass as String: kSecClassCertificate,
+            kSecMatchLimit as String: kSecMatchLimitAll,
+            kSecReturnRef as String: true,
+        ] as CFDictionary, &kcItems)
+        if kcStatus == errSecSuccess, let certs = kcItems as? [SecCertificate] {
+            let leaked = certs.contains { QwenBridgeTrustTool.sha1Hex(of: $0) == leafSHA1 }
+            qExpect(!leaked, "kSecImportToMemoryOnly must NOT persist generated leaf cert into Keychain (leaked SHA1=\(leafSHA1))")
+        }
+    }
+
     loadedCACert = loadCertificate(fromPEMPath: generatedMaterial.caCertPath)!
+
+    // Verify extractMacOverseasLeafCertSHA1s targets ONLY MacOverseas-issued leaf certs (ignores CA cert & unrelated CAs)
+    let leafPEM = "-----BEGIN CERTIFICATE-----\n" + (SecCertificateCopyData(leafCert) as Data).base64EncodedString(options: [.lineLength64Characters, .endLineWithLineFeed]) + "\n-----END CERTIFICATE-----\n"
+    let caPEM = try String(contentsOfFile: generatedMaterial.caCertPath, encoding: .utf8)
+    let foreignCertPath = tmpCertDir.appendingPathComponent("foreign.crt").path
+    let foreignKeyPath = tmpCertDir.appendingPathComponent("foreign.key").path
+    let foreignProc = Process()
+    foreignProc.executableURL = URL(fileURLWithPath: "/usr/bin/openssl")
+    foreignProc.arguments = [
+        "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-sha256", "-days", "1",
+        "-subj", "/CN=prod-yabuli.qianwen.com/O=Unrelated Third Party CA",
+        "-keyout", foreignKeyPath, "-out", foreignCertPath,
+    ]
+    foreignProc.standardOutput = Pipe()
+    foreignProc.standardError = Pipe()
+    try foreignProc.run()
+    foreignProc.waitUntilExit()
+    qExpect(foreignProc.terminationStatus == 0, "foreign self-signed test cert generation must succeed")
+    let foreignPEM = try String(contentsOfFile: foreignCertPath, encoding: .utf8)
+    let combinedFindOutput = """
+    SHA-1 hash: \(generatedMaterial.caSHA1Hex)
+    \(caPEM)
+    SHA-1 hash: \(leafSHA1)
+    \(leafPEM)
+    SHA-1 hash: 0000000000000000000000000000000000000000
+    \(foreignPEM)
+    """
+    let matchedLeafSHA1s = QwenBridgeCertTool.extractMacOverseasLeafCertSHA1s(fromSecurityFindOutput: combinedFindOutput)
+    qExpect(matchedLeafSHA1s == [leafSHA1], "extractMacOverseasLeafCertSHA1s must return ONLY our MacOverseas leaf cert SHA-1 (got \(matchedLeafSHA1s), expected [\(leafSHA1)])")
 
     for host in QwenBridgeConstants.allowedHosts {
         qExpect(evaluateTLSChain(leaf: leafCert, ca: loadedCACert, host: host), "SecTrust must accept \(host)")

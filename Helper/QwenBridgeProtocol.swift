@@ -344,6 +344,10 @@ struct QwenBridgePublicStatus: Codable, Equatable {
     var systemPrompt: String
     var updatedAt: TimeInterval
 
+    var isHealthy: Bool {
+        installed && running && hostsActive && certTrusted
+    }
+
     static let notInstalled = QwenBridgePublicStatus(
         installed: false,
         running: false,
@@ -546,7 +550,13 @@ enum QwenBridgeCertTool {
     static func loadSecIdentity(p12Path: String, passphrase: String) throws -> SecIdentity {
         let data = try Data(contentsOf: URL(fileURLWithPath: p12Path))
         var rawItems: CFArray?
-        let options: [String: Any] = [kSecImportExportPassphrase as String: passphrase]
+        var options: [String: Any] = [kSecImportExportPassphrase as String: passphrase]
+        if #available(macOS 15.0, *) {
+            // Keep leaf identity strictly in process memory so the root LaunchDaemon never writes
+            // the leaf private key into System.keychain (where an ACL pinned to an earlier ad-hoc
+            // binary's CDHash causes -25308 errSecInteractionNotAllowed on TLS signing after upgrade).
+            options[kSecImportToMemoryOnly as String] = kCFBooleanTrue
+        }
         let status = SecPKCS12Import(data as CFData, options as CFDictionary, &rawItems)
         guard status == errSecSuccess,
               let items = rawItems as? [[String: Any]],
@@ -555,6 +565,41 @@ enum QwenBridgeCertTool {
             throw QwenBridgeCertError.invalidMaterial("SecPKCS12Import failed (OSStatus \(status))")
         }
         return (identityObj as! SecIdentity)
+    }
+
+    /// Parses `security find-certificate -a -Z -c prod-yabuli.qianwen.com -p` output and returns
+    /// ONLY SHA-1 fingerprints of leaf certificates issued by MacOverseas's own constrained CA,
+    /// so legacy polluted leaf certs/keys can be purged from System.keychain safely.
+    static func extractMacOverseasLeafCertSHA1s(fromSecurityFindOutput output: String) -> [String] {
+        let beginMarker = "-----BEGIN CERTIFICATE-----"
+        let endMarker = "-----END CERTIFICATE-----"
+        var result: [String] = []
+        var cursor = output.startIndex
+
+        while let startRange = output.range(of: beginMarker, range: cursor..<output.endIndex),
+              let endRange = output.range(of: endMarker, range: startRange.upperBound..<output.endIndex) {
+            let pemBody = String(output[startRange.upperBound..<endRange.lowerBound])
+                .components(separatedBy: .whitespacesAndNewlines)
+                .joined()
+            cursor = endRange.upperBound
+            guard let der = Data(base64Encoded: pemBody),
+                  let cert = SecCertificateCreateWithData(nil, der as CFData) else { continue }
+
+            var cnRef: CFString?
+            guard SecCertificateCopyCommonName(cert, &cnRef) == errSecSuccess,
+                  (cnRef as String?)?.lowercased() == QwenBridgeConstants.siriHost else { continue }
+
+            let issuerData = (SecCertificateCopyNormalizedIssuerSequence(cert) as Data?) ?? Data()
+            let issuerASCII = String(decoding: issuerData, as: UTF8.self).lowercased()
+            guard issuerASCII.contains("macoverseas qwenbridge local ca")
+                    || issuerASCII.contains("macoverseas local constrained ca") else { continue }
+
+            let sha1 = QwenBridgeTrustTool.sha1Hex(of: cert)
+            if sha1.count == 40 && !result.contains(sha1) {
+                result.append(sha1)
+            }
+        }
+        return result
     }
 
     @discardableResult

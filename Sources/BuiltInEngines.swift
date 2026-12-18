@@ -813,13 +813,13 @@ enum BuiltInQwenBridgeRunner {
         }
         if command == "update-config" || tokens.first == "updated" {
             return .updated(detail: L(
-                "已热更新配置（当前模型：\(model.isEmpty ? "已更新" : model)），无需重启系统，Siri 与写作工具即刻生效。",
-                ja: "設定をホットリロードしました（モデル：\(model.isEmpty ? "更新済み" : model)）。再起動不要で即座に反映されます。"
+                "已更新千问桥接配置（当前模型：\(model.isEmpty ? "已更新" : model)），Siri 与写作工具即刻生效。",
+                ja: "Qwen ブリッジ設定を更新しました（モデル：\(model.isEmpty ? "更新済み" : model)）。Siri と作文ツールへ即座に反映されます。"
             ))
         }
         return .installed(detail: L(
-            "免关 SIP 千问桥接已启动（当前模型：\(model.isEmpty ? "已就绪" : model)）！已签发仅限千问 3 域名的本地 CA 并托管 443 转发；首次使用请确保系统设置中已开启「使用千问」。",
-            ja: "SIP 不要 Qwen ブリッジを起動しました（モデル：\(model.isEmpty ? "準備完了" : model)）。Qwen 3 ドメイン限定のローカル CA を導入済みです。システム設定で「Qwen を使用」がオンになっているか確認してください。"
+            "免关 SIP 千问桥接已启动（当前模型：\(model.isEmpty ? "已就绪" : model)）！已签发仅限千问 3 域名的本地 CA 并托管 443 转发；首次使用请在「系统设置 → Apple 智能与 Siri → 扩展 → 千问」开启「使用千问」并登录。",
+            ja: "SIP 不要 Qwen ブリッジを起動しました（モデル：\(model.isEmpty ? "準備完了" : model)）。初回は「システム設定 → Apple Intelligence と Siri → 拡張機能 → Qwen」で「Qwen を使用」をオンにしてサインインしてください。"
         ))
     }
 

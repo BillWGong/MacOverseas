@@ -5,6 +5,12 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 ## [Unreleased] - 2026-12-18
 
 ### 更新内容
+- **修复免关 SIP 千问桥接升级 Helper 后 TLS 签名报 `-25308` 导致 `oauth2-open.qianwen.com` 无法登录（`ERR_CONNECTION_CLOSED`）的 P0 缺陷，并新增系统设置「使用千问」零 `sudo` 检测与全程引导闭环（中/日双语）**：
+  - **P0 修复（内存加载 `leaf.p12` + 清理旧版钥匙串叶证书）**：`QwenBridgeCertTool.loadSecIdentity` 在 macOS 15+ 启用 `kSecImportToMemoryOnly`，让 root 守护进程完全在进程内存中加载叶证书与私钥而不写入 `/Library/Keychains/System.keychain`，根治覆盖升级 App 替换 ad-hoc 签名 `MacQwenBridgeHelper` 后私钥 ACL 拒签（`-25308` / `CSSMERR_CSP_NO_USER_INTERACTION`）导致千问 OAuth 登录直接断连（`ERR_CONNECTION_CLOSED`）的问题；同步新增 `cleanupLegacyLeafIdentityFromSystemKeychain()`（通过 `extractMacOverseasLeafCertSHA1s` 仅匹配本机 MacOverseas CA 签发的 `prod-yabuli.qianwen.com` 叶证书），在安装/原地升级与卸载时自动清理旧版残留的钥匙串叶证书及孤立私钥。
+  - **零 `sudo` 自动检测系统设置「使用千问」状态并打通全链路引导**：新增 `SystemQwenExtensionState`（`enabled` / `disabled` / `unknown`），零 `sudo` 读取 `com.apple.siri.generativeassistantsettings` 与 `com.apple.generativepartnerservicesettings`，精准识别桥接已运行但系统设置尚未开启/登录「千问」（避免 Siri 卡在「正在处理...」）的场景：
+    - 首页「桥接任何模型 27.3+」瓷砖自动显示橙色 **`待开千问`**（日语 `Qwen 未有効`），配置弹窗副标题橙色提示并提供行内「打开 Siri 设置」快捷按钮；
+    - 首次启用/热更新成功后，若检测到系统千问未开，直接弹出橙色「桥接已启动，还差最后 1 步！」引导并高亮主按钮「打开 Siri 设置开千问」，从系统设置返回后自动复检刷新；
+    - 「ChatGPT 扩展」在桥接健康且系统千问未开时自动切换 `gpt.step2` 为千问专属文案与「打开 Siri 设置去开千问」，单击瓷砖直达引导不再绕 3 卡选择页，并在脱敏体检报告追加 `SystemQwen=<state>`。
 - **重构首页为饱满 `4×2` 8 格启动台（新增斜切 GPT + Claude 官方双半标「桥接任何模型 27.3+」瓷砖 + 保留「ChatGPT 扩展」），将「安全回退（`⌘0`）」独立为顶部主操作栏按钮（中/日双语）**：
   - **饱满 `4×2` 8 格启动台（`152×122`，左右对称 `28px` 留白）**：`Apple 智能`、`ChatGPT 扩展`、`桥接任何模型 27.3+`、`Apple News` / `国际版地图`、`聚焦与天气`、`私密代理`、`TV+ 与媒体`，既保留 `700×396` 窗口的紧凑视觉密度，又采用浅色系 45° 极细斜线切开纯白底黑色官方 OpenAI 半标 + 暖米白底陶土橘官方 Claude 半标的 `512×512` 极简图标作为一级瓷砖入口（日语 `任意モデル橋 27.3+`），与 macOS 原生图标体系视觉完全统一。
   - **「桥接任何模型 27.3+」状态清晰且严格区分系统版本**：新增 `SystemEnvironmentSnapshot.isEligibleForQwenBridgeUI`——27.3+ 中国千问轨显示 `免 SIP 可用` / `运行中` / `未运行` 且单击直达 `560×356` 配置弹窗；非 27.3 或 Intel 机显示 `27.3 专有`（不误触发配置）；27.3 海外轨显示 `外区无需`（不计入未完成待办），并同步移除首页顶部重复的「免 SIP 换大模型」按钮。
@@ -34,6 +40,9 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 - **中/日文项目主页顶部新增 macOS 27.3 测试与即将发版提示**：在 `README.md` 与 `README.ja.md` 顶部醒目位置添加 GitHub `[!NOTE]` 公告横幅，说明作者正在测试 macOS 27.3 相关功能并即将发布新版本。
 
 ### 修改内容
+- `Helper/QwenBridgeProtocol.swift`、`Helper/QwenBridgeMain.swift`（`HIGH-RISK`）：新增 `QwenBridgePublicStatus.isHealthy`、`loadSecIdentity` 启用 macOS 15+ `kSecImportToMemoryOnly`、新增 `extractMacOverseasLeafCertSHA1s(fromSecurityFindOutput:)` 与 `cleanupLegacyLeafIdentityFromSystemKeychain()` 并在 `runInstall` / `runUninstall` 调用。
+- `Sources/CompanionCore.swift`、`Sources/LaunchpadLogic.swift`、`Sources/LaunchpadViews.swift`、`Sources/BuiltInEngines.swift`、`Sources/main.swift`：新增 `SystemQwenExtensionState` 零 `sudo` 解析器与脱敏报告字段、新增 `.bridgeNeedsQwen` 橙色瓷砖状态、升级 `gpt.step2` / `showQwenBridgeModal` / `presentQwenBridgeOutcome` 及返回应用自动复检（`recheckQwenBridgeOnReturn`）中/日双语闭环。
+- `Tests/QwenBridgeTests.swift`、`Tests/main.swift`、`Tests/LaunchpadTests.swift`：新增内存签名 `SecKeyCreateSignature` + 零钥匙串泄漏校验、`extractMacOverseasLeafCertSHA1s` 防误删校验、第 22 项系统千问状态解析与 `gpt.step2` 评估单测，以及中/日双语 `待开千问` 瓷砖、弹窗、结果页与零截断回归单测。
 - `Sources/CompanionCore.swift`、`Sources/LaunchpadLogic.swift`、`Sources/LaunchpadViews.swift`、`Sources/main.swift`、`Resources/icon-multi-ai-bridge.png`、`build.sh`、`Tests/LaunchpadTests.swift`、`AGENTS.md`：新增 `isEligibleForQwenBridgeUI` 严格限定 macOS 27.3+ 中国千问轨与 Apple Silicon；引入 `LaunchpadTileID`（8 格 `4×2`，含由官方 OpenAI + Claude 矢量 SVG 45° 斜切融合生成的 `Resources/icon-multi-ai-bridge.png` 独立 `桥接任何模型 27.3+` / `任意モデル橋 27.3+` 瓷砖及 5 种清晰状态），移除首页顶部重复的 `qwenBridgeHomeButton` 仅保留「安全回退（`⌘0`）」+「交给 AI 全搞定」双按钮；更新 `Tests/LaunchpadTests.swift` 全套 `4×2` 布局、图标加载、27.3+/旧系统/海外/Intel 瓷砖行为及中/日文标题与主操作栏零截断单测并同步 `AGENTS.md`。
 - `Helper/QwenBridgeServer.swift`、`Helper/QwenBridgeMain.swift`、`Tests/QwenBridgeTests.swift`：抽出 `QwenDirectPassthrough.buildUpstreamRequest(_:host:)` 剥离重复 `Content-Length`/`Host` 与逐跳请求头；`runUpdateConfig` 新增 `isInstalledBinaryUpToDate()` 检测并在二进制更新时自动就地升级守护进程；补齐 OAuth `POST`/空体 `GET` 透传序列化回归单测。
 - `Helper/QwenBridgeProtocol.swift`、`Helper/QwenBridgeMain.swift`、`Helper/QwenBridgeLLM.swift`、`Sources/CompanionCore.swift`、`Sources/BuiltInEngines.swift`、`Sources/main.swift`、`Tests/QwenBridgeTests.swift`、`Tests/LaunchpadTests.swift`：新增 `QwenBridgeTrustTool`（纯 Swift SHA-1 校验、`SecTrustSettingsCopyTrustSettings` / `SetTrustSettings` / `RemoveTrustSettings` 封装）与 `ca-public.crt`/`ca-public.sha1` 公开镜像，拆分 `--defer-trust` / `--skip-trust-remove` 避免 `osascript` 无头会话触发 `-60008`；修复 `extractUpstreamErrorObject` 过滤 `NSNull` 并新增 `/models` 自动拉取与分类；升级 `showQwenBridgeModal` 锁定官方 URL、新增「切换中转站」按钮与 `NSComboBox` 模型下拉/自动检测，并补齐回归单测。
@@ -49,6 +58,7 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 - `README.md`、`README.ja.md`：顶部新增双语 `> [!NOTE]` 测试与发版预告横幅（待新版本发布后可直接移除）。
 
 ### 原因与踩坑
+- 真机 macOS 27.3（`26C62`）实测暴露两处叠加根因：（1）旧版 `SecPKCS12Import` 未设 `kSecImportToMemoryOnly`，首次安装时把 `leaf.p12` 私钥写进 `/Library/Keychains/System.keychain` 且 ACL 绑定到首版 ad-hoc 二进制 CDHash；当覆盖升级后 `update-config` 替换了新版 `MacQwenBridgeHelper` 并复用同一 `leaf.p12` 时，`SecPKCS12Import` 撞上 `CSSMERR_DL_INVALID_UNIQUE_INDEX_DATA` 跳过导入并复用旧 ACL 私钥，导致守护进程每次 TLS 握手都在 BoringSSL 触发 `SecKeyCreateSignature failed: -25308 (CSSMERR_CSP_NO_USER_INTERACTION)` 直接断开连接，表现为浏览器登录 `oauth2-open.qianwen.com` 报 `ERR_CONNECTION_CLOSED`。（2）桥接启用后系统设置「使用千问」默认仍关闭（`isEnabled=0`、`com.apple.external.snowflake` `enablementCount=0`），用户直接呼出 Siri 会卡死在「正在处理...」且软件原界面缺乏显性引导，导致连开发者都容易漏掉开启与登录千问的步骤。
 - 实机预览发现：`700×396` 窗口若只摆 6 格 `3×2` 瓷砖会显得空旷，而多色块或重色底图标在 `70×70` 瓷砖尺寸下又容易与旁边清透的 macOS 浅色图标割裂；将「安全回退」提为顶部独立按钮后，把「桥接任何模型 27.3+」（采用纯白/极浅暖米底 45° 极细斜切官方 OpenAI 黑半标 + Claude 陶土橘半标图标）独立成第 3 格并与「ChatGPT 扩展」共同组成满排 `4×2`（8 格），视觉饱满且与原生系统图标无缝融合。
 - 实机 macOS 27.3 登录千问时复现：输入手机号与验证码点登录后，系统 `Anvil` 向 `https://oauth2-open.qianwen.com` 发送带 body 的 `POST` 换取 Token 请求；旧版 `QwenDirectPassthrough.forwardRaw` 复制原始请求头时漏过滤 `content-length` 又追加一行 `Content-Length`，导致阿里 SLB（`alibaba-ga`）按防请求走私策略直接返回 `HTTP/1.1 400 Bad Request`（323 字节 HTML 错误页）；同时旧版 `update-config` 在守护进程存活时仅发 `SIGHUP` 而不检查二进制是否变更，导致升级新版 App 后仍运行旧 Helper。
 - 实机 macOS 27.3 发现两处关键真机坑：（1）`osascript do shell script ... with administrator privileges` 会剥离 Aqua 图形会话，导致 `security add-trusted-cert -d` 内部的 `SecTrustSettingsSetTrustSettings` 被 `com.apple.trust-settings.admin` 拒为 `no user interaction was possible`；且旧版 `ca.sha1` 藏在 `0700` 目录内，非 root 体检无法核验真实信任状态。改为 root 只写 `System.keychain` 与 `0644` 公开证书镜像、GUI 进程在 Aqua 会话中原生调用 `SecTrustSettingsSetTrustSettings` 后彻底根治。（2）OpenAI Responses API 每次成功返回均携带 `"error": null`，Swift `JSONSerialization` 将其解码为非 `nil` 的 `NSNull()`，导致 `if let err = json["error"]` 误报 `上游报错：<null>`。
@@ -59,6 +69,11 @@ All notable changes to **Mac外区伴侣（MacOverseas）** are documented in th
 - 放在 `<div align="center">` 首屏主视觉之前采用 GitHub 原生 `[!NOTE]` 提示框，确保桌面端与移动端均首屏直见、兼容深浅色模式，且不破坏居中头图排版结构。
 
 ### 验证方式
+- 在真机 macOS 27.3（`26C62`）运行 `bash build.sh /tmp/MacOverseas-verify.app` 并验证 `dist/Mac外区伴侣.app` 签名（全程零 `sudo`，未修改宿主机系统配置）：
+  - `rules.json` 同步通过，22/22 `CompanionCore` 与 Swift↔JS 一致性单测通过（含真实 macOS 27.3 `com.apple.siri.generativeassistantsettings` / `com.apple.generativepartnerservicesettings` 各种启用/禁用/残留组合解析）；
+  - 6/6 `QwenBridge` 零 `sudo` 单测全部通过（含 `kSecImportToMemoryOnly` 内存加载后 `SecKeyCreateSignature` 正常签名与零钥匙串泄漏校验、`extractMacOverseasLeafCertSHA1s` 精准忽略 CA 及第三方证书、`127.0.0.1` 临时端口基于内存身份的真实 TLS 1.2+ 7 场景端到端握手通过）；
+  - 全套 Launchpad UI 与中/日双语回归单测通过（含 `待开千问` / `Qwen 未有効`、直达 Siri 设置引导、弹窗行内按钮与结果页零截断检查）；
+  - Universal 2（`x86_64` + `arm64`）主程序与 `MacQwenBridgeHelper` 编译、SHA-256 固化核对与 `codesign --verify --deep --strict --all-architectures` 全部通过。
 - 在真机 macOS 27.3（`26C62`）运行 `bash build.sh /tmp/MacOverseas-verify.app` 与 `SKIP_DMG_LAYOUT=1 bash Tools/package.sh /tmp/MacOverseas-pkg-verify` + `hdiutil verify`：
   - `rules.json` 同步通过，21/21 `CompanionCore` 与 Swift↔JS 一致性单测通过；
   - 6/6 `QwenBridge` 零 `sudo` 单测全部通过（含真实 RSA-2048 `nameConstraints` CA + `ca.key` 粉碎校验 + `SecTrustEvaluateWithError` 放行千问 3 域名并拒绝 `apple.com`、hosts 幂等读写、四格式 LLM 解析、`127.0.0.1` 临时端口真实 TLS 1.2+ 端到端校验、OAuth `POST`/空体 `GET` 上游透传单一 `Content-Length`/`Host` 序列化回归校验，以及 `lsof -F pcn` / macOS 13 & 14+ `netstat -anv` 端口 443 冲突解析与友好服务名映射校验）；

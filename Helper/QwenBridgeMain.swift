@@ -260,6 +260,10 @@ struct MacQwenBridgeHelperCLI {
             }
         }
 
+        // Clean up any legacy leaf cert/key imported into System.keychain by older builds (before
+        // kSecImportToMemoryOnly) so System.keychain stays spotless and never holds stale ACL keys.
+        cleanupLegacyLeafIdentityFromSystemKeychain()
+
         // Write config (0600) & initial status (0644).
         let alreadyTrusted = isCertTrustedInSystemKeychain()
         try writeConfigAndStatus(merged, running: false, pid: nil, hostsActive: false, certTrusted: alreadyTrusted)
@@ -338,6 +342,25 @@ struct MacQwenBridgeHelperCLI {
 
     // MARK: - uninstall
 
+    private static func cleanupLegacyLeafIdentityFromSystemKeychain() {
+        let (code, out) = runShell("/usr/bin/security", [
+            "find-certificate", "-a", "-Z", "-c", QwenBridgeConstants.siriHost, "-p",
+            "/Library/Keychains/System.keychain",
+        ])
+        guard code == 0 else { return }
+        let sha1s = QwenBridgeCertTool.extractMacOverseasLeafCertSHA1s(fromSecurityFindOutput: out)
+        for sha1 in sha1s {
+            let (idCode, _) = runShell("/usr/bin/security", [
+                "delete-identity", "-Z", sha1, "/Library/Keychains/System.keychain",
+            ])
+            if idCode != 0 {
+                _ = runShell("/usr/bin/security", [
+                    "delete-certificate", "-Z", sha1, "/Library/Keychains/System.keychain",
+                ])
+            }
+        }
+    }
+
     private static func revokeExistingCAIfPresent(skipTrustRemove: Bool) {
         let fm = FileManager.default
         if !skipTrustRemove && fm.fileExists(atPath: QwenBridgeConstants.caCertPath) {
@@ -371,7 +394,8 @@ struct MacQwenBridgeHelperCLI {
         }
         flushDNSCache()
 
-        // Revoke and delete ONLY our exact constrained CA from System.keychain.
+        // Revoke and delete ONLY our exact constrained CA and any legacy leaf identity from System.keychain.
+        cleanupLegacyLeafIdentityFromSystemKeychain()
         revokeExistingCAIfPresent(skipTrustRemove: skipTrustRemove)
 
         if fm.fileExists(atPath: QwenBridgeConstants.baseDirectory) {

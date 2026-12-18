@@ -102,7 +102,8 @@ func makeSnapshot(
     ),
     eligibilityLockedFiles: [EligibilityLockedFile] = [],
     probes: NetworkProbeSnapshot = makeProbes(),
-    qwenBridge: QwenBridgePublicStatus = .notInstalled
+    qwenBridge: QwenBridgePublicStatus = .notInstalled,
+    systemQwenExtension: SystemQwenExtensionState = .unknown
 ) -> SystemEnvironmentSnapshot {
     SystemEnvironmentSnapshot(
         hardwareModel: "Mac15,9",
@@ -130,7 +131,8 @@ func makeSnapshot(
         eligibility: eligibility,
         eligibilityLockedFiles: eligibilityLockedFiles,
         probes: probes,
-        qwenBridge: qwenBridge
+        qwenBridge: qwenBridge,
+        systemQwenExtension: systemQwenExtension
     )
 }
 
@@ -1146,6 +1148,93 @@ test("macOS 27.3 Qwen vs ChatGPT track detection (BEMBIDION / FOUNDATION_MODELS 
     // 6. Stale gmsOptedInRegion=CN after BEMBIDION already flipped to 2 -> detected as stale cache waiting on refresh/reboot
     let staleGmsElig = CompanionParsers.parseEligibility(eligibilityData: dataRoW, inputsData: nil, gmsOptedInRegion: "CN")
     expect(staleGmsElig.hasStaleChinaGmsCacheAfterEligibilityCleared && staleGmsElig.isChinaAITrackActive, "stale CN gmsOptedInRegion after eligibility cleared must be caught")
+}
+
+test("System Settings Qwen extension state parser & QwenBridge step2 guidance work accurately (zero sudo)") {
+    // 1. Missing both preference domains -> .unknown
+    expect(
+        CompanionParsers.parseSystemQwenExtensionState(assistantSettings: nil, partnerSettings: nil) == .unknown,
+        "missing both Siri generative extension domains must yield .unknown"
+    )
+
+    // 2. Real macOS 27.3 CH/A state before enabling Qwen: isEnabled=0 + stale unavailable ChatGPT + snowflake enablementCount=0
+    let real273PartnerDisabled: [String: Any] = [
+        "AllLLMUISettings": [
+            "com.apple.openai.chatgpt": ["enablementCount": 1, "unavailable": true],
+            "com.apple.external.snowflake": ["enablementCount": 0, "unavailable": false],
+        ],
+        "isChina": true,
+        "selectedLLMId": "com.apple.openai.chatgpt",
+    ]
+    expect(
+        CompanionParsers.parseSystemQwenExtensionState(assistantSettings: ["isEnabled": false], partnerSettings: real273PartnerDisabled) == .disabled,
+        "real macOS 27.3 disabled Qwen preference dump must resolve to .disabled"
+    )
+    expect(
+        CompanionParsers.parseSystemQwenExtensionState(assistantSettings: ["isEnabled": true], partnerSettings: real273PartnerDisabled) == .disabled,
+        "stale unavailable ChatGPT with snowflake enablementCount=0 must still resolve to .disabled"
+    )
+    expect(
+        CompanionParsers.parseSystemQwenExtensionState(assistantSettings: nil, partnerSettings: real273PartnerDisabled) == .disabled,
+        "partner domain with snowflake enablementCount=0 must resolve to .disabled even without assistant domain"
+    )
+
+    // 3. Enabled & signed-in Qwen on macOS 27.3
+    let real273PartnerEnabled: [String: Any] = [
+        "AllLLMUISettings": [
+            "com.apple.external.snowflake": ["enablementCount": 1, "unavailable": false],
+        ],
+        "isChina": true,
+        "selectedLLMId": "com.apple.external.snowflake",
+    ]
+    expect(
+        CompanionParsers.parseSystemQwenExtensionState(assistantSettings: ["isEnabled": true], partnerSettings: real273PartnerEnabled) == .enabled,
+        "isEnabled=true with selected snowflake & enablementCount>=1 must resolve to .enabled"
+    )
+    expect(
+        CompanionParsers.parseSystemQwenExtensionState(assistantSettings: nil, partnerSettings: real273PartnerEnabled) == .enabled,
+        "partner domain with selected snowflake & enablementCount>=1 resolves to .enabled when assistant domain absent"
+    )
+    expect(
+        CompanionParsers.parseSystemQwenExtensionState(assistantSettings: ["isEnabled": false], partnerSettings: real273PartnerEnabled) == .disabled,
+        "master isEnabled=false overrides partner history and resolves to .disabled"
+    )
+
+    // 4. ScenarioEvaluator ChatGPT/Qwen step2 adapts to QwenBridge + SystemQwenExtensionState
+    let gm273 = EligibilityDomainInfo(domain: "OS_ELIGIBILITY_DOMAIN_GREYMATTER", answer: 4, status: [:], eligibleSiriLanguage: "zh-CN", linwoodAvailability: nil)
+    let bemCN = EligibilityDomainInfo(domain: "OS_ELIGIBILITY_DOMAIN_BEMBIDION", answer: 4, status: ["OS_ELIGIBILITY_INPUT_DEVICE_REGION_CODE": 3], eligibleSiriLanguage: nil, linwoodAvailability: nil)
+    let cnElig = EligibilitySnapshot(
+        greymatter: gm273, americium: nil, foundationModels: nil, siriWithAppIntents: nil, personalQA: nil,
+        bembidion: bemCN, aiLabeling: nil, gmsOptedInRegion: "CN",
+        countryLocationCodes: ["CN"], countryLocationSetter: "countryd(1)",
+        iCloudCountryCode: "CN", appStoreCountryCode: "CN", billingCountryCode: "CN",
+        deviceLocaleInput: "CN", linwoodAvailabilityInput: nil
+    )
+    let healthyBridge = QwenBridgePublicStatus(
+        installed: true, running: true, pid: 1234, hostsActive: true, certTrusted: true,
+        provider: "openai", apiFormat: "openai_responses", baseURL: "https://api.openai.com/v1",
+        model: "gpt-5.4", hasAPIKey: true, imageMode: "follow_chat", imageBaseURL: "",
+        imageModel: "gpt-image-1", hasImageAPIKey: false,
+        enableChat: true, enableCompose: true, enableVision: true, enableImage: true,
+        enableWebSearch: true, enableAccountLabel: true, timeoutSeconds: 60, systemPrompt: "", updatedAt: 1797500000
+    )
+
+    let snapDisabled = makeSnapshot(region: .chinaMainland(code: "CH/A"), eligibility: cnElig, qwenBridge: healthyBridge, systemQwenExtension: .disabled)
+    let evDisabled = ScenarioEvaluator.evaluate(.chatgptExtension, snapshot: snapDisabled, probesLoading: false)
+    let step2Disabled = evDisabled.steps.first { $0.id == "gpt.step2" }!
+    expect(evDisabled.readiness == .needsSteps(remaining: 1) && step2Disabled.completed == false, "healthy bridge + disabled System Qwen must mark gpt.step2 incomplete")
+    expect(step2Disabled.title.contains("千问"), "gpt.step2 must switch to Qwen-specific title when QwenBridge is active")
+    if case .openSystemSettings(let actLabel, let actURL) = step2Disabled.primaryAction {
+        expect(actLabel.contains("千问") && actURL.contains("Siri-Settings"), "gpt.step2 primaryAction must open Siri Settings for Qwen")
+    } else {
+        expect(false, "gpt.step2 primaryAction must be openSystemSettings")
+    }
+    expect(CompanionPromptGenerator.diagnosticReport(snapshot: snapDisabled, appVersion: "test").contains("SystemQwen=disabled"), "diagnostic report must include SystemQwen=disabled")
+
+    let snapEnabled = makeSnapshot(region: .chinaMainland(code: "CH/A"), eligibility: cnElig, qwenBridge: healthyBridge, systemQwenExtension: .enabled)
+    let evEnabled = ScenarioEvaluator.evaluate(.chatgptExtension, snapshot: snapEnabled, probesLoading: false)
+    expect(evEnabled.readiness == .ready && evEnabled.steps.first(where: { $0.id == "gpt.step2" })?.completed == true, "healthy bridge + enabled System Qwen must auto-complete gpt.step2")
+    expect(CompanionPromptGenerator.diagnosticReport(snapshot: snapEnabled, appVersion: "test").contains("SystemQwen=enabled"), "diagnostic report must include SystemQwen=enabled")
 }
 
 print("\(passed) CompanionCore & Swift<->JS parity tests passed.")

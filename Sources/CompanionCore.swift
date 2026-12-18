@@ -1288,6 +1288,15 @@ struct NetworkProbeSnapshot: Equatable {
     )
 }
 
+enum SystemQwenExtensionState: String, Equatable {
+    /// System Settings → Apple Intelligence & Siri → 扩展 → 千问 is confirmed ON.
+    case enabled
+    /// Confirmed OFF (or stale unavailable ChatGPT selection while Qwen has never been enabled).
+    case disabled
+    /// Pre-27.3 macOS or preference domains absent/unreadable.
+    case unknown
+}
+
 struct SystemEnvironmentSnapshot: Equatable {
     let hardwareModel: String
     let architecture: String
@@ -1320,6 +1329,7 @@ struct SystemEnvironmentSnapshot: Equatable {
     let probes: NetworkProbeSnapshot
     let appleCDNSpeedup: AppleCDNSpeedupState
     let qwenBridge: QwenBridgePublicStatus
+    let systemQwenExtension: SystemQwenExtensionState
 
     var supportsAppleIntelligenceOS: Bool {
         osMajorVersion > 15 || (osMajorVersion == 15 && osMinorVersion >= 1)
@@ -1411,7 +1421,8 @@ struct SystemEnvironmentSnapshot: Equatable {
         eligibilityLockedFiles: [EligibilityLockedFile] = [],
         probes: NetworkProbeSnapshot,
         appleCDNSpeedup: AppleCDNSpeedupState = .empty,
-        qwenBridge: QwenBridgePublicStatus = .notInstalled
+        qwenBridge: QwenBridgePublicStatus = .notInstalled,
+        systemQwenExtension: SystemQwenExtensionState = .unknown
     ) {
         let parsedVer = CompanionParsers.parseOSVersion(from: osVersionString)
         let resolvedBuild = osBuildVersion ?? parsedVer.build
@@ -1446,6 +1457,7 @@ struct SystemEnvironmentSnapshot: Equatable {
         self.probes = probes
         self.appleCDNSpeedup = appleCDNSpeedup
         self.qwenBridge = qwenBridge
+        self.systemQwenExtension = systemQwenExtension
     }
 
     var macGPSInstalledPath: String? { macGPS?.path }
@@ -1462,6 +1474,64 @@ struct SystemEnvironmentSnapshot: Equatable {
 }
 
 enum CompanionParsers {
+    /// Zero-sudo detection of whether macOS 27.3+ System Settings → Apple Intelligence & Siri →
+    /// 扩展 → 千问（「使用千问」）has been enabled.
+    /// Reads `com.apple.siri.generativeassistantsettings` (`isEnabled`) and
+    /// `com.apple.generativepartnerservicesettings` (`selectedLLMId`, `AllLLMUISettings`).
+    static func parseSystemQwenExtensionState(
+        assistantSettings: [String: Any]?,
+        partnerSettings: [String: Any]?
+    ) -> SystemQwenExtensionState {
+        guard assistantSettings != nil || partnerSettings != nil else { return .unknown }
+        let assistantEnabled: Bool? = {
+            if let b = assistantSettings?["isEnabled"] as? Bool { return b }
+            if let n = assistantSettings?["isEnabled"] as? NSNumber { return n.boolValue }
+            return nil
+        }()
+        let selectedLLM = (partnerSettings?["selectedLLMId"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        let allSettings = partnerSettings?["AllLLMUISettings"] as? [String: Any]
+        let snowflake = allSettings?["com.apple.external.snowflake"] as? [String: Any]
+        let snowflakeCount: Int? = {
+            if let i = snowflake?["enablementCount"] as? Int { return i }
+            if let n = snowflake?["enablementCount"] as? NSNumber { return n.intValue }
+            return nil
+        }()
+        let snowflakeUnavailable: Bool = {
+            if let b = snowflake?["unavailable"] as? Bool { return b }
+            if let n = snowflake?["unavailable"] as? NSNumber { return n.boolValue }
+            return false
+        }()
+        let chatgpt = allSettings?["com.apple.openai.chatgpt"] as? [String: Any]
+        let chatgptUnavailable: Bool = {
+            if let b = chatgpt?["unavailable"] as? Bool { return b }
+            if let n = chatgpt?["unavailable"] as? NSNumber { return n.boolValue }
+            return false
+        }()
+
+        if let enabled = assistantEnabled {
+            if !enabled {
+                return .disabled
+            }
+            if selectedLLM == "com.apple.external.snowflake" {
+                return snowflakeUnavailable ? .disabled : .enabled
+            }
+            if selectedLLM == "com.apple.openai.chatgpt", chatgptUnavailable, (snowflakeCount ?? 0) == 0 {
+                return .disabled
+            }
+            return .enabled
+        }
+
+        if selectedLLM == "com.apple.external.snowflake" && !snowflakeUnavailable && (snowflakeCount ?? 0) > 0 {
+            return .enabled
+        }
+        if snowflake != nil && (snowflakeCount ?? 0) == 0 {
+            return .disabled
+        }
+        return .unknown
+    }
+
     static let newsSupportedRegions: Set<String> = ["US", "GB", "CA", "AU"]
     static let openAIUnsupportedLocations: Set<String> = ["CN", "HK", "MO", "RU", "BY", "KP", "IR", "SY", "CU"]
 
@@ -2157,6 +2227,7 @@ enum LocalSystemInspector {
         let eligibilityLockedFiles = inspectEligibilityLockedFiles()
         let cdnSpeedup = readAppleCDNSpeedupState()
         let qwenBridge = readQwenBridgeStatus()
+        let systemQwenExtension = readSystemQwenExtensionState()
 
         return SystemEnvironmentSnapshot(
             hardwareModel: model,
@@ -2189,7 +2260,17 @@ enum LocalSystemInspector {
             eligibilityLockedFiles: eligibilityLockedFiles,
             probes: probes,
             appleCDNSpeedup: cdnSpeedup,
-            qwenBridge: qwenBridge
+            qwenBridge: qwenBridge,
+            systemQwenExtension: systemQwenExtension
+        )
+    }
+
+    static func readSystemQwenExtensionState() -> SystemQwenExtensionState {
+        let assistantSettings = UserDefaults.standard.persistentDomain(forName: "com.apple.siri.generativeassistantsettings")
+        let partnerSettings = UserDefaults.standard.persistentDomain(forName: "com.apple.generativepartnerservicesettings")
+        return CompanionParsers.parseSystemQwenExtensionState(
+            assistantSettings: assistantSettings,
+            partnerSettings: partnerSettings
         )
     }
 
@@ -3295,16 +3376,47 @@ enum ScenarioEvaluator {
             ScenarioStep(
                 id: "gpt.step2",
                 number: toggleStepNumber,
-                title: L("在系统设置中开启（或重开一次）「使用 ChatGPT」", ja: "システム設定で「ChatGPT を使用」をオン（または再オン）にする"),
-                doneSummary: L("已手动确认开启", ja: "手動確認済み"),
-                blockerReason: L("打开系统设置启用 ChatGPT 扩展；若曾报 unavailable，临时全局关开一次开关即可", ja: "システム設定で ChatGPT 拡張を有効にしてください（unavailable と出た場合は一時的に Global でオフ→オン）"),
-                instructions: [
-                    L("打开「系统设置 → Apple 智能与 Siri → ChatGPT」，开启「使用 ChatGPT」", ja: "「システム設定 → Apple Intelligence と Siri → ChatGPT」を開き、「ChatGPT を使用」をオンにします"),
-                    L("若提示 ChatGPT is unavailable：代理临时切全局（Global）+ TUN，关闭再重开开关刷新鉴权，生效后切回规则模式", ja: "「ChatGPT is unavailable」と出る場合は一時的に Global + TUN にしてスイッチをオフ→オンで認証を更新し、完了後にルールモードへ戻します")
-                ],
-                statusChecks: [],
-                completed: nil,
-                primaryAction: .openSystemSettings(label: L("打开 Siri 与 ChatGPT 设置", ja: "Siri と ChatGPT の設定を開く"), urlString: "x-apple.systempreferences:com.apple.Siri-Settings.extension"),
+                title: (chinaTrackBlocked && qwenBridgeHealthy)
+                    ? L("在系统设置中开启「使用千问」并登录（桥接生效必开）", ja: "システム設定で「Qwen を使用」をオンにしてサインイン（必須）")
+                    : L("在系统设置中开启（或重开一次）「使用 ChatGPT」", ja: "システム設定で「ChatGPT を使用」をオン（または再オン）にする"),
+                doneSummary: (chinaTrackBlocked && qwenBridgeHealthy)
+                    ? L("系统设置已开启「使用千问」", ja: "システム設定で「Qwen を使用」が有効")
+                    : L("已手动确认开启", ja: "手動確認済み"),
+                blockerReason: (chinaTrackBlocked && qwenBridgeHealthy)
+                    ? L("本地桥接已在运行，但系统设置尚未开启「使用千问」；不开启时直接问 Siri 会卡在「正在处理…」", ja: "ブリッジは稼働中ですがシステム設定の「Qwen を使用」がオフのため、Siri が処理中で止まります")
+                    : L("打开系统设置启用 ChatGPT 扩展；若曾报 unavailable，临时全局关开一次开关即可", ja: "システム設定で ChatGPT 拡張を有効にしてください（unavailable と出た場合は一時的に Global でオフ→オン）"),
+                instructions: (chinaTrackBlocked && qwenBridgeHealthy)
+                    ? [
+                        L("打开「系统设置 → Apple 智能与 Siri → 扩展 → 千问」，开启「使用千问」并完成登录", ja: "「システム設定 → Apple Intelligence と Siri → 拡張機能 → Qwen」で「Qwen を使用」をオンにしてサインインします"),
+                        L("登录走官方安全透传；开启后直接向 Siri 提问或使用写作工具即会自动调用你配置的模型", ja: "サインインは公式へ安全に透過転送され、有効化後は Siri や作文ツールから設定モデルを利用できます")
+                    ]
+                    : [
+                        L("打开「系统设置 → Apple 智能与 Siri → ChatGPT」，开启「使用 ChatGPT」", ja: "「システム設定 → Apple Intelligence と Siri → ChatGPT」を開き、「ChatGPT を使用」をオンにします"),
+                        L("若提示 ChatGPT is unavailable：代理临时切全局（Global）+ TUN，关闭再重开开关刷新鉴权，生效后切回规则模式", ja: "「ChatGPT is unavailable」と出る場合は一時的に Global + TUN にしてスイッチをオフ→オンで認証を更新し、完了後にルールモードへ戻します")
+                    ],
+                statusChecks: (chinaTrackBlocked && qwenBridgeHealthy)
+                    ? [
+                        ScenarioCheckItem(
+                            title: L("系统设置「使用千问」开关", ja: "システム設定「Qwen を使用」"),
+                            value: s.systemQwenExtension == .enabled
+                                ? L("已开启", ja: "オン")
+                                : (s.systemQwenExtension == .disabled ? L("未开启（必开）", ja: "オフ（必須）") : L("待确认", ja: "要確認")),
+                            status: s.systemQwenExtension == .enabled ? .pass : (s.systemQwenExtension == .disabled ? .fail : .warning),
+                            hint: s.systemQwenExtension == .enabled
+                                ? nil
+                                : L("桥接只接管千问流量，必须先在系统设置里打开并登录千问扩展，Siri 才会把问题发往桥接。", ja: "ブリッジは Qwen 経由の通信を転送するため、先にシステム設定で Qwen を有効化・サインインしてください。")
+                        )
+                    ]
+                    : [],
+                completed: (chinaTrackBlocked && qwenBridgeHealthy)
+                    ? (s.systemQwenExtension == .enabled ? true : (s.systemQwenExtension == .disabled ? false : nil))
+                    : nil,
+                primaryAction: .openSystemSettings(
+                    label: (chinaTrackBlocked && qwenBridgeHealthy)
+                        ? L("打开 Siri 设置去开千问", ja: "Siri 設定で Qwen を開く")
+                        : L("打开 Siri 与 ChatGPT 设置", ja: "Siri と ChatGPT の設定を開く"),
+                    urlString: "x-apple.systempreferences:com.apple.Siri-Settings.extension"
+                ),
                 secondaryActions: [.refreshPCCDaemons],
                 relatedProxySection: false
             ),
@@ -3894,8 +4006,8 @@ enum CompanionPromptGenerator {
         let bembidionVal = s.eligibility.bembidion.map { String($0.answer) } ?? "none"
         let gmsRegionVal = s.eligibility.gmsOptedInRegion ?? "none"
         let qwenBridgeSummary = s.qwenBridge.installed
-            ? "installed=yes | running=\(s.qwenBridge.running) | hosts=\(s.qwenBridge.hostsActive) | cert=\(s.qwenBridge.certTrusted) | provider=\(s.qwenBridge.provider) | model=\(s.qwenBridge.model)"
-            : "not_installed"
+            ? "installed=yes | running=\(s.qwenBridge.running) | hosts=\(s.qwenBridge.hostsActive) | cert=\(s.qwenBridge.certTrusted) | provider=\(s.qwenBridge.provider) | model=\(s.qwenBridge.model) | SystemQwen=\(s.systemQwenExtension.rawValue)"
+            : "not_installed | SystemQwen=\(s.systemQwenExtension.rawValue)"
         let header = L(
             "Mac外区伴侣（MacOverseas \(appVersion)）脱敏体检报告（不含个人坐标、IP、密码或订阅链接）",
             ja: "MacOverseas（Mac外区伴侣 \(appVersion)）匿名化診断レポート（座標・実IP・パスワード・購読URLは含まれません）"

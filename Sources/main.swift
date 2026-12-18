@@ -202,6 +202,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var checking = false
     private var busyOperation = false
     private var recheckOnReturn: ScenarioID?
+    private var recheckQwenBridgeOnReturn = false
     private var lastChecked = Date.distantPast
     private var refreshToken = 0
 
@@ -249,6 +250,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let scene = recheckOnReturn {
             recheckOnReturn = nil
             refreshAll(resume: scene)
+        } else if recheckQwenBridgeOnReturn {
+            recheckQwenBridgeOnReturn = false
+            refreshAll()
         } else if overlay == nil && Date().timeIntervalSince(lastChecked) > 45 {
             refreshAll()
         }
@@ -622,6 +626,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func refreshAll(resume scenario: ScenarioID? = nil, openCleanliness: Bool = false) {
         guard !checking, !busyOperation else { return }
         recheckOnReturn = nil
+        recheckQwenBridgeOnReturn = false
         refreshToken += 1
         let token = refreshToken
         dismissOverlay()
@@ -875,7 +880,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func openQwenBridgeTile() {
         guard !checking, !busyOperation, let state else { NSSound.beep(); return }
         switch state.status(forTile: .qwenBridge) {
-        case .bridgeRunning, .bridgeStopped, .bridgeReady:
+        case .bridgeRunning, .bridgeNeedsQwen, .bridgeStopped, .bridgeReady:
             showQwenBridgeModal()
         case .bridgeOSOnly:
             showNotice(
@@ -909,7 +914,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch state.status(for: scenario) {
         case .checking:
             return
-        case .bridgeRunning, .bridgeStopped, .bridgeReady, .bridgeOSOnly, .bridgeNotNeeded:
+        case .bridgeRunning, .bridgeNeedsQwen, .bridgeStopped, .bridgeReady, .bridgeOSOnly, .bridgeNotNeeded:
             openQwenBridgeTile()
             return
         case .available:
@@ -982,6 +987,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .remaining, .confirm:
             let todo = state.remainingSteps(for: scenario)
             guard let first = todo.first else { return }
+            if scenario == .chatgptExtension
+                && todo.count == 1
+                && first.id == "gpt.step2"
+                && state.snapshot.qwenBridge.isHealthy
+                && state.snapshot.systemQwenExtension == .disabled {
+                openManualStep(scenario)
+                return
+            }
             let action = state.nextAction(for: first)
             let done = state.completedCount(for: scenario)
             let total = state.totalSteps(for: scenario)
@@ -1662,9 +1675,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             22, 14, 490, 22, size: 15.5, weight: .semibold, alignment: .left
         )
 
+        let needsSystemQwenEnable = status.isHealthy && snap?.systemQwenExtension == .disabled
         let subtitle: String
         let subColor: NSColor
-        if status.running {
+        if needsSystemQwenEnable {
+            subtitle = L(
+                "⚠ 桥接已运行，还差 1 步：去系统设置开启并登录「千问」",
+                ja: "⚠ 稼働中・あと 1 歩：設定で Qwen をオン＆サインイン"
+            )
+            subColor = .systemOrange
+        } else if status.running {
             subtitle = L(
                 "● 运行中（PID \(status.pid ?? 0)）· \(status.provider.uppercased()) / \(status.model) · X.509 域名锁死 CA（仅限千问 3 域名）",
                 ja: "● 稼働中（PID \(status.pid ?? 0)）· \(status.provider.uppercased()) / \(status.model) · Qwen 3 ドメイン限定 CA"
@@ -1678,16 +1698,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             subColor = .systemOrange
         } else {
             subtitle = L(
-                "免关 SIP、免 Surge，仅转发千问 3 域名（本机限定 CA，不影响其他站点，随时一键清理）。",
-                ja: "SIP・Surge 不要。Qwen 3 ドメインのみ転送（限定 CA を本機生成、ワンクリック削除可）。"
+                "免关 SIP、免 Surge，仅转发千问 3 域名；启用后去系统设置开启并登录「千问」即可生效。",
+                ja: "SIP・Surge 不要。有効化後、システム設定で「Qwen」をオン＆サインインすれば完了。"
             )
             subColor = .secondaryLabelColor
         }
         let subField = NSTextField(labelWithString: subtitle)
-        subField.font = .systemFont(ofSize: 11.5, weight: status.running ? .medium : .regular)
+        subField.font = .systemFont(ofSize: 11.5, weight: (status.running || needsSystemQwenEnable) ? .medium : .regular)
         subField.textColor = subColor
         subField.lineBreakMode = .byTruncatingTail
-        body.place(subField, 22, 39, 516, 18)
+        body.place(subField, 22, 39, needsSystemQwenEnable ? 380 : 516, 18)
+        if needsSystemQwenEnable {
+            let openSiriBtn = ClosureSmallButton(
+                title: L("打开 Siri 设置", ja: "Siri 設定を開く"),
+                symbol: "gearshape",
+                toolTip: L("前往「Apple 智能与 Siri → 扩展 → 千问」开启并登录", ja: "「Apple Intelligence と Siri → 機能拡張 → Qwen」を開く")
+            ) { [weak self] in
+                self?.recheckQwenBridgeOnReturn = true
+                self?.openExternalURL("x-apple.systempreferences:com.apple.Siri-Settings.extension")
+            }
+            body.place(openSiriBtn, 408, 37, 130, 21)
+        }
 
         func makeLabel(_ text: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat) {
             let lbl = NSTextField(labelWithString: text)
@@ -2151,25 +2182,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func presentQwenBridgeOutcome(_ outcome: BuiltInQwenBridgeOutcome, isUpdate: Bool) {
+    func presentQwenBridgeOutcome(
+        _ outcome: BuiltInQwenBridgeOutcome,
+        isUpdate: Bool,
+        qwenExtensionState: SystemQwenExtensionState = LocalSystemInspector.readSystemQwenExtensionState()
+    ) {
+        let openSiriSettings: () -> Void = { [weak self] in
+            self?.recheckQwenBridgeOnReturn = true
+            self?.openExternalURL("x-apple.systempreferences:com.apple.Siri-Settings.extension")
+        }
         switch outcome {
         case .cancelled:
             dismissOverlay()
         case .installed(let detail), .updated(let detail):
-            showNotice(
-                title: isUpdate ? L("配置已热更新！", ja: "設定を更新しました！") : L("免关 SIP 千问桥接已就绪！", ja: "SIP 不要 Qwen ブリッジが稼働中！"),
-                details: detail,
-                glyph: "checkmark.circle.fill",
-                tint: .systemGreen,
-                primaryTitle: L("刷新状态", ja: "状態を再診断"),
-                primaryAction: { [weak self] in self?.refreshAll() },
-                secondaryTitle: L("打开 Siri 设置", ja: "Siri 設定を開く"),
-                secondaryAction: {
-                    if let u = URL(string: "x-apple.systempreferences:com.apple.Siri-Settings.extension") {
-                        NSWorkspace.shared.open(u)
-                    }
-                }
-            )
+            switch qwenExtensionState {
+            case .disabled:
+                showNotice(
+                    title: L("桥接已启动，还差最后 1 步！", ja: "ブリッジ稼働中・あと 1 歩！"),
+                    details: L(
+                        "本地服务已就绪，但检测到系统设置里尚未开启「千问」。\n请前往「Apple 智能与 Siri → 扩展 → 千问」，打开「使用千问」并完成登录，Siri 与写作工具才会生效。",
+                        ja: "ローカルブリッジは稼働中ですが、システム設定の「Qwen」がまだオフです。\n「Apple Intelligence と Siri → 機能拡張 → Qwen」で「Qwen を使用」をオンにしてサインインしてください。"
+                    ),
+                    glyph: "hand.point.right.fill",
+                    tint: .systemOrange,
+                    primaryTitle: L("打开 Siri 设置开千问", ja: "Siri 設定を開く"),
+                    primaryAction: openSiriSettings,
+                    secondaryTitle: L("我已开启，刷新", ja: "有効化済み・再診断"),
+                    secondaryAction: { [weak self] in self?.refreshAll() }
+                )
+            case .unknown:
+                showNotice(
+                    title: isUpdate ? L("配置已热更新！", ja: "設定を更新しました！") : L("免关 SIP 千问桥接已就绪！", ja: "SIP 不要 Qwen ブリッジが稼働中！"),
+                    details: detail,
+                    glyph: "checkmark.circle.fill",
+                    tint: .systemGreen,
+                    primaryTitle: L("打开 Siri 设置", ja: "Siri 設定を開く"),
+                    primaryAction: openSiriSettings,
+                    secondaryTitle: L("刷新状态", ja: "状態を再診断"),
+                    secondaryAction: { [weak self] in self?.refreshAll() }
+                )
+            case .enabled:
+                showNotice(
+                    title: isUpdate ? L("配置已热更新！", ja: "設定を更新しました！") : L("免关 SIP 千问桥接已就绪！", ja: "SIP 不要 Qwen ブリッジが稼働中！"),
+                    details: detail,
+                    glyph: "checkmark.circle.fill",
+                    tint: .systemGreen,
+                    primaryTitle: L("刷新状态", ja: "状態を再診断"),
+                    primaryAction: { [weak self] in self?.refreshAll() },
+                    secondaryTitle: L("打开 Siri 设置", ja: "Siri 設定を開く"),
+                    secondaryAction: openSiriSettings
+                )
+            }
         case .uninstalled(let detail):
             showNotice(title: L("已清理", ja: "削除完了"), details: detail, glyph: "checkmark.circle.fill", tint: .systemGreen)
         case .portConflict(let detail, let copyCommand):
@@ -3534,6 +3597,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func openExternalURL(_ string: String) {
         guard let url = URL(string: string), NSWorkspace.shared.open(url) else {
             recheckOnReturn = nil
+            recheckQwenBridgeOnReturn = false
             showNotice(
                 title: L("未能打开链接", ja: "リンクを開けませんでした"),
                 details: L("请稍后重试。", ja: "しばらくしてから再試行してください。"),
