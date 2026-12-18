@@ -86,15 +86,8 @@ struct MacQwenBridgeHelperCLI {
     }
 
     private static func checkPort443Conflict() throws {
-        let (_, out) = runShell("/usr/sbin/lsof", ["-nP", "-iTCP:443", "-sTCP:LISTEN"])
-        for line in out.components(separatedBy: .newlines).dropFirst() {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            guard !trimmed.isEmpty else { continue }
-            let cols = trimmed.split(whereSeparator: \.isWhitespace)
-            guard let procName = cols.first.map(String.init) else { continue }
-            if procName.contains("MacQwenBr") || procName.contains("QwenBridge") { continue }
-            let pid = cols.count > 1 ? String(cols[1]) : "?"
-            throw QwenBridgeCertError.commandFailed("本机 443 端口已被 \(procName) (PID \(pid)) 占用，请先停止该服务后再启用千问桥接。")
+        if let conflict = QwenBridgePortInspector.detectLivePort443Conflict() {
+            throw QwenBridgeCertError.commandFailed(conflict.encodedHelperError())
         }
     }
 

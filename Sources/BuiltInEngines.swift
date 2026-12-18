@@ -742,6 +742,7 @@ enum BuiltInQwenBridgeOutcome: Equatable {
     case installed(detail: String)
     case updated(detail: String)
     case uninstalled(detail: String)
+    case portConflict(detail: String, copyCommand: String?)
     case cancelled
     case failed(String)
 }
@@ -768,11 +769,35 @@ enum BuiltInQwenBridgeRunner {
     "$target" "$@"
     """#
 
+    static func formatPortConflict(
+        _ conflict: QwenBridgePortConflict,
+        fileExists: (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }
+    ) -> BuiltInQwenBridgeOutcome {
+        let pidTag = conflict.pid.map { "（PID \($0)）" } ?? ""
+        let detail: String
+        switch conflict.kind {
+        case .tailscale:
+            detail = L(
+                "本机 443 端口已被 \(conflict.displayName)\(pidTag) 占用，可在终端运行 tailscale serve reset 释放后再试。",
+                ja: "ローカル 443 ポートは \(conflict.displayName)\(pidTag) が使用中です。tailscale serve reset で解放してから再試行してください。"
+            )
+        case .generic:
+            detail = L(
+                "本机 443 端口已被 \(conflict.displayName)\(pidTag) 占用，请先停止该服务后再试。",
+                ja: "ローカル 443 ポートは \(conflict.displayName)\(pidTag) が使用中です。停止してから再試行してください。"
+            )
+        }
+        return .portConflict(detail: detail, copyCommand: conflict.releaseCommand(fileExists: fileExists))
+    }
+
     static func parseOutput(command: String, exitCode: Int32, rawOutput: String) -> BuiltInQwenBridgeOutcome {
         if exitCode != 0 {
             if BuiltInLocationRunner.isUserCancelled(rawOutput) { return .cancelled }
             var err = BuiltInLocationRunner.cleanOSAScriptError(rawOutput)
             if err.hasPrefix("error:") { err = String(err.dropFirst("error:".count)).trimmingCharacters(in: .whitespacesAndNewlines) }
+            if let conflict = QwenBridgePortConflict.decodeHelperError(err) {
+                return formatPortConflict(conflict)
+            }
             return .failed(err.isEmpty ? L("千问桥接操作失败（exit \(exitCode)）。", ja: "Qwen ブリッジ操作に失敗しました（exit \(exitCode)）。") : err)
         }
         let tokens = rawOutput
@@ -799,7 +824,10 @@ enum BuiltInQwenBridgeRunner {
     }
 
     static func install(config: QwenBridgeConfig) -> BuiltInQwenBridgeOutcome {
-        runWithConfig(subcommand: "install", config: config)
+        if let conflict = QwenBridgePortInspector.detectLivePort443Conflict() {
+            return formatPortConflict(conflict)
+        }
+        return runWithConfig(subcommand: "install", config: config)
     }
 
     static func updateConfig(config: QwenBridgeConfig) -> BuiltInQwenBridgeOutcome {

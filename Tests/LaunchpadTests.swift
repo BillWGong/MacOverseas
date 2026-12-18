@@ -904,6 +904,44 @@ import QuartzCore
            err.contains("443") {} else {
             fatalError("expected failed outcome stripping error: prefix")
         }
+        if case .portConflict(let detail, let copyCmd) = BuiltInQwenBridgeRunner.parseOutput(
+            command: "install",
+            exitCode: 1,
+            rawOutput: "error:port443_conflict|kind:tailscale|name:Tailscale|pid:815|本机 443 端口已被 Tailscale（PID 815）占用"
+        ), detail.contains("Tailscale"), detail.contains("815"), detail.contains("tailscale serve reset"),
+           let copyCmd, copyCmd.contains("serve reset") {} else {
+            fatalError("expected structured Tailscale portConflict outcome with release command")
+        }
+        if case .portConflict(let detail, let copyCmd) = BuiltInQwenBridgeRunner.parseOutput(
+            command: "install",
+            exitCode: 1,
+            rawOutput: "error:port443_conflict|kind:generic|name:Nginx|pid:2048|本机 443 端口已被 Nginx（PID 2048）占用"
+        ), detail.contains("Nginx"), detail.contains("2048"), copyCmd == nil {} else {
+            fatalError("expected structured generic portConflict outcome without release command")
+        }
+
+        // Verify port-443 conflict modal UX (copy release command updates button + writes isolated pasteboard; generic has 1 button)
+        app.presentQwenBridgeOutcome(
+            .portConflict(
+                detail: "本机 443 端口已被 Tailscale（PID 815）占用，可在终端运行 tailscale serve reset 释放后再试。",
+                copyCommand: "tailscale serve reset"
+            ),
+            isUpdate: false
+        )
+        precondition(app.overlay != nil, "portConflict notice modal should open")
+        let copyReleaseBtn = findButton("复制释放命令", inside: app.overlay!.body)
+        precondition(copyReleaseBtn != nil, "Tailscale portConflict modal must expose copy release command button")
+        copyReleaseBtn!.performClick(nil)
+        precondition(board.string(forType: .string) == "tailscale serve reset", "clicking copy release command must copy command to pasteboard")
+        precondition(copyReleaseBtn!.title == "已复制命令", "copy release command button should update title in-place")
+        click("好的")
+
+        app.presentQwenBridgeOutcome(
+            .portConflict(detail: "本机 443 端口已被 Nginx（PID 2048）占用，请先停止该服务后再试。", copyCommand: nil),
+            isUpdate: false
+        )
+        precondition(app.overlay != nil && findButton("复制释放命令", inside: app.overlay!.body) == nil, "generic portConflict modal must not show copy command button")
+        click("好的")
 
         // CH/A 27.3 Qwen-track Mac without bridge: ChatGPT tile offers zero-SIP bridge footer & opens compact 560x356 modal cleanly
         app.apply(snapshot: qwenCHLocked, confirmed: ["gpt.step2"])
@@ -956,6 +994,19 @@ import QuartzCore
         app.showQwenBridgeModal()
         precondition(app.overlay != nil && findButton("保存して反映", inside: app.overlay!.body) != nil && findButton("停止・完全削除", inside: app.overlay!.body) != nil, "Japanese QwenBridge modal buttons must be localized")
         click("閉じる")
+        let jaPortConflict = BuiltInQwenBridgeRunner.parseOutput(
+            command: "install",
+            exitCode: 1,
+            rawOutput: "error:port443_conflict|kind:tailscale|name:Tailscale|pid:815|fallback"
+        )
+        if case .portConflict(let jaDetail, let jaCmd) = jaPortConflict,
+           jaDetail.contains("ローカル 443 ポート"), jaDetail.contains("Tailscale"), jaCmd != nil {
+            app.presentQwenBridgeOutcome(jaPortConflict, isUpdate: false)
+            precondition(app.overlay != nil && findButton("解放コマンドをコピー", inside: app.overlay!.body) != nil, "Japanese portConflict modal must localize copy release command button")
+            click("OK")
+        } else {
+            fatalError("expected Japanese localized portConflict outcome")
+        }
         click("中/日")
         rootView.layoutSubtreeIfNeeded()
 

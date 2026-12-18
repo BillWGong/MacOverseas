@@ -473,6 +473,112 @@ qTest("5. Live loopback TLS 1.2+ server handles Siri chat, chunked follow-up, Co
     qExpect(passRes.statusCode == 200 && passthroughCalledPath == "/gateway/oauth/authorize?client_id=apple" && passBody.contains("PASSTHROUGH_OK"), "OAuth authorize must route to passthrough")
 }
 
+qTest("Port 443 inspector parses lsof/netstat accurately, ignores non-loopback & self, and maps friendly service names") {
+    // 1. lsof -F pcn: ignores non-loopback specific IPs and own MacQwenBridgeHelper, catches wildcard Tailscale
+    let lsofSample = """
+    p101
+    cMacQwenBridgeHel
+    f4
+    n127.0.0.1:443
+    f5
+    n[::1]:443
+    p202
+    cnginx
+    f6
+    n100.64.12.34:443
+    f7
+    n192.168.31.100:443
+    f8
+    n[fd7a:115c:a1e0::1]:443
+    p815
+    cio.tailsc
+    f12
+    n*:443
+    """
+    let lsofConflict = QwenBridgePortInspector.parseLsofFieldOutput(lsofSample) { pid in
+        switch pid {
+        case 101: return "/Library/Application Support/MacOverseas/QwenBridge/MacQwenBridgeHelper"
+        case 815: return "/Library/SystemExtensions/UUID/io.tailscale.ipn.macsys.network-extension.systemextension/Contents/MacOS/io.tailscale.ipn.macsys.network-extension"
+        default: return ""
+        }
+    }
+    qExpect(lsofConflict?.pid == 815, "must skip self & non-loopback listeners and report Tailscale PID 815")
+    qExpect(lsofConflict?.displayName == "Tailscale" && lsofConflict?.kind == .tailscale, "must map io.tailsc to Tailscale")
+    qExpect(
+        lsofConflict?.releaseCommand(fileExists: { $0 == "/usr/local/bin/tailscale" }) == "tailscale serve reset",
+        "must prefer short tailscale CLI command when installed"
+    )
+    qExpect(
+        lsofConflict?.releaseCommand(fileExists: { $0 == "/Applications/Tailscale.app/Contents/MacOS/Tailscale" }) == "/Applications/Tailscale.app/Contents/MacOS/Tailscale serve reset",
+        "must fall back to Tailscale.app binary when CLI symlink absent"
+    )
+
+    // 2. lsof -F pcn: non-loopback only -> nil
+    let lsofNonLoopback = """
+    p303
+    cnginx
+    f6
+    n100.64.12.34:443
+    f7
+    n[fd7a:115c:a1e0::1]:443
+    """
+    qExpect(QwenBridgePortInspector.parseLsofFieldOutput(lsofNonLoopback) { _ in "/opt/homebrew/bin/nginx" } == nil, "specific non-loopback 443 binds must not false-trigger")
+
+    // 3. lsof -F pcn: .app bundle extraction for unknown app on [::1]:443
+    let lsofCustomApp = """
+    p555
+    cproxy-dae
+    f9
+    n[::1]:443
+    """
+    let customConflict = QwenBridgePortInspector.parseLsofFieldOutput(lsofCustomApp) { _ in
+        "/Applications/My Cool Proxy.app/Contents/MacOS/proxy-daemon"
+    }
+    qExpect(customConflict?.displayName == "My Cool Proxy" && customConflict?.kind == .generic && customConflict?.releaseCommand() == nil, "unknown .app process must extract app bundle name")
+
+    // 4. netstat -anv -p tcp (macOS 14+/26+/27+ process:pid column, root-visible without sudo)
+    let netstatModern = """
+    Active Internet connections (including servers)
+    Proto Recv-Q Send-Q  Local Address          Foreign Address        (state)          rxbytes      txbytes  rhiwat  shiwat          process:pid    state  options
+    tcp4       0      0  192.168.31.100.51454   198.18.6.91.443        ESTABLISHED        11860         5313  131072  131376      Lark Helper:923    00102 00000008
+    tcp4       0      0  *.4430                 *.*                    LISTEN                 0            0  131072  131072            caddy:701    00180 00000006
+    tcp4       0      0  100.64.1.9.443         *.*                    LISTEN                 0            0  131072  131072            nginx:702    00180 00000006
+    tcp4       0      0  127.0.0.1.443          *.*                    LISTEN                 0            0  131072  131072 MacQwenBridgeHel:703    00180 00000006
+    tcp4       0      0  *.443                  *.*                    LISTEN                 0            0  131072  131072 io.tailscale.ipn:815    00180 00000006
+    """
+    let nsTailscale = QwenBridgePortInspector.parseNetstatOutput(netstatModern) { pid in
+        pid == 703 ? "/Library/Application Support/MacOverseas/QwenBridge/MacQwenBridgeHelper" : ""
+    }
+    qExpect(nsTailscale?.pid == 815 && nsTailscale?.displayName == "Tailscale" && nsTailscale?.kind == .tailscale, "netstat modern format must catch Tailscale *.443 while skipping self/ESTABLISHED/4430/100.64.1.9")
+
+    // 5. netstat -anv -p tcp with process name starting with digits and containing spaces/parens
+    let netstatSpaces = """
+    Proto Recv-Q Send-Q  Local Address          Foreign Address        (state)          rxbytes      txbytes  rhiwat  shiwat          process:pid    state  options
+    tcp6       0      0  ::1.443                *.*                    LISTEN                 0            0  131072  131376 360 Local (Beta):4242   00100 00000106
+    """
+    let nsSpaces = QwenBridgePortInspector.parseNetstatOutput(netstatSpaces) { _ in "" }
+    qExpect(nsSpaces?.pid == 4242 && nsSpaces?.displayName == "360 Local (Beta)", "netstat must preserve process names with leading digits, spaces, and parentheses")
+
+    // 6. netstat -anv -p tcp (macOS 13 legacy numeric pid column)
+    let netstatLegacy = """
+    Proto Recv-Q Send-Q  Local Address          Foreign Address        (state)     rhiwat  shiwat    pid   epid  state
+    tcp4       0      0  127.0.0.1.443          *.*                    LISTEN      131072  131072   2048      0  00100
+    """
+    let nsLegacy = QwenBridgePortInspector.parseNetstatOutput(netstatLegacy) { pid in
+        pid == 2048 ? "/usr/sbin/httpd" : ""
+    }
+    qExpect(nsLegacy?.pid == 2048 && nsLegacy?.displayName == "Apache (httpd)" && nsLegacy?.kind == .generic, "netstat legacy macOS 13 format must parse pid column and resolve httpd")
+
+    // 7. Wire encode/decode round-trip & sanitization
+    let wire = lsofConflict!.encodedHelperError()
+    qExpect(wire.hasPrefix(QwenBridgePortConflict.wirePrefix) && wire.contains("Tailscale") && wire.contains("815"), "encoded wire error must include metadata and readable fallback")
+    let decoded = QwenBridgePortConflict.decodeHelperError(wire)
+    qExpect(decoded?.kind == .tailscale && decoded?.displayName == "Tailscale" && decoded?.pid == 815, "decoded wire error must round-trip cleanly")
+    let dirty = QwenBridgePortConflict(pid: 99, rawProcessName: "a|b\nc", executablePath: "", bindAddress: "*:443", displayName: "Foo|Bar\nBaz", kind: .generic)
+    let dirtyDecoded = QwenBridgePortConflict.decodeHelperError(dirty.encodedHelperError())
+    qExpect(dirtyDecoded?.displayName == "Foo Bar Baz" && dirtyDecoded?.pid == 99, "wire field sanitizer must strip pipes and newlines")
+}
+
         print("ALL \(qwenPassed) QWENBRIDGE UNIT & LIVE LOOPBACK TLS TESTS PASSED.")
     }
 }

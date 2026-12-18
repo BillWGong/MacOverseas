@@ -1334,3 +1334,388 @@ final class QwenImageStore {
         return id
     }
 }
+
+// MARK: - Port 443 Conflict Detection & Friendly Service Resolution
+
+enum QwenBridgePortConflictKind: String, Equatable {
+    case tailscale
+    case generic
+}
+
+struct QwenBridgePortConflict: Equatable {
+    static let wirePrefix = "port443_conflict|"
+
+    let pid: Int32?
+    let rawProcessName: String
+    let executablePath: String
+    let bindAddress: String
+    let displayName: String
+    let kind: QwenBridgePortConflictKind
+
+    func releaseCommand(
+        fileExists: (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }
+    ) -> String? {
+        switch kind {
+        case .tailscale:
+            return QwenBridgePortInspector.preferredTailscaleResetCommand(fileExists: fileExists)
+        case .generic:
+            return nil
+        }
+    }
+
+    func fallbackChineseMessage() -> String {
+        let pidTag = pid.map { "（PID \($0)）" } ?? ""
+        switch kind {
+        case .tailscale:
+            return "本机 443 端口已被 \(displayName)\(pidTag) 占用，可在终端运行 tailscale serve reset 释放后再试。"
+        case .generic:
+            return "本机 443 端口已被 \(displayName)\(pidTag) 占用，请先停止该服务后再试。"
+        }
+    }
+
+    func encodedHelperError() -> String {
+        let safeName = QwenBridgePortInspector.sanitizeWireField(displayName)
+        let pidStr = pid.map(String.init) ?? ""
+        return "\(Self.wirePrefix)kind:\(kind.rawValue)|name:\(safeName)|pid:\(pidStr)|\(fallbackChineseMessage())"
+    }
+
+    static func decodeHelperError(_ raw: String) -> QwenBridgePortConflict? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix(wirePrefix) else { return nil }
+        let body = String(trimmed.dropFirst(wirePrefix.count))
+        let parts = body.split(separator: "|", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
+        guard parts.count >= 3 else { return nil }
+
+        var kind: QwenBridgePortConflictKind = .generic
+        var name = ""
+        var pid: Int32?
+        for token in parts.prefix(3) {
+            if token.hasPrefix("kind:") {
+                kind = QwenBridgePortConflictKind(rawValue: String(token.dropFirst(5))) ?? .generic
+            } else if token.hasPrefix("name:") {
+                name = String(token.dropFirst(5)).trimmingCharacters(in: .whitespacesAndNewlines)
+            } else if token.hasPrefix("pid:") {
+                let rawPID = String(token.dropFirst(4)).trimmingCharacters(in: .whitespacesAndNewlines)
+                if let v = Int32(rawPID), v > 0 { pid = v }
+            }
+        }
+        guard !name.isEmpty else { return nil }
+        return QwenBridgePortConflict(
+            pid: pid,
+            rawProcessName: name,
+            executablePath: "",
+            bindAddress: "*:443",
+            displayName: name,
+            kind: kind
+        )
+    }
+}
+
+enum QwenBridgePortInspector {
+    static func preferredTailscaleResetCommand(
+        fileExists: (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }
+    ) -> String {
+        if fileExists("/usr/local/bin/tailscale") || fileExists("/opt/homebrew/bin/tailscale") {
+            return "tailscale serve reset"
+        }
+        if fileExists("/Applications/Tailscale.app/Contents/MacOS/Tailscale") {
+            return "/Applications/Tailscale.app/Contents/MacOS/Tailscale serve reset"
+        }
+        return "tailscale serve reset"
+    }
+
+    static func sanitizeWireField(_ value: String) -> String {
+        value
+            .replacingOccurrences(of: "|", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func isOwnQwenBridgeProcess(rawName: String, executablePath: String) -> Bool {
+        let lowerName = rawName.lowercased()
+        let lowerPath = executablePath.lowercased()
+        return lowerName.contains("macqwenbr")
+            || lowerName.contains("qwenbridge")
+            || lowerPath.contains("macqwenbridgehelper")
+            || lowerPath.contains("qwenbridge")
+    }
+
+    /// Returns true when a listener host conflicts with QwenBridge's 127.0.0.1:443 / [::1]:443 binds.
+    /// Specific non-loopback interface binds (e.g. Tailnet 100.64.x.y or LAN 192.168.x.y) do not conflict.
+    static func hostConflictsWithLoopback(_ rawHost: String) -> Bool {
+        var host = rawHost.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if host.hasPrefix("[") && host.hasSuffix("]") && host.count >= 2 {
+            host = String(host.dropFirst().dropLast())
+        }
+        if let pct = host.firstIndex(of: "%") {
+            host = String(host[..<pct])
+        }
+        switch host {
+        case "*", "0.0.0.0", "::", "127.0.0.1", "::1", "localhost":
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Parses an `lsof -nP -F n` endpoint such as `*:443`, `127.0.0.1:443`, `[::1]:443`, or `100.64.1.2:443`.
+    static func lsofEndpointConflictsWithLoopback443(_ endpoint: String) -> Bool {
+        let trimmed = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.contains("->"),
+              let lastColon = trimmed.lastIndex(of: ":") else { return false }
+        let port = String(trimmed[trimmed.index(after: lastColon)...])
+        guard port == "443" else { return false }
+        let host = String(trimmed[..<lastColon])
+        return hostConflictsWithLoopback(host)
+    }
+
+    /// Parses a macOS `netstat -anv` Local Address such as `*.443`, `127.0.0.1.443`, `::1.443`, or `100.64.1.2.443`.
+    static func netstatLocalAddrConflictsWithLoopback443(_ localAddr: String) -> Bool {
+        let trimmed = localAddr.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let lastDot = trimmed.lastIndex(of: ".") else { return false }
+        let port = String(trimmed[trimmed.index(after: lastDot)...])
+        guard port == "443" else { return false }
+        let host = String(trimmed[..<lastDot])
+        return hostConflictsWithLoopback(host)
+    }
+
+    static func friendlyServiceInfo(
+        rawProcessName: String,
+        executablePath: String
+    ) -> (displayName: String, kind: QwenBridgePortConflictKind) {
+        let rawTrim = rawProcessName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pathTrim = executablePath.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawLower = rawTrim.lowercased()
+        let pathLower = pathTrim.lowercased()
+        let baseName = pathTrim.isEmpty ? rawTrim : (pathTrim as NSString).lastPathComponent
+        let baseLower = baseName.lowercased()
+        let combined = "\(rawLower) \(pathLower)"
+
+        if combined.contains("tailscale") || rawLower == "io.tailsc" || rawLower.hasPrefix("io.tailscale") {
+            return ("Tailscale", .tailscale)
+        }
+        if combined.contains("orbstack") {
+            return ("OrbStack", .generic)
+        }
+        if combined.contains("docker") || rawLower == "com.docke" || rawLower.hasPrefix("com.docker") {
+            return ("Docker", .generic)
+        }
+        if baseLower == "nginx" || pathLower.contains("/nginx") || rawLower == "nginx" {
+            return ("Nginx", .generic)
+        }
+        if baseLower == "httpd" || pathLower.contains("/httpd") || rawLower == "httpd" {
+            return ("Apache (httpd)", .generic)
+        }
+        if baseLower == "caddy" || pathLower.contains("/caddy") || rawLower == "caddy" {
+            return ("Caddy", .generic)
+        }
+        if baseLower == "traefik" || rawLower == "traefik" {
+            return ("Traefik", .generic)
+        }
+        if baseLower == "haproxy" || rawLower == "haproxy" {
+            return ("HAProxy", .generic)
+        }
+        if combined.contains("proxyman") {
+            return ("Proxyman", .generic)
+        }
+        if combined.contains("charles") {
+            return ("Charles", .generic)
+        }
+        if baseLower == "mitmproxy" || baseLower == "mitmdump" || baseLower == "mitmweb" || rawLower.hasPrefix("mitmprox") {
+            return ("mitmproxy", .generic)
+        }
+        if combined.contains("surge") {
+            return ("Surge", .generic)
+        }
+        if combined.contains("clash") || baseLower == "mihomo" || rawLower == "mihomo" {
+            return ("Clash / Mihomo", .generic)
+        }
+        if combined.contains("sing-box") {
+            return ("sing-box", .generic)
+        }
+
+        if let appName = extractAppBundleName(from: pathTrim) {
+            return (appName, .generic)
+        }
+        if !baseName.isEmpty {
+            return (baseName, .generic)
+        }
+        return (rawTrim.isEmpty ? "Unknown" : rawTrim, .generic)
+    }
+
+    private static func extractAppBundleName(from path: String) -> String? {
+        guard let range = path.range(of: ".app/") else { return nil }
+        let appPath = String(path[..<range.lowerBound])
+        let name = (appPath as NSString).lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? nil : name
+    }
+
+    /// Parses `lsof -nP -F pcn -iTCP:443 -sTCP:LISTEN` field output.
+    static func parseLsofFieldOutput(
+        _ output: String,
+        resolveExecutable: (Int32) -> String = { resolveProcessExecutablePath(pid: $0) }
+    ) -> QwenBridgePortConflict? {
+        var currentPID: Int32?
+        var currentCmd = ""
+        for rawLine in output.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .newlines)
+            guard let tag = line.first else { continue }
+            let value = String(line.dropFirst())
+            switch tag {
+            case "p":
+                currentPID = Int32(value.trimmingCharacters(in: .whitespaces))
+                currentCmd = ""
+            case "c":
+                currentCmd = value.trimmingCharacters(in: .whitespaces)
+            case "n":
+                guard lsofEndpointConflictsWithLoopback443(value) else { continue }
+                let execPath = currentPID.map { resolveExecutable($0) } ?? ""
+                if isOwnQwenBridgeProcess(rawName: currentCmd, executablePath: execPath) {
+                    continue
+                }
+                let info = friendlyServiceInfo(rawProcessName: currentCmd, executablePath: execPath)
+                return QwenBridgePortConflict(
+                    pid: currentPID,
+                    rawProcessName: currentCmd,
+                    executablePath: execPath,
+                    bindAddress: value,
+                    displayName: info.displayName,
+                    kind: info.kind
+                )
+            default:
+                continue
+            }
+        }
+        return nil
+    }
+
+    /// Parses macOS `netstat -anv -p tcp` output (works without root even for root-owned listeners).
+    /// Supports both macOS 14+ `process:pid` columns (including spaces/parens in names) and macOS 13 numeric `pid` columns.
+    static func parseNetstatOutput(
+        _ output: String,
+        resolveExecutable: (Int32) -> String = { resolveProcessExecutablePath(pid: $0) }
+    ) -> QwenBridgePortConflict? {
+        let lines = output.components(separatedBy: .newlines)
+        var hasProcessPIDColumn = true
+        var processOffsetFromState: Int?
+        var legacyPIDOffsetFromState: Int?
+
+        for line in lines {
+            if line.contains("(state)") {
+                let headerTokens = line.split(whereSeparator: \.isWhitespace).map(String.init)
+                if let stateIdx = headerTokens.firstIndex(of: "(state)") {
+                    if let procIdx = headerTokens.firstIndex(of: "process:pid"), procIdx > stateIdx {
+                        hasProcessPIDColumn = true
+                        processOffsetFromState = procIdx - stateIdx
+                    } else if let pidIdx = headerTokens.firstIndex(of: "pid"), pidIdx > stateIdx {
+                        hasProcessPIDColumn = false
+                        legacyPIDOffsetFromState = pidIdx - stateIdx
+                    }
+                }
+                break
+            }
+        }
+
+        for rawLine in lines {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else { continue }
+            let tokens = trimmed.split(whereSeparator: \.isWhitespace).map(String.init)
+            guard tokens.count >= 8 else { continue }
+            guard tokens[0].hasPrefix("tcp"), tokens[5] == "LISTEN" else { continue }
+            let localAddr = tokens[3]
+            guard netstatLocalAddrConflictsWithLoopback443(localAddr) else { continue }
+
+            var parsedPID: Int32?
+            var rawProc = ""
+
+            if hasProcessPIDColumn {
+                var idx: Int
+                if let offset = processOffsetFromState {
+                    idx = 5 + offset
+                } else {
+                    idx = 6
+                    // Skip leading numeric byte/window counters (rxbytes, txbytes, rhiwat, shiwat).
+                    while idx < tokens.count && tokens[idx].allSatisfy(\.isNumber) {
+                        idx += 1
+                    }
+                }
+                var nameParts: [String] = []
+                while idx < tokens.count {
+                    let tok = tokens[idx]
+                    if let colon = tok.lastIndex(of: ":") {
+                        let pidPart = String(tok[tok.index(after: colon)...])
+                        if !pidPart.isEmpty && pidPart.allSatisfy(\.isNumber), let v = Int32(pidPart), v > 0 {
+                            let prefix = String(tok[..<colon])
+                            if !prefix.isEmpty { nameParts.append(prefix) }
+                            parsedPID = v
+                            rawProc = nameParts.joined(separator: " ")
+                            break
+                        }
+                    }
+                    nameParts.append(tok)
+                    idx += 1
+                }
+            } else if let offset = legacyPIDOffsetFromState {
+                let pidIdx = 5 + offset
+                if pidIdx < tokens.count, let v = Int32(tokens[pidIdx]), v > 0 {
+                    parsedPID = v
+                }
+            }
+
+            let execPath = parsedPID.map { resolveExecutable($0) } ?? ""
+            if isOwnQwenBridgeProcess(rawName: rawProc, executablePath: execPath) {
+                continue
+            }
+            let info = friendlyServiceInfo(rawProcessName: rawProc, executablePath: execPath)
+            return QwenBridgePortConflict(
+                pid: parsedPID,
+                rawProcessName: rawProc,
+                executablePath: execPath,
+                bindAddress: localAddr,
+                displayName: info.displayName,
+                kind: info.kind
+            )
+        }
+        return nil
+    }
+
+    static func resolveProcessExecutablePath(pid: Int32) -> String {
+        guard pid > 0 else { return "" }
+        let (code, out) = runReadOnlyCommand("/bin/ps", ["-ww", "-p", String(pid), "-o", "comm="])
+        guard code == 0 else { return "" }
+        return out.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Detects a live loopback/wildcard TCP:443 listener conflict.
+    /// Uses `lsof -F pcn` first (authoritative under root), falling back to `netstat -anv -p tcp`
+    /// so non-root callers (like the MacOverseas UI pre-flight) can also detect root-owned listeners.
+    static func detectLivePort443Conflict() -> QwenBridgePortConflict? {
+        let (_, lsofOut) = runReadOnlyCommand("/usr/sbin/lsof", ["-nP", "-F", "pcn", "-iTCP:443", "-sTCP:LISTEN"])
+        if let conflict = parseLsofFieldOutput(lsofOut) {
+            return conflict
+        }
+        let (_, netstatOut) = runReadOnlyCommand("/usr/sbin/netstat", ["-anv", "-p", "tcp"])
+        if let conflict = parseNetstatOutput(netstatOut) {
+            return conflict
+        }
+        return nil
+    }
+
+    private static func runReadOnlyCommand(_ executable: String, _ args: [String]) -> (Int32, String) {
+        let proc = Process()
+        let pipe = Pipe()
+        proc.executableURL = URL(fileURLWithPath: executable)
+        proc.arguments = args
+        proc.standardOutput = pipe
+        proc.standardError = Pipe()
+        do {
+            try proc.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            proc.waitUntilExit()
+            return (proc.terminationStatus, String(decoding: data, as: UTF8.self))
+        } catch {
+            return (1, "")
+        }
+    }
+}

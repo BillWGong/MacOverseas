@@ -737,7 +737,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         primaryTitle: String? = nil,
         primaryAction: (() -> Void)? = nil,
         secondaryTitle: String? = nil,
-        secondaryAction: (() -> Void)? = nil
+        secondaryAction: (() -> Void)? = nil,
+        secondaryButtonAction: ((NSButton) -> Void)? = nil
     ) {
         let resolvedPrimaryTitle = primaryTitle ?? L("好的", ja: "OK")
         let detailW: CGFloat = 362
@@ -755,8 +756,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         body.place(img, 181, 16, 44, 42)
         body.addText(title, 18, 64, 370, 26, size: 17.5, weight: .semibold)
         body.addText(details, 22, 94, detailW, detailH, size: 12.5, secondary: true)
-        if let secondaryTitle, let secondaryAction {
-            body.place(LaunchActionButton(secondaryTitle) { _ in secondaryAction() }, 28, buttonY, 170, 34)
+        if let secondaryTitle, (secondaryAction != nil || secondaryButtonAction != nil) {
+            body.place(LaunchActionButton(secondaryTitle) { sender in
+                if let secondaryButtonAction { secondaryButtonAction(sender) } else { secondaryAction?() }
+            }, 28, buttonY, 170, 34)
             body.place(LaunchActionButton(resolvedPrimaryTitle, primary: true) { [weak self] _ in
                 if let primaryAction { primaryAction() } else { self?.dismissOverlay() }
             }, 208, buttonY, 170, 34)
@@ -1759,30 +1762,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.busyOperation = false
-                switch outcome {
-                case .cancelled:
-                    self.dismissOverlay()
-                case .installed(let detail), .updated(let detail):
-                    self.showNotice(
-                        title: isUpdate ? L("配置已热更新！", ja: "設定を更新しました！") : L("免关 SIP 千问桥接已就绪！", ja: "SIP 不要 Qwen ブリッジが稼働中！"),
-                        details: detail,
-                        glyph: "checkmark.circle.fill",
-                        tint: .systemGreen,
-                        primaryTitle: L("刷新状态", ja: "状態を再診断"),
-                        primaryAction: { [weak self] in self?.refreshAll() },
-                        secondaryTitle: L("打开 Siri 设置", ja: "Siri 設定を開く"),
-                        secondaryAction: {
-                            if let u = URL(string: "x-apple.systempreferences:com.apple.Siri-Settings.extension") {
-                                NSWorkspace.shared.open(u)
-                            }
-                        }
-                    )
-                case .uninstalled(let detail):
-                    self.showNotice(title: L("已清理", ja: "削除完了"), details: detail, glyph: "checkmark.circle.fill", tint: .systemGreen)
-                case .failed(let err):
-                    self.showNotice(title: L("千问桥接操作失败", ja: "Qwen ブリッジ操作に失敗"), details: err, glyph: "exclamationmark.triangle.fill", tint: .systemRed)
-                }
+                self.presentQwenBridgeOutcome(outcome, isUpdate: isUpdate)
             }
+        }
+    }
+
+    func presentQwenBridgeOutcome(_ outcome: BuiltInQwenBridgeOutcome, isUpdate: Bool) {
+        switch outcome {
+        case .cancelled:
+            dismissOverlay()
+        case .installed(let detail), .updated(let detail):
+            showNotice(
+                title: isUpdate ? L("配置已热更新！", ja: "設定を更新しました！") : L("免关 SIP 千问桥接已就绪！", ja: "SIP 不要 Qwen ブリッジが稼働中！"),
+                details: detail,
+                glyph: "checkmark.circle.fill",
+                tint: .systemGreen,
+                primaryTitle: L("刷新状态", ja: "状態を再診断"),
+                primaryAction: { [weak self] in self?.refreshAll() },
+                secondaryTitle: L("打开 Siri 设置", ja: "Siri 設定を開く"),
+                secondaryAction: {
+                    if let u = URL(string: "x-apple.systempreferences:com.apple.Siri-Settings.extension") {
+                        NSWorkspace.shared.open(u)
+                    }
+                }
+            )
+        case .uninstalled(let detail):
+            showNotice(title: L("已清理", ja: "削除完了"), details: detail, glyph: "checkmark.circle.fill", tint: .systemGreen)
+        case .portConflict(let detail, let copyCommand):
+            if let cmd = copyCommand {
+                showNotice(
+                    title: L("443 端口已被占用", ja: "443 ポートが使用中"),
+                    details: detail,
+                    glyph: "exclamationmark.triangle.fill",
+                    tint: .systemOrange,
+                    secondaryTitle: L("复制释放命令", ja: "解放コマンドをコピー"),
+                    secondaryButtonAction: { [weak self] sender in
+                        if self?.copyToPasteboard(cmd) == true {
+                            sender.title = L("已复制命令", ja: "コピー済み")
+                        }
+                    }
+                )
+            } else {
+                showNotice(
+                    title: L("443 端口已被占用", ja: "443 ポートが使用中"),
+                    details: detail,
+                    glyph: "exclamationmark.triangle.fill",
+                    tint: .systemOrange
+                )
+            }
+        case .failed(let err):
+            showNotice(title: L("千问桥接操作失败", ja: "Qwen ブリッジ操作に失敗"), details: err, glyph: "exclamationmark.triangle.fill", tint: .systemRed)
         }
     }
 
@@ -1811,8 +1840,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     )
                 case .installed(let detail), .updated(let detail):
                     self.showNotice(title: L("完成", ja: "完了"), details: detail, glyph: "checkmark.circle.fill", tint: .systemGreen)
-                case .failed(let err):
-                    self.showNotice(title: L("清理失败", ja: "削除に失敗しました"), details: err, glyph: "exclamationmark.triangle.fill", tint: .systemRed)
+                case .portConflict(let detail, _), .failed(let detail):
+                    self.showNotice(title: L("清理失败", ja: "削除に失敗しました"), details: detail, glyph: "exclamationmark.triangle.fill", tint: .systemRed)
                 }
             }
         }
