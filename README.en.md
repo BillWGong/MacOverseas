@@ -22,7 +22,7 @@ Universal 2 (Apple Silicon & Intel) · Requires macOS 13+ (Liquid Glass enabled 
   <img src="https://img.shields.io/badge/Arch-Apple%20Silicon%20%26%20Intel-2563EB?style=flat-square" alt="Universal 2" />
   <img src="https://img.shields.io/badge/Version-v1.2.3-EA580C?style=flat-square" alt="Version v1.2.3" />
   <img src="https://img.shields.io/badge/Languages-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87%20%7C%20%E6%97%A5%E6%9C%AC%E8%AA%9E%20%7C%20English-7C3AED?style=flat-square" alt="Languages 简体中文 | 日本語 | English" />
-  <img src="https://img.shields.io/badge/License-MIT%20%2F%20Apache--2.0-16A34A?style=flat-square" alt="License" />
+  <img src="https://img.shields.io/badge/License-GPL--3.0%20%2F%20Apache--2.0-16A34A?style=flat-square" alt="License GPL-3.0 / Apache-2.0" />
 </p>
 
 <p>
@@ -258,5 +258,6 @@ Found a bug, false positive, or compatibility issue? **GitHub Issues** (ideal fo
 
 - Location, `countryd`, and safe rollback engine: **[chuupiAye/macgps](https://github.com/chuupiAye/macgps)** (MIT License)
 - Bundled China Mainland (`CH/A`) Apple Intelligence region unlock component (`RegionSpoof.kext`, `install.sh`): **[SkyBlue997/enableMacosAI](https://github.com/SkyBlue997/enableMacosAI)** (Apache License 2.0 — full license and modification notices are included in `Vendor/enableMacosAI/LICENSE`, `Vendor/enableMacosAI/NOTICE.txt`, and inside the App Bundle)
+- macOS 27.3+ Qwen extension SSE wire-protocol compatibility reference: **[SirilLM/siri-llm](https://github.com/SirilLM/siri-llm)** (MIT License — full attribution notice included in `Helper/NOTICE-QwenBridge.txt` and inside the App Bundle)
 
-Original code in this repository is licensed under the [MIT License](LICENSE). The bundled third-party component `enableMacosAI` remains under its original [Apache-2.0 License](Vendor/enableMacosAI/LICENSE).
+To prevent closed-source repackaging, resale, or bundling commercial proxies/relays, original code in this repository is licensed under the **[GNU General Public License v3.0 (GPL-3.0)](LICENSE)** (historical releases `v1.2.3` and earlier remain under MIT; any modified or redistributed derivatives must also be open-sourced under GPL-3.0 with attribution). The bundled third-party component `enableMacosAI` remains under its original [Apache-2.0 License](Vendor/enableMacosAI/LICENSE).

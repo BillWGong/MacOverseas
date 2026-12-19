@@ -23,7 +23,7 @@
   <img src="https://img.shields.io/badge/Arch-Apple%20Silicon%20%26%20Intel-2563EB?style=flat-square" alt="Universal 2" />
   <img src="https://img.shields.io/badge/Version-v1.2.3-EA580C?style=flat-square" alt="Version v1.2.3" />
   <img src="https://img.shields.io/badge/Languages-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87%20%7C%20%E6%97%A5%E6%9C%AC%E8%AA%9E%20%7C%20English-7C3AED?style=flat-square" alt="Languages 简体中文 | 日本語 | English" />
-  <img src="https://img.shields.io/badge/License-MIT%20%2F%20Apache--2.0-16A34A?style=flat-square" alt="License" />
+  <img src="https://img.shields.io/badge/License-GPL--3.0%20%2F%20Apache--2.0-16A34A?style=flat-square" alt="License GPL-3.0 / Apache-2.0" />
 </p>
 
 <p>
@@ -251,5 +251,6 @@ shasum -a 256 MacOverseas-1.2.3-macOS-Universal.dmg
 
 - 定位、国家码与安全还原引擎：**[chuupiAye/macgps](https://github.com/chuupiAye/macgps)**（MIT License）
 - 内置国行 macOS Apple 智能区码解锁组件（`RegionSpoof.kext`、`install.sh`）：**[SkyBlue997/enableMacosAI](https://github.com/SkyBlue997/enableMacosAI)**（Apache License 2.0，完整许可证与修改声明位于 `Vendor/enableMacosAI/LICENSE`、`Vendor/enableMacosAI/NOTICE.txt` 及 App Bundle 内）
+- macOS 27.3+ 千问扩展 SSE 协议字段兼容参考：**[SirilLM/siri-llm](https://github.com/SirilLM/siri-llm)**（MIT License，完整声明位于 `Helper/NOTICE-QwenBridge.txt` 及 App Bundle 内）
 
-本仓库原创代码采用 [MIT License](LICENSE)；内置第三方组件 `enableMacosAI` 沿用其原始 [Apache-2.0 License](Vendor/enableMacosAI/LICENSE)。
+为防止第三方闭源套壳、二次打包倒卖或私自植入商业代理/中转服务，本仓库原创代码采用 **[GNU General Public License v3.0 (GPL-3.0)](LICENSE)** 开源（历史 `v1.2.3` 及之前版本继续遵循原 MIT 协议；任何基于本项目的二次修改与分发须同步按 GPL-3.0 开源并保留版权声明）；内置第三方组件 `enableMacosAI` 沿用其原始 [Apache-2.0 License](Vendor/enableMacosAI/LICENSE)。

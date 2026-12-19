@@ -3605,9 +3605,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         showNotice(
             title: L("Mac解锁助手 v\(appVersionString)", ja: "MacOverseas v\(appVersionString)", en: "MacOverseas v\(appVersionString)"),
             details: L(
-                "原生 macOS 跨区 Apple 生态体检与解锁启动台。内置跨区定位/国家码引擎（与 MacGPS 互通）及开源区码解锁组件 enableMacosAI（Author: SkyBlue997, Apache-2.0）。",
-                ja: "Mac 向けのネイティブ Apple クロスリージョン診断＆海外機能アンロックランチャー。内蔵ロケーション／国コード制御エンジン（MacGPS 互換）および OSS の enableMacosAI（Author: SkyBlue997, Apache-2.0）を搭載。",
-                en: "Native macOS cross-region Apple ecosystem diagnostics & unlock launcher. Includes built-in location/country-code engine (compatible with MacGPS) and open-source enableMacosAI (Author: SkyBlue997, Apache-2.0)."
+                "原生 macOS 跨区 Apple 生态体检与解锁启动台（GPL-3.0 开源）。内置跨区定位/国家码引擎（与 MacGPS 互通）及开源区码解锁组件 enableMacosAI（Author: SkyBlue997, Apache-2.0）。",
+                ja: "Mac 向けのネイティブ Apple クロスリージョン診断＆海外機能アンロックランチャー（GPL-3.0）。内蔵ロケーション／国コード制御エンジン（MacGPS 互換）および OSS の enableMacosAI（Author: SkyBlue997, Apache-2.0）を搭載。",
+                en: "Native macOS cross-region Apple ecosystem diagnostics & unlock launcher (GPL-3.0). Includes built-in location/country-code engine (compatible with MacGPS) and open-source enableMacosAI (Author: SkyBlue997, Apache-2.0)."
             ),
             glyph: "globe.asia.australia.fill",
             tint: .controlAccentColor,

@@ -23,7 +23,7 @@ Apple シリコン（M シリーズ）＆ Intel Mac 両対応 · macOS 13 以降
   <img src="https://img.shields.io/badge/Arch-Apple%20Silicon%20%26%20Intel-2563EB?style=flat-square" alt="Universal 2" />
   <img src="https://img.shields.io/badge/Version-v1.2.3-EA580C?style=flat-square" alt="Version v1.2.3" />
   <img src="https://img.shields.io/badge/Languages-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87%20%7C%20%E6%97%A5%E6%9C%AC%E8%AA%9E%20%7C%20English-7C3AED?style=flat-square" alt="Languages 简体中文 | 日本語 | English" />
-  <img src="https://img.shields.io/badge/License-MIT%20%2F%20Apache--2.0-16A34A?style=flat-square" alt="License" />
+  <img src="https://img.shields.io/badge/License-GPL--3.0%20%2F%20Apache--2.0-16A34A?style=flat-square" alt="License GPL-3.0 / Apache-2.0" />
 </p>
 
 <p>
@@ -242,5 +242,6 @@ shasum -a 256 MacOverseas-1.2.3-macOS-Universal.dmg
 
 - 位置情報・国コード制御および安全復元エンジン：**[chuupiAye/macgps](https://github.com/chuupiAye/macgps)**（MIT License）
 - 中国本土モデル向け Apple Intelligence 地域コード解除コンポーネント（`RegionSpoof.kext`、`install.sh`）：**[SkyBlue997/enableMacosAI](https://github.com/SkyBlue997/enableMacosAI)**（Apache License 2.0・完全なライセンスおよび改変通知は `Vendor/enableMacosAI/LICENSE`、`Vendor/enableMacosAI/NOTICE.txt` および App Bundle 内に同梱）
+- macOS 27.3+ Qwen 拡張 SSE ワイヤープロトコル互換性参考：**[SirilLM/siri-llm](https://github.com/SirilLM/siri-llm)**（MIT License・完全な帰属表示は `Helper/NOTICE-QwenBridge.txt` および App Bundle 内に同梱）
 
-本リポジトリのオリジナルコードは [MIT License](LICENSE) の下で公開されています。同梱のサードパーティコンポーネント `enableMacosAI` には元の [Apache-2.0 License](Vendor/enableMacosAI/LICENSE) が適用されます。
+第三者によるクローズドソースでの再配布・転売や商用プロキシ／中継サービスの無断組み込みを防ぐため、本リポジトリのオリジナルコードは **[GNU General Public License v3.0 (GPL-3.0)](LICENSE)** の下で公開されています（旧版 `v1.2.3` 以前は従来の MIT のまま維持；改変・再配布時は GPL-3.0 でのソース公開と著作権表示の保持が必要です）。同梱のサードパーティコンポーネント `enableMacosAI` には元の [Apache-2.0 License](Vendor/enableMacosAI/LICENSE) が適用されます。

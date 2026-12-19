@@ -5,6 +5,9 @@ All notable changes to **Mac解锁助手（MacOverseas）** are documented in th
 ## [Unreleased] - 2026-12-18
 
 ### 更新内容
+- **自下一公开版本起将本仓库原创代码协议升级为 `GNU General Public License v3.0 (GPL-3.0)`（防闭源套壳与商业中转植入，同步补齐 App Bundle 内 `NOTICE-QwenBridge.txt` 归属文件）**：
+  - 将根目录 `LICENSE` 替换为 FSF 官方标准 GNU GPL-3.0 文本，同步更新 `Info.plist` 版权声明、「关于与开源致谢」三语文案、`docs/index.html` 页脚及三语 `README`（`README.md` / `README.en.md` / `README.ja.md`）徽章与许可说明；明确历史已发布的 `v1.2.3` 及更早版本仍保留原 MIT 协议，内置 `enableMacosAI` 继续沿用原 Apache-2.0（与 GPL-3.0 单向兼容）。
+  - 在三语 `README` 致谢区补充 `SirilLM/siri-llm`（MIT）千问 SSE 协议兼容参考，并在 `build.sh` 组装 `.app` 时同步打包 `Helper/NOTICE-QwenBridge.txt` 至 `Contents/Resources/`。
 - **千问桥接新增「免中国手机号一键本地 OAuth 授权 + 官方 `+86` 手机号透传」双模式登录，并在三语文档补充海外机免 SIP 临时反切与「关 SIP + 关 AMFI」技术研究共建说明**：
   - **免手机号一键本地快捷授权（双选登录页，零 UI 膨胀）**：拦截 `oauth2-open.qianwen.com/gateway/oauth2/authorize`（严格校验 `redirect_uri == apple-chatgpt://authorize/callback` 防开放重定向），按浏览器语言自动呈现简中 / 日语 / 英文双选页（含深浅色自适应与严格 CSP）：
     1. **免手机号 · 一键本地快捷授权**：单次随机授权码（10 分钟 TTL、用后即焚）+ 本地签发严格匹配 macOS 27.3 `Anvil/SnowflakeAuthenticationService` 解码结构的 `AuthorizationTokensResponse` / `/gateway/oauth2/me` / `/gateway/oauth2/revoke` 与跨重启无状态 `refresh_token` 续期，**无需中国大陆 `+86` 手机号、无需注册千问账号、零数据发往阿里**；
@@ -66,6 +69,7 @@ All notable changes to **Mac解锁助手（MacOverseas）** are documented in th
 - **中/日文项目主页顶部新增 macOS 27.3 测试与即将发版提示**：在 `README.md` 与 `README.ja.md` 顶部醒目位置添加 GitHub `[!NOTE]` 公告横幅，说明作者正在测试 macOS 27.3 相关功能并即将发布新版本。
 
 ### 修改内容
+- `LICENSE`、`Info.plist`、`build.sh`（`HIGH-RISK`）、`Sources/main.swift`、`README.md`、`README.en.md`、`README.ja.md`、`docs/index.html`：替换根目录 `LICENSE` 为标准 GNU GPL-3.0 全文，更新 `Info.plist` 版权字段、关于弹窗三语文案、三语 README 徽章与致谢许可段落及网页指南页脚；在 `build.sh` 将 `Helper/NOTICE-QwenBridge.txt` 同 `LICENSE` 一并打入 `.app/Contents/Resources/`。
 - `Helper/QwenBridgeProtocol.swift`、`Helper/QwenBridgeServer.swift`、`Tests/QwenBridgeTests.swift`（`HIGH-RISK`）：新增 OAuth 路径与前缀常量、`QwenLocalOAuthStore`（单次随机码 10 分钟 TTL）、`QwenLocalOAuth`（本地 JWT/Refresh Token 构造、严格 `apple-chatgpt://authorize/callback` 校验、HTML 转义与 `Content-Security-Policy` 双选页、内部 Cookie 剥离）、`QwenBridgeOrchestrator.handleOAuthRequest` 全链路处理（`authorize` / `macoverseas-local-complete` / `macoverseas-upstream-start` / `token` / `me` / `revoke`），并新增第 9 项全链路回环 TLS 单测。
 - `Sources/main.swift`、`Sources/CompanionCore.swift`：在不增加界面高度与控件的前提下，精炼千问开启引导三语文案提示双模式登录。
 - `README.md`、`README.en.md`、`README.ja.md`：更新「Siri 使用任何模型」场景说明并新增免中国手机号双模式登录、海外机免 SIP 临时反切说明及「关 SIP + 关 AMFI」技术分析与社区共建邀请 FAQ。
@@ -97,6 +101,7 @@ All notable changes to **Mac解锁助手（MacOverseas）** are documented in th
 - `README.md`、`README.ja.md`：顶部新增双语 `> [!NOTE]` 测试与发版预告横幅（待新版本发布后可直接移除）。
 
 ### 原因与踩坑
+- 为防止第三方将即将发布的 `Siri 使用任何模型` / 三语完整版代码闭源套壳、倒卖或私自植入商业代理/中转服务，同时保留透明可审计的开源信任口碑，选用与现有 `Apache-2.0`（`enableMacosAI`）及 `MIT`（`macgps` / `siri-llm`）完全兼容的正统 `GPL-3.0` 强传染协议；且所有改动仅先落在私有开发分支 `private-dev` → `private/main`，不影响已公开的 `v1.2.3`（MIT）仓库状态。
 - 对本机 macOS 27.3 `Anvil.framework` 与苹果远程签名 `NSPConfiguration` 只读核查确认：（1）海外原生 ChatGPT 扩展强制 `set_usesNWLoader(true)` 且 `api.chatgpt.com` / `auth.openai.com` / `api.openai.com` 被锁进 Cloudflare OHTTP 网关（`oai-gateway.cloudflare.com`），免关 SIP 无法在网络层劫持，而「关 SIP + 关 AMFI（`amfi_get_out_of_my_way=1`）」注入路线会破坏苹果 PCC 设备完整性证明（`deviceIsInsecure`），绝不应内置；（2）国行千问 `SnowflakeAuthenticationService` 不做远程 JWT 公钥验签，仅校验标准 OAuth2 `AuthorizationTokensResponse` / `UserInfoResponse` / `RevokeAuthorizationTokensResponse` 字段，因此可在已受 `nameConstraints` 约束的 `oauth2-open.qianwen.com` 上直接提供免手机号本地授权与官方 `+86` 透传双选项；同时需确保 `enableAccountLabel == false` 时本地 Token 访问 `/gateway/oauth2/me` 仍走本地响应，且官方登录回跳时用短期 `HttpOnly` Cookie 避免二次弹出选择页。
 - 真机使用「Siri 使用任何模型」接入 Cloudflare 代理中转站时复现两处叠加短板：（1）Cloudflare 回源瞬时异常返回 `HTTP 502` 的 RFC 7807 `application/problem+json`（含超长 `type` 文档链接与 `title`/`detail`，不含 `error`/`message`），旧版 `extractErrorMessage` 未识别该结构而直接把原始 JSON 截断至 180 字符甩给 Siri，导致 4 行下划线长链接占满卡片且关键 `detail` 被腰斩为 `"The o`；（2）旧版流式路径 `callChatStreaming` 对首字前 `502 / 503 / 504` 与断连完全不重试，`executeWithRetry` 也只重试 `503` 且仅匹配英文 `"network connection was lost"`（漏掉中文系统下的 `"网络连接已中断。"`），使偶发网关抖动直接暴露为报错弹窗。
 - 整合审计原 PR #11 / #12 / #15 / #16 时排除了 3 处隐患：（1）原 PR #11 切出于三语合入之前，新增代码仍调用旧双参数 `L(_:ja:)` 会在 `main` 直接编译失败，且 6 文件路径弹窗未验证英文高度；整合时已全量补齐 `en:` 三语与 `<=120px` 回归单测；（2）原 PR #16 仅凭 git commit 邮箱/主机名就能将 PR 标为内部并免除黑名单，存在外部 fork 伪造作者邮箱绕过黑名单的风险，现已收紧为必须先命中 GitHub 内部身份或同仓分支锚点；（3）`README.md` / `README.ja.md` 此前仍残余旧版 `其余 6 项` 与 `第 8 格「安全回退（⌘8）」` 表述，与新渲染的 `4×2` 含「Siri 使用任何模型」首页截图及 `README.en.md` 不一致，已同步修正。
@@ -113,6 +118,7 @@ All notable changes to **Mac解锁助手（MacOverseas）** are documented in th
 - 放在 `<div align="center">` 首屏主视觉之前采用 GitHub 原生 `[!NOTE]` 提示框，确保桌面端与移动端均首屏直见、兼容深浅色模式，且不破坏居中头图排版结构。
 
 ### 验证方式
+- 替换 `GPL-3.0` 与补齐 `NOTICE-QwenBridge.txt` 打包后，再次运行全量零 `sudo` `bash build.sh /tmp/MacOverseas-verify.app`：23/23 `CompanionCore` 单测、9/9 `QwenBridge` 单测与回环 TLS 测试、三语 Launchpad UI 单测及 Universal 2 验签全部通过，并核验 `.app/Contents/Resources/LICENSE` 为 `GNU GENERAL PUBLIC LICENSE Version 3` 且含 `NOTICE-QwenBridge.txt`。
 - 运行全量 `bash build.sh /tmp/MacOverseas-verify.app`（全程零 `sudo`，未修改宿主机系统配置）：
   - `rules.json` 同步无漂移，23/23 `CompanionCore` 与 Swift↔JS 一致性单测通过；
   - 9/9 `QwenBridge` 零 `sudo` 单测与回环 TLS 测试全部通过（含新增第 9 项：中/英双选页 CSP 与 XSS 转义、非白名单 `redirect_uri` 拒绝、`macoverseas-local-complete` 302 回调、单次授权码换本地 JWT Token 与防重放、`refresh_token` 无状态续期、`enableAccountLabel=false` 下本地 `/me` 零外泄、本地 `/revoke`、`macoverseas-upstream-start` Cookie 设置与透传剥离、真实千问 Token 透传回归）；
