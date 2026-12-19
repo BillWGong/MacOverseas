@@ -85,6 +85,26 @@ struct QwenHTTPResponse {
             body: Data(text.utf8)
         )
     }
+
+    static func html(_ htmlText: String, statusCode: Int = 200, reason: String = "OK", extraHeaders: [(String, String)] = []) -> QwenHTTPResponse {
+        var hdrs: [(String, String)] = [
+            ("Content-Type", "text/html; charset=utf-8"),
+            ("Cache-Control", "no-store"),
+            ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'"),
+        ]
+        hdrs.append(contentsOf: extraHeaders)
+        return QwenHTTPResponse(statusCode: statusCode, reason: reason, headers: hdrs, body: Data(htmlText.utf8))
+    }
+
+    static func redirect(_ location: String, extraHeaders: [(String, String)] = []) -> QwenHTTPResponse {
+        let safeLocation = location.replacingOccurrences(of: "\r", with: "").replacingOccurrences(of: "\n", with: "")
+        var hdrs: [(String, String)] = [
+            ("Location", safeLocation),
+            ("Cache-Control", "no-store"),
+        ]
+        hdrs.append(contentsOf: extraHeaders)
+        return QwenHTTPResponse(statusCode: 302, reason: "Found", headers: hdrs, body: Data())
+    }
 }
 
 enum QwenHTTPParser {
@@ -452,6 +472,313 @@ enum QwenDirectPassthrough {
     }
 }
 
+// MARK: - Dual-Mode Local OAuth (No-Phone Instant Sign-In + Official Qwen Passthrough)
+
+final class QwenLocalOAuthStore {
+    private let lock = NSLock()
+    private var issuedCodes: [String: TimeInterval] = [:]
+    private let ttlSeconds: TimeInterval = 600
+    private let maxEntries = 64
+
+    func issueCode(now: TimeInterval = Date().timeIntervalSince1970) -> String {
+        let code = QwenBridgeConstants.oauthLocalCodePrefix + QwenLocalOAuth.randomHex(byteCount: 16)
+        lock.lock()
+        pruneLocked(now: now)
+        if issuedCodes.count >= maxEntries, let oldest = issuedCodes.min(by: { $0.value < $1.value })?.key {
+            issuedCodes.removeValue(forKey: oldest)
+        }
+        issuedCodes[code] = now + ttlSeconds
+        lock.unlock()
+        return code
+    }
+
+    func consumeCode(_ code: String, now: TimeInterval = Date().timeIntervalSince1970) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        pruneLocked(now: now)
+        guard let exp = issuedCodes.removeValue(forKey: code) else { return false }
+        return exp >= now
+    }
+
+    private func pruneLocked(now: TimeInterval) {
+        issuedCodes = issuedCodes.filter { $0.value >= now }
+    }
+}
+
+enum QwenLocalOAuth {
+    private static let queryAllowed: CharacterSet = {
+        CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+    }()
+
+    static func randomHex(byteCount: Int) -> String {
+        var bytes = [UInt8](repeating: 0, count: max(1, byteCount))
+        if SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess {
+            return bytes.map { String(format: "%02x", $0) }.joined()
+        }
+        return (UUID().uuidString + UUID().uuidString).replacingOccurrences(of: "-", with: "").lowercased().prefix(byteCount * 2).description
+    }
+
+    static func base64URLEncode(_ data: Data) -> String {
+        data.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
+    static func makeJWT(payload: [String: Any]) -> String {
+        let headerData = (try? JSONSerialization.data(withJSONObject: ["alg": "HS256", "typ": "JWT"], options: [.sortedKeys])) ?? Data(#"{"alg":"HS256","typ":"JWT"}"#.utf8)
+        let payloadData = (try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data("{}".utf8)
+        var sigBytes = [UInt8](repeating: 0, count: 32)
+        _ = SecRandomCopyBytes(kSecRandomDefault, sigBytes.count, &sigBytes)
+        return "\(base64URLEncode(headerData)).\(base64URLEncode(payloadData)).\(base64URLEncode(Data(sigBytes)))"
+    }
+
+    static func makeTokenResponse(label: String, now: TimeInterval = Date().timeIntervalSince1970) -> [String: Any] {
+        let iat = Int(now)
+        let ttl = 2_592_000 // 30 days (auto-refreshes locally forever)
+        let exp = iat + ttl
+        let accessToken = makeJWT(payload: [
+            "sub": QwenBridgeConstants.oauthLocalAccountID,
+            "iss": QwenBridgeConstants.oauthLocalAccountID,
+            "iat": iat,
+            "exp": exp,
+        ])
+        let idToken = makeJWT(payload: [
+            "sub": QwenBridgeConstants.oauthLocalAccountID,
+            "iss": "https://\(QwenBridgeConstants.oauthHost)/gateway",
+            "aud": "yabuli-xf32fdm9485",
+            "name": label,
+            "iat": iat,
+            "exp": exp,
+        ])
+        let refreshToken = QwenBridgeConstants.oauthLocalRefreshPrefix + randomHex(byteCount: 16)
+        return [
+            "access_token": accessToken,
+            "refresh_token": refreshToken,
+            "id_token": idToken,
+            "scope": "profile openid",
+            "expires_in": ttl,
+            "token_type": "Bearer",
+        ]
+    }
+
+    static func isLocalToken(_ rawTokenOrHeader: String?) -> Bool {
+        guard let raw = rawTokenOrHeader?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return false
+        }
+        let token = raw.split(separator: " ").last.map(String.init) ?? raw
+        if token.hasPrefix(QwenBridgeConstants.oauthLocalRefreshPrefix)
+            && token.count >= QwenBridgeConstants.oauthLocalRefreshPrefix.count + 16 {
+            return true
+        }
+        let segments = token.split(separator: ".")
+        guard segments.count >= 2 else { return false }
+        var b64 = String(segments[1])
+            .replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+        let rem = b64.count % 4
+        if rem != 0 { b64 += String(repeating: "=", count: 4 - rem) }
+        guard let data = Data(base64Encoded: b64),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return false
+        }
+        let iss = (json["iss"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sub = (json["sub"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return iss == QwenBridgeConstants.oauthLocalAccountID || sub == QwenBridgeConstants.oauthLocalAccountID
+    }
+
+    static func encodeQueryValue(_ value: String) -> String {
+        value.addingPercentEncoding(withAllowedCharacters: queryAllowed) ?? ""
+    }
+
+    static func parseQueryString(_ raw: String) -> [String: String] {
+        var out: [String: String] = [:]
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return out }
+        for pair in trimmed.split(separator: "&", omittingEmptySubsequences: true) {
+            let parts = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            let rawKey = String(parts[0]).replacingOccurrences(of: "+", with: " ")
+            let rawVal = parts.count > 1 ? String(parts[1]).replacingOccurrences(of: "+", with: " ") : ""
+            let key = rawKey.removingPercentEncoding ?? rawKey
+            let val = rawVal.removingPercentEncoding ?? rawVal
+            if !key.isEmpty { out[key] = val }
+        }
+        return out
+    }
+
+    static func parseFormOrJSON(_ body: Data) -> [String: String] {
+        if let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
+            var out: [String: String] = [:]
+            for (k, v) in json {
+                if let s = v as? String { out[k] = s }
+            }
+            if !out.isEmpty { return out }
+        }
+        let str = String(decoding: body, as: UTF8.self)
+        return parseQueryString(str)
+    }
+
+    static func hasUpstreamCookie(_ cookieHeader: String?) -> Bool {
+        guard let cookieHeader, !cookieHeader.isEmpty else { return false }
+        for item in cookieHeader.split(separator: ";") {
+            let pair = item.split(separator: "=", maxSplits: 1)
+            guard pair.count == 2 else { continue }
+            let name = pair[0].trimmingCharacters(in: .whitespaces)
+            let val = pair[1].trimmingCharacters(in: .whitespaces)
+            if name == QwenBridgeConstants.oauthUpstreamCookieName && val == QwenBridgeConstants.oauthUpstreamCookieValue {
+                return true
+            }
+        }
+        return false
+    }
+
+    static func stripInternalCookie(from req: QwenHTTPRequest) -> QwenHTTPRequest {
+        guard let rawCookie = req.headers["cookie"], !rawCookie.isEmpty else { return req }
+        let keptParts = rawCookie
+            .split(separator: ";")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { part in
+                let name = part.split(separator: "=", maxSplits: 1).first?.trimmingCharacters(in: .whitespaces) ?? ""
+                return !part.isEmpty && name != QwenBridgeConstants.oauthUpstreamCookieName
+            }
+        let cleanedCookie = keptParts.joined(separator: "; ")
+        var newHeaders = req.headers
+        if cleanedCookie.isEmpty {
+            newHeaders.removeValue(forKey: "cookie")
+        } else {
+            newHeaders["cookie"] = cleanedCookie
+        }
+        var newRaw: [(String, String)] = []
+        var replaced = false
+        for (k, v) in req.rawHeaders {
+            if k.lowercased() == "cookie" {
+                if !cleanedCookie.isEmpty && !replaced {
+                    newRaw.append((k, cleanedCookie))
+                    replaced = true
+                }
+            } else {
+                newRaw.append((k, v))
+            }
+        }
+        return QwenHTTPRequest(
+            method: req.method,
+            path: req.path,
+            httpVersion: req.httpVersion,
+            headers: newHeaders,
+            rawHeaders: newRaw,
+            body: req.body
+        )
+    }
+
+    static func htmlEscape(_ text: String) -> String {
+        text.replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+            .replacingOccurrences(of: "'", with: "&#39;")
+    }
+
+    static func renderChooserHTML(
+        modelLabel: String,
+        state: String?,
+        redirectURI: String,
+        rawQuery: String,
+        acceptLanguage: String?
+    ) -> String {
+        let lang = (acceptLanguage ?? "").lowercased()
+        let isZh = lang.hasPrefix("zh") || lang.contains("zh-")
+        let isJa = !isZh && (lang.hasPrefix("ja") || lang.contains("ja-"))
+
+        let title: String
+        let subtitle: String
+        let primaryBtn: String
+        let primaryHint: String
+        let secondaryBtn: String
+        let secondaryHint: String
+        let footerNote: String
+
+        if isZh {
+            title = "选择千问桥接登录方式"
+            subtitle = "Mac解锁助手（MacOverseas）本地桥接正在运行，Siri 实际会转发到你配置的自定义模型。"
+            primaryBtn = "免手机号 · 一键本地快捷授权（推荐）"
+            primaryHint = "无需注册千问、无需中国大陆 +86 手机号，纯本机完成授权，零数据发往阿里。"
+            secondaryBtn = "有中国手机号？改用官方千问登录"
+            secondaryHint = "透明透传至阿里官方千问登录页（适用于已有千问账号或需官方登录的用户）。"
+            footerNote = "随时可在系统设置退出登录切换方式，或在 Mac解锁助手「安全回退」一键清理。"
+        } else if isJa {
+            title = "Qwen ブリッジのサインイン方法を選択"
+            subtitle = "MacOverseas ローカルブリッジ稼働中。Siri の質問は設定したカスタムモデルへ転送されます。"
+            primaryBtn = "電話番号不要・ワンクリックローカル認証（推奨）"
+            primaryHint = "中国の +86 電話番号や Qwen アカウント不要で即座に認証完了（ローカル完結）。"
+            secondaryBtn = "中国の電話番号をお持ちの方：公式 Qwen でサインイン"
+            secondaryHint = "Alibaba 公式の Qwen ログイン画面へそのまま透過接続します。"
+            footerNote = "システム設定からいつでもサインアウトして切替可能です。"
+        } else {
+            title = "Choose Sign-In Mode for Siri Bridge"
+            subtitle = "MacOverseas local bridge is active — Siri requests will route directly to your custom model."
+            primaryBtn = "Instant Local Sign-In (No +86 Phone Needed)"
+            primaryHint = "No Qwen account or China phone number required. Completes locally with zero traffic to Alibaba."
+            secondaryBtn = "Have a China (+86) Phone? Use Official Qwen Sign-In"
+            secondaryHint = "Transparently passes through to Alibaba's official Qwen login page."
+            footerNote = "You can sign out in System Settings anytime to switch modes, or remove via Restore in MacOverseas."
+        }
+
+        var localParams = "redirect_uri=\(encodeQueryValue(redirectURI))"
+        if let state, !state.isEmpty {
+            localParams += "&state=\(encodeQueryValue(state))"
+        }
+        let localHref = "\(QwenBridgeConstants.oauthLocalCompletePath)?\(localParams)"
+        let safeRawQuery = rawQuery.replacingOccurrences(of: "\r", with: "").replacingOccurrences(of: "\n", with: "")
+        let upstreamHref = safeRawQuery.isEmpty
+            ? QwenBridgeConstants.oauthUpstreamStartPath
+            : "\(QwenBridgeConstants.oauthUpstreamStartPath)?\(safeRawQuery)"
+
+        let escModel = htmlEscape(modelLabel)
+        return """
+        <!doctype html>
+        <html lang="\(isZh ? "zh-CN" : (isJa ? "ja" : "en"))">
+        <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <title>\(htmlEscape(title)) · MacOverseas</title>
+        <style>
+          :root { color-scheme: light dark; --bg: #f5f5f7; --card: #ffffff; --text: #1d1d1f; --sub: #6e6e73; --border: rgba(0,0,0,0.09); --accent: #0071e3; --accent-hover: #0077ed; --sec-bg: rgba(0,0,0,0.045); --sec-hover: rgba(0,0,0,0.08); }
+          @media (prefers-color-scheme: dark) {
+            :root { --bg: #161618; --card: #222226; --text: #f5f5f7; --sub: #a1a1a6; --border: rgba(255,255,255,0.12); --accent: #0a84ff; --accent-hover: #2997ff; --sec-bg: rgba(255,255,255,0.08); --sec-hover: rgba(255,255,255,0.13); }
+          }
+          * { box-sizing: border-box; }
+          body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px 16px; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; -webkit-font-smoothing: antialiased; }
+          .card { width: 100%; max-width: 432px; background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 26px 24px 22px; box-shadow: 0 12px 32px rgba(0,0,0,0.08); }
+          .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--sec-bg); color: var(--text); margin-bottom: 14px; }
+          .dot { width: 7px; height: 7px; border-radius: 50%; background: #30d158; }
+          h1 { margin: 0 0 8px; font-size: 19px; font-weight: 700; line-height: 1.3; }
+          .sub { margin: 0 0 20px; font-size: 13px; line-height: 1.5; color: var(--sub); }
+          .btn { display: block; width: 100%; text-align: center; text-decoration: none; border-radius: 11px; padding: 12px 14px; font-size: 14px; font-weight: 600; transition: background 0.15s ease; }
+          .btn.primary { background: var(--accent); color: #ffffff; }
+          .btn.primary:hover { background: var(--accent-hover); }
+          .btn.secondary { background: var(--sec-bg); color: var(--text); border: 1px solid var(--border); margin-top: 14px; }
+          .btn.secondary:hover { background: var(--sec-hover); }
+          .hint { margin: 7px 2px 0; font-size: 12px; line-height: 1.45; color: var(--sub); }
+          .foot { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 11.5px; line-height: 1.45; color: var(--sub); text-align: center; }
+        </style>
+        </head>
+        <body>
+          <main class="card">
+            <div class="pill"><span class="dot"></span>MacOverseas · \(escModel)</div>
+            <h1>\(htmlEscape(title))</h1>
+            <p class="sub">\(htmlEscape(subtitle))</p>
+            <a class="btn primary" href="\(htmlEscape(localHref))">\(htmlEscape(primaryBtn))</a>
+            <p class="hint">\(htmlEscape(primaryHint))</p>
+            <a class="btn secondary" href="\(htmlEscape(upstreamHref))">\(htmlEscape(secondaryBtn))</a>
+            <p class="hint">\(htmlEscape(secondaryHint))</p>
+            <p class="foot">\(htmlEscape(footerNote))</p>
+          </main>
+        </body>
+        </html>
+        """
+    }
+}
+
 // MARK: - Qwen Bridge Request Orchestrator (Injectable for Deterministic Unit Tests)
 
 final class QwenBridgeOrchestrator {
@@ -464,6 +791,7 @@ final class QwenBridgeOrchestrator {
     private var config: QwenBridgeConfig
     let sessions: QwenSessionStore
     let images: QwenImageStore
+    let localOAuth: QwenLocalOAuthStore
     private let chatExecutor: ChatExecutor
     private let streamingChatExecutor: StreamingChatExecutor?
     private let imageExecutor: ImageExecutor
@@ -473,6 +801,7 @@ final class QwenBridgeOrchestrator {
         config: QwenBridgeConfig,
         sessions: QwenSessionStore = QwenSessionStore(),
         images: QwenImageStore = QwenImageStore(),
+        localOAuth: QwenLocalOAuthStore = QwenLocalOAuthStore(),
         chatExecutor: ChatExecutor? = nil,
         streamingChatExecutor: StreamingChatExecutor? = nil,
         imageExecutor: @escaping ImageExecutor = { cfg, prompt, refs in
@@ -485,6 +814,7 @@ final class QwenBridgeOrchestrator {
         self.config = config
         self.sessions = sessions
         self.images = images
+        self.localOAuth = localOAuth
         let usesDefaultChat = (chatExecutor == nil)
         self.chatExecutor = chatExecutor ?? { cfg, sys, msgs, imgTool, webSearch in
             try QwenBridgeLLMClient.callChat(config: cfg, systemPrompt: sys, messages: msgs, allowImageTool: imgTool, allowWebSearch: webSearch)
@@ -544,15 +874,10 @@ final class QwenBridgeOrchestrator {
             ).serialize()
         }
 
-        // 2. Account display name override (`oauth2-open.qianwen.com/gateway/oauth2/me`)
-        if host == QwenBridgeConstants.oauthHost && method == "GET" {
-            let cleanPath = req.path.split(separator: "?", maxSplits: 1).first.map(String.init) ?? req.path
-            if cleanPath == QwenBridgeConstants.accountPath && cfg.enableAccountLabel {
-                let id = QwenProtocol.extractAccountID(fromAuthorizationHeader: req.headers["authorization"])
-                let label = cfg.effectiveModel.isEmpty
-                    ? cfg.provider.shortLabel
-                    : "\(cfg.provider.shortLabel) · \(cfg.effectiveModel)"
-                return QwenHTTPResponse.json(["id": id, "name": label]).serialize()
+        // 2. Dual-mode OAuth + account display name (`oauth2-open.qianwen.com/gateway/oauth2/*`)
+        if host == QwenBridgeConstants.oauthHost {
+            if let oauthReply = handleOAuthRequest(req, method: method, config: cfg) {
+                return oauthReply
             }
         }
 
@@ -572,6 +897,113 @@ final class QwenBridgeOrchestrator {
 
         // 4. Everything else (OAuth login, token refresh, real Qwen OSS images, etc.) -> transparent passthrough
         return passthroughExecutor(req)
+    }
+
+    private func handleOAuthRequest(_ req: QwenHTTPRequest, method: String, config cfg: QwenBridgeConfig) -> Data? {
+        let splitPath = req.path.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
+        let cleanPath = splitPath.first.map(String.init) ?? req.path
+        let rawQuery = splitPath.count > 1 ? String(splitPath[1]) : ""
+        let modelLabel = cfg.effectiveModel.isEmpty
+            ? cfg.provider.shortLabel
+            : "\(cfg.provider.shortLabel) · \(cfg.effectiveModel)"
+
+        // (a) Account display name (`/gateway/oauth2/me`) — always serve locally for local tokens even if label override is off
+        if method == "GET" && cleanPath == QwenBridgeConstants.accountPath {
+            let auth = req.headers["authorization"]
+            let isLocal = QwenLocalOAuth.isLocalToken(auth)
+            if cfg.enableAccountLabel || isLocal {
+                let extracted = QwenProtocol.extractAccountID(fromAuthorizationHeader: auth)
+                let id = (extracted == "0" && isLocal) ? QwenBridgeConstants.oauthLocalAccountID : extracted
+                return QwenHTTPResponse.json(["id": id, "name": modelLabel]).serialize()
+            }
+            return nil
+        }
+
+        // (b) Dual-mode sign-in chooser (`/gateway/oauth2/authorize`):
+        // - If user chose Official Qwen (+86 phone), cookie routes directly to upstream Alibaba OAuth.
+        // - Otherwise, for Apple's exact `apple-chatgpt://authorize/callback`, show instant local sign-in + official option.
+        if method == "GET" && cleanPath == QwenBridgeConstants.oauthAuthorizePath {
+            if QwenLocalOAuth.hasUpstreamCookie(req.headers["cookie"]) {
+                return passthroughExecutor(QwenLocalOAuth.stripInternalCookie(from: req))
+            }
+            let query = QwenLocalOAuth.parseQueryString(rawQuery)
+            guard let redirectURI = query["redirect_uri"], redirectURI == QwenBridgeConstants.oauthAllowedRedirectURI else {
+                return nil
+            }
+            let html = QwenLocalOAuth.renderChooserHTML(
+                modelLabel: modelLabel,
+                state: query["state"],
+                redirectURI: redirectURI,
+                rawQuery: rawQuery,
+                acceptLanguage: req.headers["accept-language"]
+            )
+            return QwenHTTPResponse.html(html).serialize()
+        }
+
+        // (c) Instant no-phone local sign-in completion -> 302 to Apple's custom scheme callback
+        if method == "GET" && cleanPath == QwenBridgeConstants.oauthLocalCompletePath {
+            let query = QwenLocalOAuth.parseQueryString(rawQuery)
+            guard let redirectURI = query["redirect_uri"], redirectURI == QwenBridgeConstants.oauthAllowedRedirectURI else {
+                return QwenHTTPResponse.plain("Invalid redirect_uri", statusCode: 400, reason: "Bad Request").serialize()
+            }
+            let code = localOAuth.issueCode()
+            var callback = "\(redirectURI)?code=\(QwenLocalOAuth.encodeQueryValue(code))"
+            if let state = query["state"], !state.isEmpty {
+                callback += "&state=\(QwenLocalOAuth.encodeQueryValue(state))"
+            }
+            return QwenHTTPResponse.redirect(callback).serialize()
+        }
+
+        // (d) Switch to official Qwen (+86 phone) login via short-lived HttpOnly cookie
+        if method == "GET" && cleanPath == QwenBridgeConstants.oauthUpstreamStartPath {
+            let safeQuery = rawQuery.replacingOccurrences(of: "\r", with: "").replacingOccurrences(of: "\n", with: "")
+            let target = safeQuery.isEmpty
+                ? QwenBridgeConstants.oauthAuthorizePath
+                : "\(QwenBridgeConstants.oauthAuthorizePath)?\(safeQuery)"
+            let cookie = "\(QwenBridgeConstants.oauthUpstreamCookieName)=\(QwenBridgeConstants.oauthUpstreamCookieValue); Path=/gateway/oauth2; Max-Age=600; HttpOnly; Secure; SameSite=Lax"
+            return QwenHTTPResponse.redirect(target, extraHeaders: [("Set-Cookie", cookie)]).serialize()
+        }
+
+        // (e) Local OAuth token exchange & infinite local refresh (`/gateway/oauth2/token`)
+        if method == "POST" && cleanPath == QwenBridgeConstants.oauthTokenPath {
+            let params = QwenLocalOAuth.parseFormOrJSON(req.body)
+            let grantType = params["grant_type"] ?? ""
+            if grantType == "authorization_code",
+               let code = params["code"],
+               code.hasPrefix(QwenBridgeConstants.oauthLocalCodePrefix) {
+                guard localOAuth.consumeCode(code) else {
+                    return QwenHTTPResponse.json(
+                        ["error": "invalid_grant", "error_description": "Local authorization code expired or already used"],
+                        statusCode: 400,
+                        reason: "Bad Request"
+                    ).serialize()
+                }
+                return QwenHTTPResponse.json(QwenLocalOAuth.makeTokenResponse(label: modelLabel)).serialize()
+            }
+            if grantType == "refresh_token",
+               let rt = params["refresh_token"],
+               QwenLocalOAuth.isLocalToken(rt) {
+                return QwenHTTPResponse.json(QwenLocalOAuth.makeTokenResponse(label: modelLabel)).serialize()
+            }
+            return nil
+        }
+
+        // (f) Local OAuth sign-out revoke (`/gateway/oauth2/revoke`)
+        if method == "POST" && cleanPath == QwenBridgeConstants.oauthRevokePath {
+            let params = QwenLocalOAuth.parseFormOrJSON(req.body)
+            if let token = params["token"], QwenLocalOAuth.isLocalToken(token) {
+                let hint = params["token_type_hint"]
+                    ?? (token.hasPrefix(QwenBridgeConstants.oauthLocalRefreshPrefix) ? "refresh_token" : "access_token")
+                return QwenHTTPResponse.json([
+                    "token_type_hint": hint,
+                    "token": token,
+                    "message": "ok",
+                ]).serialize()
+            }
+            return nil
+        }
+
+        return nil
     }
 
     /// Streams Siri Chat & Visual Intelligence SSE deltas in real time to `writeChunk` as upstream tokens arrive,

@@ -118,7 +118,7 @@ Apple News や海外版マップのために誤って SIP を無効化したり�
 |---|---|---|---|
 | **Siri AI / Apple Intelligence** | **Apple シリコン限定（Intel 不可）** + **macOS 15.1+**（日本語 / 中国語は **15.4+**） | 中国本土版 `CH/A` は内蔵 `enableMacosAI` で `LL/A` 偽装 + 内蔵海外位置ロック + 海外 Apple Account + プロキシ TUN/PCC | 中国本土版のみ一部調整（海外版は不要） |
 | **Siri ChatGPT 拡張機能** | **Apple シリコン限定（Intel 不可）** + **macOS 15.2+** | Apple Intelligence 前提 + OpenAI 対応地域ノード（香港・中国本土を回避）+ プロセス TUN 経由 | 同上 |
-| **Siri で任意モデル** *(近日公開)* | **Apple シリコン限定** + **macOS 27.3+ 中国本土 Qwen トラック** | SIP 不要のローカルブリッジで macOS 27.3+ 中国版 Qwen 拡張を **Claude / DeepSeek / GPT / Gemini / 任意の OpenAI・Anthropic 互換モデル**へリアルタイム SSE 接続（中国地域トラックが必要なため、Apple News・海外版マップ・純正 ChatGPT 等の海外機能とのトレードオフあり；海外版 Mac は純正 ChatGPT をそのまま利用） | **SIP 無効化不要** |
+| **Siri で任意モデル** *(近日公開)* | **Apple シリコン限定** + **macOS 27.3+ 中国本土 Qwen トラック** | SIP 不要のローカルブリッジで macOS 27.3+ 中国版 Qwen 拡張を **Claude / DeepSeek / GPT / Gemini / 任意の OpenAI・Anthropic 互換モデル**へリアルタイム SSE 接続。**サインイン 2 モード対応**：中国の `+86` 電話番号不要の「ワンクリックローカル認証」と公式 Qwen 透過ログインの両方に対応（中国地域トラックが必要なため海外機能とのトレードオフあり・詳細は下の FAQ 参照） | **SIP 無効化不要** |
 | **Apple News & News+** | macOS 13+ | 内蔵エンジンで米国位置＆地域へワンクリック切替（日本語/中国語 UI 維持）+ US/GB/CA/AU 出口検証 | **SIP 無効化不要** |
 | **海外版 Apple マップ & 3D** | macOS 13+ | 内蔵エンジンでサンフランシスコへ切替し海外サーバー・3D 建築・Look Around・海外乗換を有効化（高徳ロゴ除去） | **SIP 無効化不要** |
 | **Spotlight 検索 & 海外天気** | macOS 13+ | システム地域と `countryd` を海外へ切替 + `*.smoot.apple.com` を海外プロキシ経由 | **SIP 無効化不要** |
@@ -153,7 +153,15 @@ Apple News や海外版マップのために誤って SIP を無効化したり�
 ## よくある質問（FAQ）
 
 <details>
-<summary>クリックして展開：よくあるトラブルと疑問（ChatGPT サインイン失敗 / 日本版 Mac の安全性と常駐 / 「詳細…」が表示されない / 旧ロック uchg 解除失敗 / 外付け起動ディスク / シリアル・保証 / タイムゾーン / OS 更新）</summary>
+<summary>クリックして展開：よくあるトラブル・技術解説（中国電話番号なしでの Qwen 認証 / 海外版 ChatGPT 直接置換の技術課題とコントリビューター募集 / ChatGPT サインイン失敗 / 日本版 Mac の安全性と常駐 / 「詳細…」が表示されない / 旧ロック uchg 解除失敗 / 外付け起動ディスク / シリアル・保証 / タイムゾーン / OS 更新）</summary>
+
+- **中国の `+86` 電話番号がなくても「Siri で任意モデル」を使えますか？海外版 Mac での暫定手順は？**  
+  - **2 モード対応サインイン**：SIP 不要の Qwen ブリッジ起動中にシステム設定で「Qwen にサインイン」を押すと、ローカル選択画面が表示されます。**中国の電話番号がない方（海外ユーザー含む）**は **「電話番号不要・ワンクリックローカル認証」** を選ぶだけでローカル完結（Alibaba への送信ゼロ）で認証完了します。**中国の電話番号をお持ちの方**は下の **「公式 Qwen でサインイン」** から従来の透過ログインも利用できます。
+  - **海外版 Mac（`J/A`・`LL/A` 等）での SIP 不要な暫定手順（macOS 27.3+）**：macOS 27.3 の `OSEligibility`（`ChinaPolicy`）仕様上、`countryd` を `CN` にロックし「メディアと購入」の請求地域を `CN`（またはサインアウト状態）にして再起動すると Qwen トラックへ移行でき（英語システム `en-US` 等は公式ホワイトリスト対応）、上記の電話番号不要ローカル認証で任意モデルを利用可能です。**注意点**：中国トラック滞在中は Apple News・海外版マップ・純正 ChatGPT が利用できなくなり、海外 App Store へ再ログインすると海外トラックへ戻ります。
+- **なぜ海外版 Mac の純正 ChatGPT 拡張を SIP 無効化なしで直接 Claude / DeepSeek に置き換えられないのですか？（「SIP＋AMFI 両無効化」研究メモ＆開発者募集）**  
+  - **技術的原因**：macOS 27.3 の `Anvil.framework` と Apple 署名済み `NSPConfiguration` を読み取り専用で解析した結果、中国版 Qwen（`prod-yabuli.qianwen.com`）は `set_usesNWLoader(false)` の通常 HTTPS 通信であるため SIP 不要でブリッジ可能ですが、海外版 ChatGPT 拡張は `set_usesNWLoader(true)` を強制し、`api.chatgpt.com` / `auth.openai.com` / `api.openai.com` を **Cloudflare の OHTTP エンドツーエンド暗号化ゲートウェイ（`oai-gateway.cloudflare.com`）** へ固定ルーティングしています。通信がプロセスを出る前に HPKE 暗号化されて `apple-relay` 経由となるため、`/etc/hosts` やローカル CA では傍受できず、`Anvil` 内部の `Overrides` も `isInternalInstall`（Apple 社内ビルド専用）でロックされています。
+  - **「SIP + AMFI 両無効化」アプローチと本アプリに実装しない理由**：現時点で海外純正 ChatGPT 拡張自体を直接書き換える既知の手法は、リカバリモードで **SIP 無効化（`csrutil disable`）と AMFI 無効化（`nvram boot-args="amfi_get_out_of_my_way=1"`）の両方**を行い、`BlackPowderInferenceExtension` へランタイム注入して OHTTP 回避・URL 書き換えを行う方式のみです。しかし AMFI を無効化するとデバイス完全性検証（`deviceIsInsecure`）に失敗して **Apple Intelligence の Private Cloud Compute（PCC）が動作不能になり、OS 全体の安全性も大きく損なわれる**ため、MacOverseas では意図的に実装・推奨していません。
+  - **世界中の開発者・研究者の皆様へ**：macOS 27.3 の `GenerativePartnerService` はすでにマルチプロバイダー構成（`ExternalProviderService`）へ移行しつつあります。AMFI や PCC を壊さずに海外版 Siri のモデルを自由に切り替えられるクリーンな解法を一緒に見つけたい方は、ぜひ **[GitHub Issues](https://github.com/yushu-ing/MacOverseas/issues)** や PR で知見を共有・共同開発していただけると嬉しいです！
 
 - **システム設定の「ChatGPT 拡張」でブラウザログイン成功後に「サインインできません（アカウントへのサインイン時に問題が発生しました）」と出る場合は？**  
   ブラウザはシステム HTTP プロキシ経由で通っても、システム設定へ戻った後の OAuth トークン交換はバックグラウンドの拡張プロセスが行うため、通常のシステムプロキシを経由しません。次の順でお試しください：① プロキシで低リスクな **米国／日本／シンガポール** ノードを選び、一時的に **「Global ＋ TUN／拡張モード」** にする（香港・中国本土は不可）；② 一時的にデフォルトブラウザを **Safari** にし、**iCloud プライベートリレー**や旧 Apple MITM をオフにする；③ **`⌘Q` でシステム設定を完全終了**して開き直し再度サインイン（失敗が続く場合はツールバーの **「清浄度（`⌘K`）」** で出口一致・リスクスコアを確認。連携完了後はルールモードに戻せます）；④ アカウント連携なしでも「ChatGPT を使用」オンの匿名モード自体はそのまま利用可能です。

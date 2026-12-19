@@ -116,7 +116,7 @@
 |---|---|---|---|
 | **Siri AI / Apple 智能** | **仅 Apple Silicon（Intel 不支持）** + **macOS 15.1+**（中文 / 日语界面 **15.4+**） | 国行 `CH/A` 用内置 `enableMacosAI` 伪装 `LL/A` + 内置一键海外定位 + 外区 ID + 代理 TUN/PCC | 仅国行需调 SIP（外版免） |
 | **Siri ChatGPT 扩展** | **仅 Apple Silicon（Intel 不支持）** + **macOS 15.2+** | 依赖 Apple 智能前置 + OpenAI 支持地区节点（避开香港/大陆）+ 进程走 TUN | 同上 |
-| **Siri 使用任何模型** *(即将发版)* | **仅 Apple Silicon** + **macOS 27.3+ 国区千问轨** | 免关 SIP 本地桥接，将 macOS 27.3+ 国区千问扩展接入 **Claude / DeepSeek / GPT / Gemini / 任意自定义模型**并支持实时 SSE 流式传输（需处于国区千问轨，会取舍 Apple News / 国际版地图 / 原生 ChatGPT 等海外功能；海外机直接用原生 ChatGPT） | **无需关闭 SIP** |
+| **Siri 使用任何模型** *(即将发版)* | **仅 Apple Silicon** + **macOS 27.3+ 国区千问轨** | 免关 SIP 本地桥接，将 macOS 27.3+ 国区千问扩展接入 **Claude / DeepSeek / GPT / Gemini / 任意自定义模型**并支持实时 SSE 流式传输；**登录内置双模式**：无中国大陆手机号可点「免手机号一键本地授权」，有 `+86` 手机号也可原样透传官方千问登录（需处于国区千问轨，会取舍 Apple News / 国际版地图 / 原生 ChatGPT 等海外功能；海外机详情见下方 FAQ） | **无需关闭 SIP** |
 | **Apple News & News+** | macOS 13+ | 软件内置一键切美区定位与地区（保留中文/日语界面）+ 美/英/加/澳出口校验 | **无需关闭 SIP** |
 | **国际版苹果地图 & 3D** | macOS 13+ | 软件内置一键切旧金山解锁国际服、3D 建筑、街景与海外公交，去掉高德标 | **无需关闭 SIP** |
 | **聚焦搜索与国际天气** | macOS 13+ | 切换系统地区与 `countryd` 至海外 + 代理放行 `*.smoot.apple.com` | **无需关闭 SIP** |
@@ -151,7 +151,15 @@
 ## 常见问题（FAQ）
 
 <details>
-<summary>点击展开：高频排障与顾虑解答（ChatGPT 登录失败 / 海外版安全与常驻 / 看不到「详细信息…」/ 旧资格锁 uchg 解除失败 / 外置硬盘 / 序列号与保修 / 时区定位 / 系统更新 / 走马灯）</summary>
+<summary>点击展开：高频排障与技术说明（无中国手机号免登千问 / 海外机替换 ChatGPT 技术难题与共建邀请 / ChatGPT 登录失败 / 海外版安全与常驻 / 看不到「详细信息…」/ 旧资格锁 uchg 解除失败 / 外置硬盘 / 序列号与保修 / 时区定位 / 系统更新 / 走马灯）</summary>
+
+- **没有中国大陆 `+86` 手机号怎么登录「Siri 使用任何模型」？海外版 Mac 临时想体验怎么办？**  
+  - **免手机号双模式登录**：启用本软件的免 SIP 千问桥接后，在系统设置点击「登录千问」会自动弹出本地双选页——**无中国手机号（含海外用户）**直接点 **「免手机号 · 一键本地快捷授权」**，纯本机完成 OAuth 授权且零数据发往阿里；**有中国大陆手机号**并希望保留官方登录态的用户，可点下方 **「使用官方千问登录」** 原样透明透传。
+  - **海外版 Mac（`LL/A` / `J/A` 等）免关 SIP 临时反切国区轨**：按 macOS 27.3 官方 `OSEligibility`（`ChinaPolicy`）策略，非国行机器在 `countryd` 定位锁定为 `CN` 且「媒体与购买项目」账单区为 `CN`（或退出媒体与购买项目登录）并重启后可命中千问轨（苹果白名单原生允许 `en-US` / `en-GB` 等英文系统），随后即可配合上述免手机号本地授权使用任意大模型。**注意代价**：停留在国区轨期间会暂时失去 Apple News、国际版苹果地图与外区原生 ChatGPT，且登回外区 App Store 后会被系统切回海外轨，因此目前仅作为海外极客的临时体验方案。
+- **为什么海外版 Mac 不能免关 SIP 直接把原生「ChatGPT 扩展」换成 Claude / DeepSeek？（「关 SIP + 关 AMFI」路线简析 & 期待各路大神共建！）**  
+  - **底层原因**：实查 macOS 27.3 `Anvil.framework` 与苹果远程签名配置 `NSPConfiguration` 发现，苹果对国行千问（`prod-yabuli.qianwen.com`）关闭了隐私代理（`set_usesNWLoader(false)`）走普通 HTTPS，因此能免关 SIP 桥接；但对海外原生 ChatGPT 扩展强制启用了 `set_usesNWLoader(true)`，并将 `api.chatgpt.com` / `auth.openai.com` / `api.openai.com` 锁进 **Cloudflare OHTTP 端到端加密网关（`oai-gateway.cloudflare.com`）**——请求出进程前即完成 HPKE 加密并走 `apple-relay` 中继，普通 `/etc/hosts` 与本地 CA 均无法拦截，且框架内置的 `Overrides` 覆写门控限定仅苹果内部工程机（`isInternalInstall`）生效。
+  - **已知的「两个全关（关 SIP + 关 AMFI）」研究路线及为何暂不内置**：目前理论上唯一能在海外轨直接劫持原生 ChatGPT 扩展的思路，是在恢复模式**同时关闭 SIP（`csrutil disable`）并关闭 AMFI（`nvram boot-args="amfi_get_out_of_my_way=1"`）**，再对系统进程 `BlackPowderInferenceExtension` 做运行时注入/Hook 绕过 OHTTP 或改写 Base URL。但关闭 AMFI 会导致苹果设备完整性校验不通过（`deviceIsInsecure`），**直接破坏 Apple Intelligence 云端私有计算（PCC）并大幅降低整机安全性**，违背本软件的安全底线，因此 **Mac解锁助手绝不内置或引导普通用户采用此方案**。
+  - **期待各路大神一起攻克！** 如果你对 macOS `Anvil` / `NetworkServiceProxy` / `GenerativePartnerService`（苹果已在 27.3 底层重构多供应商 `ExternalProviderService`）有深入研究，或发现无需关闭 AMFI/破坏 PCC 的优雅方案，非常欢迎在 **[GitHub Issues](https://github.com/yushu-ing/MacOverseas/issues)** 或直接提交 PR 一起交流共建，解决这个全球 Mac 用户的终极难题！
 
 - **系统设置「ChatGPT 扩展」跳转浏览器登录成功后，返回却报「无法登录：登录账户时出现问题」？**  
   浏览器走系统 HTTP 代理所以网页端能登录，但跳回系统设置后由后台扩展进程完成 OAuth 凭证回调（不走普通系统代理），常见原因是未开 TUN、节点走香港/大陆、出口 IP 漂移或默认浏览器回调被拦截。建议按顺序排查：① 代理选干净的**美国 / 日本 / 新加坡**节点并临时切换为 **「全局（Global）+ TUN / 增强模式」**；② 临时把系统默认浏览器设为 **Safari**，并关闭 **iCloud 私密代理**及旧版 Apple MITM；③ 按 **`⌘Q` 完全退出「系统设置」** 重开后再点登录（仍报风控可点软件顶栏 **「纯净度（`⌘K`）」** 换低风险节点；登录绑定成功后即可切回规则模式）；④ 若不想绑定账号，直接开启「使用 ChatGPT」匿名模式同样可用。

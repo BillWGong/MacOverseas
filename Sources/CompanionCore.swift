@@ -3507,7 +3507,7 @@ enum ScenarioEvaluator {
                 instructions: (chinaTrackBlocked && qwenBridgeHealthy)
                     ? [
                         L("打开「系统设置 → Apple 智能与 Siri → 扩展 → 千问」，开启「使用千问」并完成登录", ja: "「システム設定 → Apple Intelligence と Siri → 拡張機能 → Qwen」で「Qwen を使用」をオンにしてサインインします", en: "Open System Settings → Apple Intelligence & Siri → Extensions → Qwen, turn on \"Use Qwen\" and sign in"),
-                        L("登录走官方安全透传；开启后直接向 Siri 提问或使用写作工具即会自动调用你配置的模型", ja: "サインインは公式へ安全に透過転送され、有効化後は Siri や作文ツールから設定モデルを利用できます", en: "Sign-in passes through securely to official servers; once enabled, Siri and Writing Tools automatically route to your chosen model")
+                        L("登录页支持「免手机号一键本地授权」或「官方千问手机号透传」；开启后 Siri 与写作工具自动调用你的模型", ja: "サインイン画面で「電話番号不要のローカル認証」または「公式 Qwen 透過ログイン」を選択可能；有効化後は設定モデルへ転送されます", en: "Choose Instant Local Sign-In (no CN phone needed) or Official Qwen passthrough on the sign-in sheet; Siri and Writing Tools then route to your model")
                     ]
                     : [
                         L("打开「系统设置 → Apple 智能与 Siri → ChatGPT」，开启「使用 ChatGPT」", ja: "「システム設定 → Apple Intelligence と Siri → ChatGPT」を開き、「ChatGPT を使用」をオンにします", en: "Open System Settings → Apple Intelligence & Siri → ChatGPT and turn on \"Use ChatGPT\""),

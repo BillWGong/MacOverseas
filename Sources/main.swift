@@ -2382,9 +2382,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 showNotice(
                     title: L("桥接已启动，还差最后 1 步！", ja: "ブリッジ稼働中・あと 1 歩！", en: "Bridge Active — 1 Step Left!"),
                     details: L(
-                        "本地服务已就绪，但检测到系统设置里尚未开启「千问」。\n请前往「Apple 智能与 Siri → 扩展 → 千问」，打开「使用千问」并完成登录，Siri 与写作工具才会生效。",
-                        ja: "ローカルブリッジは稼働中ですが、システム設定の「Qwen」がまだオフです。\n「Apple Intelligence と Siri → 機能拡張 → Qwen」で「Qwen を使用」をオンにしてサインインしてください。",
-                        en: "The local bridge is running, but \"Qwen\" is still off in System Settings.\nGo to Apple Intelligence & Siri → Extensions → Qwen, turn on \"Use Qwen\", and sign in for Siri and Writing Tools to work."
+                        "本地服务已就绪，但系统设置尚未开启「千问」。\n前往「Apple 智能与 Siri → 扩展 → 千问」开启并登录（支持免手机号一键本地授权，也支持官方手机号登录）。",
+                        ja: "ローカルブリッジは稼働中ですが、システム設定の「Qwen」がまだオフです。\n「Apple Intelligence と Siri → 機能拡張 → Qwen」で有効化してサインイン（電話番号不要のローカル認証／公式ログイン両対応）。",
+                        en: "The local bridge is running, but \"Qwen\" is still off in System Settings.\nOpen Apple Intelligence & Siri → Extensions → Qwen, enable it, and sign in (supports no-phone local auth or official Qwen login)."
                     ),
                     glyph: "hand.point.right.fill",
                     tint: .systemOrange,

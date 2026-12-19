@@ -19,6 +19,17 @@ enum QwenBridgeConstants {
 
     static let imagePathPrefix = "/yabuli/image-generation/prod/final/siri-llm/"
     static let accountPath = "/gateway/oauth2/me"
+    static let oauthAuthorizePath = "/gateway/oauth2/authorize"
+    static let oauthTokenPath = "/gateway/oauth2/token"
+    static let oauthRevokePath = "/gateway/oauth2/revoke"
+    static let oauthLocalCompletePath = "/gateway/oauth2/macoverseas-local-complete"
+    static let oauthUpstreamStartPath = "/gateway/oauth2/macoverseas-upstream-start"
+    static let oauthAllowedRedirectURI = "apple-chatgpt://authorize/callback"
+    static let oauthUpstreamCookieName = "mo_oauth_mode"
+    static let oauthUpstreamCookieValue = "upstream"
+    static let oauthLocalAccountID = "macoverseas-local"
+    static let oauthLocalCodePrefix = "mo_local_code_"
+    static let oauthLocalRefreshPrefix = "mo_local_rt_"
 
     static let siriModelID = "qwenapp-apple-tqa"
     static let siriVisionModelID = "qwenapp-apple-vqa-siri"

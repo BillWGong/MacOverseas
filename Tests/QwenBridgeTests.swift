@@ -1074,6 +1074,125 @@ qTest("8. RFC 7807 Cloudflare 502 / HTML error extraction & live loopback transi
     qExpect(s401.hitCount == 1 && authErrText == "上游返回 HTTP 401：API key is required", "401 must NOT retry and must preserve message (hits=\(s401.hitCount), err=\(authErrText))")
 }
 
+// MARK: - 9. Dual-Mode Qwen OAuth (No-Phone Instant Local Sign-In + Official +86 Passthrough)
+
+qTest("9. Dual-mode Qwen OAuth supports instant no-phone local sign-in, security checks, and official +86 passthrough") {
+    var passthroughCount = 0
+    var lastPassthroughCookie: String?
+    var lastPassthroughPath: String?
+
+    var oauthCfg = QwenBridgeConfig.defaultConfig
+    oauthCfg.provider = .claude
+    oauthCfg.model = "claude-sonnet-4-6<xss>"
+    oauthCfg.apiKey = "sk-test"
+    oauthCfg.enableAccountLabel = false // Verify local token /me still stays local even when label override is off!
+
+    let orch = QwenBridgeOrchestrator(
+        config: oauthCfg,
+        passthroughExecutor: { req in
+            passthroughCount += 1
+            lastPassthroughCookie = req.headers["cookie"]
+            lastPassthroughPath = req.path
+            return QwenHTTPResponse.plain("UPSTREAM_ALIBABA_OK", statusCode: 200, reason: "OK").serialize()
+        }
+    )
+
+    let server = QwenBridgeTLSServer(identity: loadedIdentity, orchestrator: orch)
+    try server.start(port: 0, bindIPv6: false)
+    defer { server.stop() }
+    let port = server.boundPort
+    qExpect(port > 0, "ephemeral TLS port must be bound")
+
+    let encodedRedirect = QwenLocalOAuth.encodeQueryValue(QwenBridgeConstants.oauthAllowedRedirectURI)
+    let authPath = "/gateway/oauth2/authorize?client_id=yabuli-xf32fdm9485&response_type=code&redirect_uri=\(encodedRedirect)&scope=profile%20openid&state=st_abc_123&code_challenge=chal&code_challenge_method=S256"
+
+    // (a) Authorize serves bilingual/English chooser HTML with strict CSP and escaped model label
+    let authReqEN = "GET \(authPath) HTTP/1.1\r\nHost: oauth2-open.qianwen.com\r\nAccept-Language: en-US,en;q=0.9\r\n\r\n"
+    let authResEN = try runLiveTLSRequest(port: port, sniHost: "oauth2-open.qianwen.com", caCert: loadedCACert, rawHTTPRequest: authReqEN)
+    let authBodyEN = String(decoding: authResEN.body, as: UTF8.self)
+    qExpect(authResEN.statusCode == 200, "Chooser must return 200")
+    qExpect((authResEN.headers["content-type"] ?? "").contains("text/html"), "Chooser must be HTML")
+    qExpect((authResEN.headers["content-security-policy"] ?? "").contains("default-src 'none'"), "Chooser must set strict CSP")
+    qExpect(authBodyEN.contains("Instant Local Sign-In"), "EN chooser must show local sign-in CTA")
+    qExpect(authBodyEN.contains(QwenBridgeConstants.oauthLocalCompletePath), "Chooser must link to local complete path")
+    qExpect(authBodyEN.contains(QwenBridgeConstants.oauthUpstreamStartPath), "Chooser must link to official upstream start path")
+    qExpect(authBodyEN.contains("claude-sonnet-4-6&lt;xss&gt;") && !authBodyEN.contains("<xss>"), "Model label must be HTML-escaped")
+    qExpect(passthroughCount == 0, "Chooser must NOT hit Alibaba upstream")
+
+    // (a2) Chinese Accept-Language renders Chinese copy
+    let authReqZH = "GET \(authPath) HTTP/1.1\r\nHost: oauth2-open.qianwen.com\r\nAccept-Language: zh-Hans-CN,zh;q=0.9\r\n\r\n"
+    let authResZH = try runLiveTLSRequest(port: port, sniHost: "oauth2-open.qianwen.com", caCert: loadedCACert, rawHTTPRequest: authReqZH)
+    qExpect(String(decoding: authResZH.body, as: UTF8.self).contains("免手机号 · 一键本地快捷授权"), "ZH chooser must show Chinese local sign-in CTA")
+
+    // (b) Open-redirect guard: untrusted redirect_uri on local-complete must return 400
+    let badCompleteReq = "GET /gateway/oauth2/macoverseas-local-complete?redirect_uri=https%3A%2F%2Fevil.example%2Fcb&state=s1 HTTP/1.1\r\nHost: oauth2-open.qianwen.com\r\n\r\n"
+    let badCompleteRes = try runLiveTLSRequest(port: port, sniHost: "oauth2-open.qianwen.com", caCert: loadedCACert, rawHTTPRequest: badCompleteReq)
+    qExpect(badCompleteRes.statusCode == 400, "Untrusted redirect_uri must be rejected with 400")
+
+    // (c) Instant local complete redirects cleanly to apple-chatgpt://authorize/callback?code=...&state=...
+    let completeReq = "GET /gateway/oauth2/macoverseas-local-complete?redirect_uri=\(encodedRedirect)&state=st_abc_123 HTTP/1.1\r\nHost: oauth2-open.qianwen.com\r\n\r\n"
+    let completeRes = try runLiveTLSRequest(port: port, sniHost: "oauth2-open.qianwen.com", caCert: loadedCACert, rawHTTPRequest: completeReq)
+    let loc = completeRes.headers["location"] ?? ""
+    qExpect(completeRes.statusCode == 302 && loc.hasPrefix("apple-chatgpt://authorize/callback?code=mo_local_code_"), "Local complete must 302 to Apple callback with local code: \(loc)")
+    qExpect(loc.contains("&state=st_abc_123"), "Callback must preserve state: \(loc)")
+    let cbQuery = QwenLocalOAuth.parseQueryString(loc.split(separator: "?", maxSplits: 1).last.map(String.init) ?? "")
+    let issuedCode = cbQuery["code"] ?? ""
+    qExpect(issuedCode.hasPrefix(QwenBridgeConstants.oauthLocalCodePrefix), "Issued code prefix mismatch")
+
+    // (d) Token exchange with issued local code returns Anvil-compatible AuthorizationTokensResponse JSON
+    let tokenBodyStr = "grant_type=authorization_code&code=\(issuedCode)&redirect_uri=\(encodedRedirect)&client_id=yabuli-xf32fdm9485&code_verifier=abc"
+    let tokenReq = "POST /gateway/oauth2/token HTTP/1.1\r\nHost: oauth2-open.qianwen.com\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: \(tokenBodyStr.utf8.count)\r\n\r\n\(tokenBodyStr)"
+    let tokenRes = try runLiveTLSRequest(port: port, sniHost: "oauth2-open.qianwen.com", caCert: loadedCACert, rawHTTPRequest: tokenReq)
+    qExpect(tokenRes.statusCode == 200, "Local token exchange must return 200")
+    let tokenJSON = (try JSONSerialization.jsonObject(with: tokenRes.body) as? [String: Any]) ?? [:]
+    let accessToken = tokenJSON["access_token"] as? String ?? ""
+    let refreshToken = tokenJSON["refresh_token"] as? String ?? ""
+    let idToken = tokenJSON["id_token"] as? String ?? ""
+    qExpect(QwenLocalOAuth.isLocalToken(accessToken) && QwenLocalOAuth.isLocalToken(refreshToken) && !idToken.isEmpty, "Token response must contain local JWT access_token, local refresh_token, and id_token")
+    qExpect((tokenJSON["token_type"] as? String) == "Bearer" && (tokenJSON["expires_in"] as? Int ?? 0) > 86400, "Token metadata must match Anvil Codable fields")
+
+    // (e) Replaying the same local authorization code fails with 400 (single-use, never hits Alibaba)
+    let replayRes = try runLiveTLSRequest(port: port, sniHost: "oauth2-open.qianwen.com", caCert: loadedCACert, rawHTTPRequest: tokenReq)
+    qExpect(replayRes.statusCode == 400 && passthroughCount == 0, "Replayed local code must fail with 400 locally without passthrough")
+
+    // (f) Local refresh_token succeeds statelessly (even across Helper restarts)
+    let refreshBodyStr = "grant_type=refresh_token&refresh_token=\(refreshToken)&client_id=yabuli-xf32fdm9485"
+    let refreshReq = "POST /gateway/oauth2/token HTTP/1.1\r\nHost: oauth2-open.qianwen.com\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: \(refreshBodyStr.utf8.count)\r\n\r\n\(refreshBodyStr)"
+    let refreshRes = try runLiveTLSRequest(port: port, sniHost: "oauth2-open.qianwen.com", caCert: loadedCACert, rawHTTPRequest: refreshReq)
+    let refreshJSON = (try JSONSerialization.jsonObject(with: refreshRes.body) as? [String: Any]) ?? [:]
+    qExpect(refreshRes.statusCode == 200 && QwenLocalOAuth.isLocalToken(refreshJSON["access_token"] as? String), "Local refresh must succeed statelessly")
+
+    // (g) /gateway/oauth2/me with local token stays local even when enableAccountLabel == false
+    let meLocalReq = "GET /gateway/oauth2/me HTTP/1.1\r\nHost: oauth2-open.qianwen.com\r\nAuthorization: Bearer \(accessToken)\r\n\r\n"
+    let meLocalRes = try runLiveTLSRequest(port: port, sniHost: "oauth2-open.qianwen.com", caCert: loadedCACert, rawHTTPRequest: meLocalReq)
+    let meLocalBody = String(decoding: meLocalRes.body, as: UTF8.self)
+    qExpect(meLocalRes.statusCode == 200 && meLocalBody.contains("\"id\":\"macoverseas-local\"") && passthroughCount == 0, "Local /me must return macoverseas-local without hitting Alibaba: \(meLocalBody)")
+
+    // (h) /gateway/oauth2/revoke with local token succeeds cleanly locally
+    let revokeBodyStr = "token=\(refreshToken)&token_type_hint=refresh_token"
+    let revokeReq = "POST /gateway/oauth2/revoke HTTP/1.1\r\nHost: oauth2-open.qianwen.com\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: \(revokeBodyStr.utf8.count)\r\n\r\n\(revokeBodyStr)"
+    let revokeRes = try runLiveTLSRequest(port: port, sniHost: "oauth2-open.qianwen.com", caCert: loadedCACert, rawHTTPRequest: revokeReq)
+    let revokeJSON = (try JSONSerialization.jsonObject(with: revokeRes.body) as? [String: Any]) ?? [:]
+    qExpect(revokeRes.statusCode == 200 && (revokeJSON["message"] as? String) == "ok" && (revokeJSON["token_type_hint"] as? String) == "refresh_token" && passthroughCount == 0, "Local revoke must succeed locally")
+
+    // (i) Official Qwen (+86 phone) switch sets HttpOnly cookie and strips it on passthrough
+    let upStartReq = "GET /gateway/oauth2/macoverseas-upstream-start?client_id=yabuli-xf32fdm9485&state=st2 HTTP/1.1\r\nHost: oauth2-open.qianwen.com\r\n\r\n"
+    let upStartRes = try runLiveTLSRequest(port: port, sniHost: "oauth2-open.qianwen.com", caCert: loadedCACert, rawHTTPRequest: upStartReq)
+    qExpect(upStartRes.statusCode == 302 && upStartRes.headers["location"] == "/gateway/oauth2/authorize?client_id=yabuli-xf32fdm9485&state=st2", "Upstream start must redirect back to /gateway/oauth2/authorize")
+    qExpect((upStartRes.headers["set-cookie"] ?? "").contains("mo_oauth_mode=upstream") && (upStartRes.headers["set-cookie"] ?? "").contains("HttpOnly"), "Upstream start must set HttpOnly mo_oauth_mode cookie")
+
+    let upAuthReq = "GET \(authPath) HTTP/1.1\r\nHost: oauth2-open.qianwen.com\r\nCookie: sid=real123; mo_oauth_mode=upstream\r\n\r\n"
+    let upAuthRes = try runLiveTLSRequest(port: port, sniHost: "oauth2-open.qianwen.com", caCert: loadedCACert, rawHTTPRequest: upAuthReq)
+    qExpect(upAuthRes.statusCode == 200 && String(decoding: upAuthRes.body, as: UTF8.self) == "UPSTREAM_ALIBABA_OK", "Authorize with upstream cookie must pass through to Alibaba")
+    qExpect(passthroughCount == 1 && lastPassthroughCookie == "sid=real123" && lastPassthroughPath == authPath, "Internal cookie must be stripped before forwarding to Alibaba (cookie=\(lastPassthroughCookie ?? "nil"))")
+
+    // (j) Real Alibaba token exchange & revoke pass through untouched
+    let realTokenBody = "grant_type=authorization_code&code=real_alibaba_code_999&redirect_uri=\(encodedRedirect)"
+    let realTokenReq = "POST /gateway/oauth2/token HTTP/1.1\r\nHost: oauth2-open.qianwen.com\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: \(realTokenBody.utf8.count)\r\n\r\n\(realTokenBody)"
+    let realTokenRes = try runLiveTLSRequest(port: port, sniHost: "oauth2-open.qianwen.com", caCert: loadedCACert, rawHTTPRequest: realTokenReq)
+    qExpect(realTokenRes.statusCode == 200 && String(decoding: realTokenRes.body, as: UTF8.self) == "UPSTREAM_ALIBABA_OK" && passthroughCount == 2, "Real Qwen OAuth code must pass through to Alibaba")
+}
+
         print("ALL \(qwenPassed) QWENBRIDGE UNIT & LIVE LOOPBACK TLS TESTS PASSED.")
     }
 }
