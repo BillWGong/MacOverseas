@@ -2,8 +2,8 @@ import Darwin
 import Foundation
 import Security
 
-let appVersionString = "1.2.3"
-let appAgent = "MacOverseas/1.2.3 (macOS companion guide)"
+let appVersionString = "1.3.0"
+let appAgent = "MacOverseas/1.3.0 (macOS companion guide)"
 
 // MARK: - Live Background Network Prober (Non-blocking, Serialized DNS, Dual-Verified MITM)
 

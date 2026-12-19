@@ -39,3 +39,24 @@
 - **occurrences**: `["2026-12-17"]`（1/3）
 - **根因**：通过 `opencli twitter search` 在同一分钟内连续发起多次 `SearchTimeline` 请求会被 X 会话配额立即 429 限流（冷却 15～30 分钟）。
 - **防线**：Loop 2 每轮最多只执行 1 次合并关键词的 `twitter search`，巡检间隔保持 ≥ 90 分钟；同时对 `@xiaoyuboi` 主题帖回复优先走 `twitter tweets` + `twitter thread` 路线，并确保 429 时优雅降级不中断主流程。
+
+### L-005 · macOS 提权证书信任与叶私钥加载严禁走无头 `osascript` 或持久化 `System.keychain` ACL
+- **category**: `security-keychain`
+- **status**: `watching`
+- **occurrences**: `["2026-12-18"]`（1/3）
+- **根因**：`osascript ... with administrator privileges` 会剥离 Aqua 图形会话，导致 `security add-trusted-cert -d` 触发 `-60008`（无法交互）；同时 `SecPKCS12Import` 若未设 `kSecImportToMemoryOnly`，会将叶私钥写入 `System.keychain` 并把 ACL 绑定到初版 ad-hoc 二进制 CDHash，覆盖升级 Helper 后 TLS 握手在 BoringSSL 报 `-25308`（`CSSMERR_CSP_NO_USER_INTERACTION`）导致登录直接断连。
+- **防线**：root 提权仅负责写入 `System.keychain` 证书与 `0644` 公开指纹镜像，Admin 信任授权/移除统一在活跃 Aqua GUI 会话调用 `SecTrustSettingsSetTrustSettings` / `RemoveTrustSettings`；守护进程加载 `leaf.p12` 必须启用 macOS 15+ `kSecImportToMemoryOnly` 并持续在 `Tests/QwenBridgeTests.swift` 校验零钥匙串私钥泄漏。
+
+### L-006 · 透明 HTTP/1.1 TLS 转发须规范剥离逐跳头与重复 `Content-Length` 并兼容非标 5xx 报错
+- **category**: `network-relay`
+- **status**: `watching`
+- **occurrences**: `["2026-12-18"]`（1/3）
+- **根因**：透明转发原始请求头时未先过滤 `Content-Length` / `Host` 及逐跳头即追加第二份 `Content-Length`，导致阿里 SLB 按 RFC 7230 §3.3.2 拒绝 OAuth `POST` 报 `HTTP 400`；此外上游网关 `302 Location: http://...` 会导向未监听的 80 端口，Cloudflare 瞬时 502 返回 RFC 7807 JSON / HTML 也会污染 Siri 卡片。
+- **防线**：所有透传必须经过 `QwenDirectPassthrough.buildUpstreamRequest` 与 `rewriteRedirectLocationToHTTPS`，上游 LLM 调用统一走带耗时预算的瞬时 5xx/断连 1 次重试与 RFC 7807 / HTML 解析器，并通过回环单测锁定回归。
+
+### L-007 · 新增提权/外连子系统或重构 UI 后须同轮同步三语 README 披露与清理废弃 UI 死代码
+- **category**: `docs-and-hygiene`
+- **status**: `watching`
+- **occurrences**: `["2026-12-18"]`（1/3）
+- **根因**：功能快速迭代（如 `4×2` 首页改版、快捷键 `⌘8→⌘0`、新增 `QwenBridge` 提权与外连端点）后，容易遗留旧版未引用的 UI 类死代码（如 `Sources/GlassUI.swift` 遗留 6 个旧控件类共 424 行）及 `README.md` / `README.ja.md` 权限边界、外部端点披露与旧快捷键漂移。
+- **防线**：凡引入新提权路径、外部网络端点或改版 UI/快捷键，合并前须同步核对中/日/英三份 README 的权限边界与隐私披露章节（对齐 `AGENTS.md` §1.4），并在 Loop 3 每日巡检中扫描零引用死代码及时清理。

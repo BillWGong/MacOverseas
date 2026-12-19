@@ -2,9 +2,12 @@
 
 All notable changes to **Mac解锁助手（MacOverseas）** are documented in this file.
 
-## [Unreleased] - 2026-12-18
+## [1.3.0] - 2026-12-18
 
 ### 更新内容
+- **正式发布 `v1.3.0`（build 8）大版本：清理 424 行废弃 `GlassUI` 旧控件、补齐三语 README 千问桥接权限与隐私披露并移除临时发版预告**：
+  - 将 `Info.plist` 与 `Sources/NetworkProber.swift` 升级至 `1.3.0`（build `8`），同步三语 `README` 与网页指南版本徽章、下载链接与校验命令，移除 `README.md` / `README.ja.md` 顶部临时 27.3 预告横幅及 `README.en.md` `*(Upcoming)*` 标注，修正两处旧 `⌘8` 快捷键笔误为 `⌘0`，并在权限与网络隐私披露中完整列出千问桥接目录、限定 CA 与外连边界。
+  - 合入 Loop 3 巡检清理成果：移除 `Sources/GlassUI.swift` 中 6 个零引用旧控件类共 424 行死代码，并同步更新 `.agent/LESSONS.md`（L-005 / L-006 / L-007）。
 - **自下一公开版本起将本仓库原创代码协议升级为 `GNU General Public License v3.0 (GPL-3.0)`（防闭源套壳与商业中转植入，同步补齐 App Bundle 内 `NOTICE-QwenBridge.txt` 归属文件）**：
   - 将根目录 `LICENSE` 替换为 FSF 官方标准 GNU GPL-3.0 文本，同步更新 `Info.plist` 版权声明、「关于与开源致谢」三语文案、`docs/index.html` 页脚及三语 `README`（`README.md` / `README.en.md` / `README.ja.md`）徽章与许可说明；明确历史已发布的 `v1.2.3` 及更早版本仍保留原 MIT 协议，内置 `enableMacosAI` 继续沿用原 Apache-2.0（与 GPL-3.0 单向兼容）。
   - 在三语 `README` 致谢区补充 `SirilLM/siri-llm`（MIT）千问 SSE 协议兼容参考，并在 `build.sh` 组装 `.app` 时同步打包 `Helper/NOTICE-QwenBridge.txt` 至 `Contents/Resources/`。
@@ -69,6 +72,7 @@ All notable changes to **Mac解锁助手（MacOverseas）** are documented in th
 - **中/日文项目主页顶部新增 macOS 27.3 测试与即将发版提示**：在 `README.md` 与 `README.ja.md` 顶部醒目位置添加 GitHub `[!NOTE]` 公告横幅，说明作者正在测试 macOS 27.3 相关功能并即将发布新版本。
 
 ### 修改内容
+- `Info.plist`、`Sources/NetworkProber.swift`、`Sources/GlassUI.swift`、`.agent/LESSONS.md`、`README.md`、`README.en.md`、`README.ja.md`、`docs/index.html`、`CHANGELOG.md`：升级版本号至 `1.3.0`（build `8`）、清理 424 行未使用 `GlassUI` 死代码、同步三语 README 千问桥接权限/隐私披露与 v1.3.0 下载链接并记录 L-005～L-007 错题本复盘。
 - `LICENSE`、`Info.plist`、`build.sh`（`HIGH-RISK`）、`Sources/main.swift`、`README.md`、`README.en.md`、`README.ja.md`、`docs/index.html`：替换根目录 `LICENSE` 为标准 GNU GPL-3.0 全文，更新 `Info.plist` 版权字段、关于弹窗三语文案、三语 README 徽章与致谢许可段落及网页指南页脚；在 `build.sh` 将 `Helper/NOTICE-QwenBridge.txt` 同 `LICENSE` 一并打入 `.app/Contents/Resources/`。
 - `Helper/QwenBridgeProtocol.swift`、`Helper/QwenBridgeServer.swift`、`Tests/QwenBridgeTests.swift`（`HIGH-RISK`）：新增 OAuth 路径与前缀常量、`QwenLocalOAuthStore`（单次随机码 10 分钟 TTL）、`QwenLocalOAuth`（本地 JWT/Refresh Token 构造、严格 `apple-chatgpt://authorize/callback` 校验、HTML 转义与 `Content-Security-Policy` 双选页、内部 Cookie 剥离）、`QwenBridgeOrchestrator.handleOAuthRequest` 全链路处理（`authorize` / `macoverseas-local-complete` / `macoverseas-upstream-start` / `token` / `me` / `revoke`），并新增第 9 项全链路回环 TLS 单测。
 - `Sources/main.swift`、`Sources/CompanionCore.swift`：在不增加界面高度与控件的前提下，精炼千问开启引导三语文案提示双模式登录。
@@ -118,6 +122,7 @@ All notable changes to **Mac解锁助手（MacOverseas）** are documented in th
 - 放在 `<div align="center">` 首屏主视觉之前采用 GitHub 原生 `[!NOTE]` 提示框，确保桌面端与移动端均首屏直见、兼容深浅色模式，且不破坏居中头图排版结构。
 
 ### 验证方式
+- 升级至 `v1.3.0`（build 8）并清理 424 行 `GlassUI` 死代码后，执行完整 `bash Tools/package.sh /tmp/MacOverseas-release-1.3.0`（内含全量 `build.sh` 零 `sudo` 单测与 Universal 2 编译验签 + Finder DMG 布局）：23/23 `CompanionCore` 单测、9/9 `QwenBridge` 单测与回环 TLS 测试、全套三语 Launchpad UI 回归单测全部通过，并生成 `MacOverseas-1.3.0-macOS-Universal.dmg`（`c5247efb...`）、`MacOverseas-1.3.0-macOS-Universal.zip`（`55eb6a91...`）与 `MacOverseas-1.3.0-SHA256.txt`。
 - 替换 `GPL-3.0` 与补齐 `NOTICE-QwenBridge.txt` 打包后，再次运行全量零 `sudo` `bash build.sh /tmp/MacOverseas-verify.app`：23/23 `CompanionCore` 单测、9/9 `QwenBridge` 单测与回环 TLS 测试、三语 Launchpad UI 单测及 Universal 2 验签全部通过，并核验 `.app/Contents/Resources/LICENSE` 为 `GNU GENERAL PUBLIC LICENSE Version 3` 且含 `NOTICE-QwenBridge.txt`。
 - 运行全量 `bash build.sh /tmp/MacOverseas-verify.app`（全程零 `sudo`，未修改宿主机系统配置）：
   - `rules.json` 同步无漂移，23/23 `CompanionCore` 与 Swift↔JS 一致性单测通过；
