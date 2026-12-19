@@ -1099,12 +1099,42 @@ final class QwenBridgeOrchestrator {
 
             if didStream {
                 let finalMemoryText = capturedStreamed.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !finalMemoryText.isEmpty {
-                    sessions.remember(sessionID: sessionID, messages: fullMessages + [QwenMessage(role: "assistant", parts: [.text(finalMemoryText)])])
-                }
                 let summary = (parsed.feature == .vision)
                     ? QwenProtocol.deriveVisionSummary(from: finalMemoryText)
                     : QwenProtocol.deriveSummary(from: fullMessages)
+                if canDraw, let drawCall = reply.toolCalls.first(where: { $0.name == "generate_image" }) {
+                    // Models often emit a short preamble before calling generate_image; keep the already-streamed
+                    // text item and append the generated-image items to the same response instead of dropping the call.
+                    do {
+                        let prepared = try generateImageForToolCall(
+                            drawCall,
+                            replyText: reply.text,
+                            fullMessages: fullMessages,
+                            config: cfg
+                        )
+                        sessions.remember(sessionID: sessionID, messages: fullMessages + [QwenMessage(role: "assistant", parts: [.text(prepared.caption), .imageRef(id: prepared.stored.id, mime: prepared.stored.mime)])])
+                        let tail = sseStream.closingFramesWithAppendedImage(
+                            trailingMembers: QwenProtocol.siriTextTrailingMembers(summary: summary),
+                            citations: reply.citations,
+                            imageURL: prepared.stored.url,
+                            width: prepared.stored.width,
+                            height: prepared.stored.height,
+                            prompt: prepared.prompt,
+                            caption: prepared.caption,
+                            summary: QwenProtocol.deriveSummary(from: fullMessages)
+                        )
+                        writeChunk(Data(tail.utf8))
+                        return
+                    } catch {
+                        let suffix = sseStream.deltaFrame(forTextChunk: "\n\n画图失败：\(error.localizedDescription)")
+                            + sseStream.closingFrames(trailingMembers: QwenProtocol.siriTextTrailingMembers(summary: "画图失败"), citations: reply.citations)
+                        writeChunk(Data(suffix.utf8))
+                        return
+                    }
+                }
+                if !finalMemoryText.isEmpty {
+                    sessions.remember(sessionID: sessionID, messages: fullMessages + [QwenMessage(role: "assistant", parts: [.text(finalMemoryText)])])
+                }
                 let tail = sseStream.closingFrames(
                     trailingMembers: QwenProtocol.siriTextTrailingMembers(summary: summary),
                     citations: reply.citations
@@ -1270,6 +1300,33 @@ final class QwenBridgeOrchestrator {
         }
     }
 
+    private enum QwenImageToolError: LocalizedError {
+        case unsupportedImage
+
+        var errorDescription: String? {
+            "返回的图片格式不受支持或体积超过限制（仅支持 PNG / JPEG / WebP）。"
+        }
+    }
+
+    private func generateImageForToolCall(
+        _ call: QwenToolCall,
+        replyText: String,
+        fullMessages: [QwenMessage],
+        config cfg: QwenBridgeConfig
+    ) throws -> (prompt: String, caption: String, stored: QwenStoredImage) {
+        let prompt = ((call.arguments["prompt"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
+            ?? QwenProtocol.deriveUserText(from: fullMessages)
+        let caption = ((call.arguments["caption"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
+            ?? (replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? prompt : replyText.trimmingCharacters(in: .whitespacesAndNewlines))
+        let useRefs = (call.arguments["use_input_images"] as? Bool) ?? false
+        let refImages = useRefs ? collectReferenceImages(from: fullMessages) : []
+        let rawBytes = try imageExecutor(cfg, prompt, refImages)
+        guard let stored = images.store(data: rawBytes) else {
+            throw QwenImageToolError.unsupportedImage
+        }
+        return (prompt, caption, stored)
+    }
+
     private func handleImageToolCall(
         _ call: QwenToolCall,
         replyText: String,
@@ -1279,39 +1336,31 @@ final class QwenBridgeOrchestrator {
         resumed: Bool,
         continueURL: String
     ) -> QwenHTTPResponse {
-        let prompt = ((call.arguments["prompt"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
-            ?? QwenProtocol.deriveUserText(from: fullMessages)
-        let caption = ((call.arguments["caption"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
-            ?? (replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? prompt : replyText.trimmingCharacters(in: .whitespacesAndNewlines))
-        let useRefs = (call.arguments["use_input_images"] as? Bool) ?? false
-        let refImages = useRefs ? collectReferenceImages(from: fullMessages) : []
-
         do {
-            let rawBytes = try imageExecutor(cfg, prompt, refImages)
-            guard let stored = images.store(data: rawBytes) else {
-                let errSSE = QwenProtocol.buildSiriTextSSE(
-                    answer: "画图失败：返回的图片格式不受支持或体积超过限制（仅支持 PNG / JPEG / WebP）。",
-                    summary: "画图失败",
-                    continueURL: continueURL,
-                    sessionID: sessionID,
-                    resumed: resumed
-                )
-                return .sse(errSSE)
-            }
-            let assistantParts: [QwenMessagePart] = [.text(caption), .imageRef(id: stored.id, mime: stored.mime)]
+            let prepared = try generateImageForToolCall(call, replyText: replyText, fullMessages: fullMessages, config: cfg)
+            let assistantParts: [QwenMessagePart] = [.text(prepared.caption), .imageRef(id: prepared.stored.id, mime: prepared.stored.mime)]
             sessions.remember(sessionID: sessionID, messages: fullMessages + [QwenMessage(role: "assistant", parts: assistantParts)])
             let sse = QwenProtocol.buildSiriImageSSE(
-                imageURL: stored.url,
-                width: stored.width,
-                height: stored.height,
-                prompt: prompt,
-                caption: caption,
+                imageURL: prepared.stored.url,
+                width: prepared.stored.width,
+                height: prepared.stored.height,
+                prompt: prepared.prompt,
+                caption: prepared.caption,
                 summary: QwenProtocol.deriveSummary(from: fullMessages),
                 continueURL: continueURL,
                 sessionID: sessionID,
                 resumed: resumed
             )
             return .sse(sse)
+        } catch QwenImageToolError.unsupportedImage {
+            let errSSE = QwenProtocol.buildSiriTextSSE(
+                answer: "画图失败：返回的图片格式不受支持或体积超过限制（仅支持 PNG / JPEG / WebP）。",
+                summary: "画图失败",
+                continueURL: continueURL,
+                sessionID: sessionID,
+                resumed: resumed
+            )
+            return .sse(errSSE)
         } catch {
             let errSSE = QwenProtocol.buildSiriTextSSE(
                 answer: "画图失败：\n\(error.localizedDescription)",

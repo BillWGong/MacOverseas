@@ -826,6 +826,15 @@ qTest("7. Real-time streaming SSE, LiveTextFilter <think> stripping, tool-call d
         config: liveCfg,
         streamingChatExecutor: { _, _, messages, allowImg, _, onDelta in
             let lastText = messages.last?.parts.compactMap(\.textValue).joined(separator: " ") ?? ""
+            if allowImg && lastText.contains("先聊再出图") {
+                onDelta("好的，")
+                onDelta("这就为你出图。")
+                return QwenLLMReply(
+                    text: "好的，这就为你出图。",
+                    toolCalls: [QwenToolCall(name: "generate_image", arguments: ["prompt": "blue sky", "caption": "已画好蓝天"])],
+                    citations: []
+                )
+            }
             if allowImg && lastText.contains("画图") {
                 return QwenLLMReply(
                     text: "",
@@ -859,6 +868,33 @@ qTest("7. Real-time streaming SSE, LiveTextFilter <think> stripping, tool-call d
     let dRes = try runLiveTLSRequest(port: streamServer.boundPort, sniHost: "prod-yabuli.qianwen.com", caCert: loadedCACert, rawHTTPRequest: dReq)
     let dSSE = String(decoding: dRes.body, as: UTF8.self)
     qExpect(dRes.statusCode == 200 && dSSE.contains("image_generator_image") && dSSE.contains("已画好蓝天"), "streaming orchestrator must still handle generate_image tool calls cleanly when 0 text deltas flushed")
+
+    // (e) Preamble text streamed before generate_image must not drop the tool call: text item + appended image items in one response
+    let pBody = #"{"input":[{"type":"message","message":{"role":"user","content":"先聊再出图：蓝天"}}]}"#
+    let pReq = "POST /v1/sessions/responses HTTP/1.1\r\nHost: prod-yabuli.qianwen.com\r\nContent-Length: \(pBody.utf8.count)\r\n\r\n\(pBody)"
+    let pRes = try runLiveTLSRequest(port: streamServer.boundPort, sniHost: "prod-yabuli.qianwen.com", caCert: loadedCACert, rawHTTPRequest: pReq)
+    let pSSE = String(decoding: pRes.body, as: UTF8.self)
+    qExpect(pRes.statusCode == 200 && pSSE.contains("这就为你出图") && pSSE.contains("image_generator_call") && pSSE.contains("image_generator_image") && pSSE.contains("已画好蓝天"), "preamble text before generate_image must keep both streamed text and appended image items (got \(pSSE.prefix(200)))")
+    let pURLRegex = try NSRegularExpression(pattern: #"https://yabuli-sh-prod\.oss-cn-shanghai\.aliyuncs\.com(/yabuli/image-generation/prod/final/siri-llm/[0-9a-f]+\.png)"#)
+    let nsPSSE = pSSE as NSString
+    let pMatch = pURLRegex.firstMatch(in: pSSE, range: NSRange(location: 0, length: nsPSSE.length))
+    qExpect(pMatch != nil, "appended image items must expose the hosted image URL")
+    if let pMatch {
+        let pHostedPath = nsPSSE.substring(with: pMatch.range(at: 1))
+        let pGetReq = "GET \(pHostedPath) HTTP/1.1\r\nHost: yabuli-sh-prod.oss-cn-shanghai.aliyuncs.com\r\n\r\n"
+        let pGetRes = try runLiveTLSRequest(port: streamServer.boundPort, sniHost: "yabuli-sh-prod.oss-cn-shanghai.aliyuncs.com", caCert: loadedCACert, rawHTTPRequest: pGetReq)
+        qExpect(pGetRes.statusCode == 200 && pGetRes.body == samplePNG1x1, "appended image must be hosted and retrievable")
+    }
+    var doneOutputCount = -1
+    if let doneLine = pSSE.components(separatedBy: "\n").first(where: { $0.hasPrefix("data: ") && $0.contains("\"session.response.done\"") }),
+       let payload = try? JSONSerialization.jsonObject(with: Data(doneLine.dropFirst(6).utf8)) as? [String: Any],
+       let done = payload["session.response.done"] as? [String: Any],
+       let choices = done["choices"] as? [[String: Any]],
+       let output = choices.first?["output"] as? [[String: Any]] {
+        doneOutputCount = output.count
+        qExpect(output.count == 3 && (output[1]["type"] as? String) == "image_generator_call" && (output[2]["type"] as? String) == "message", "completed response must keep the streamed text item and append image call/message items")
+    }
+    qExpect(doneOutputCount == 3, "session.response.done must include all 3 items (got \(doneOutputCount))")
 }
 
 // MARK: - 8. Cloudflare RFC 7807 / HTML Error Formatting & Transient 502/503/504 Auto-Retry

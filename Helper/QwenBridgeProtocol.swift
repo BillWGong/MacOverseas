@@ -1188,7 +1188,7 @@ enum QwenProtocol {
             ])
         }
 
-        mutating func closingFrames(trailingMembers: String, citations: [QwenURLCitation]) -> String {
+        private mutating func finishTextItem(trailingMembers: String, citations: [QwenURLCitation]) -> (frames: String, item: [String: Any]) {
             var out = ""
             let tail = (started ? "" : jsonHead) + "\"" + trailingMembers + "}"
             started = true
@@ -1235,13 +1235,46 @@ enum QwenProtocol {
                 "item": msg,
                 "index": 0,
             ])
+            return (out, msg)
+        }
+
+        mutating func closingFrames(trailingMembers: String, citations: [QwenURLCitation]) -> String {
+            let finished = finishTextItem(trailingMembers: trailingMembers, citations: citations)
+            return finished.frames + QwenProtocol.closingSSE(
+                sessionID: sessionID,
+                responseID: responseID,
+                choiceID: choiceID,
+                continueURL: continueURL,
+                output: [finished.item],
+                model: model,
+                nowSec: nowSec
+            )
+        }
+
+        /// Closes the streamed text item, appends the generated-image items (index 1 = image_generator_call, index 2 = image message),
+        /// and completes the response. Used when the model streamed preamble text before calling `generate_image`.
+        mutating func closingFramesWithAppendedImage(
+            trailingMembers: String,
+            citations: [QwenURLCitation],
+            imageURL: String,
+            width: Int,
+            height: Int,
+            prompt: String,
+            caption: String,
+            summary: String
+        ) -> String {
+            let finished = finishTextItem(trailingMembers: trailingMembers, citations: citations)
+            let call = QwenProtocol.imageCallFrames(itemIndex: 1, imageURL: imageURL, prompt: prompt)
+            let payloadJSON = QwenProtocol.jsonString(["content": caption, "suggestions": ["", "", ""], "summary": summary])
+            let message = QwenProtocol.imageMessageFrames(itemIndex: 2, imageURL: imageURL, width: width, height: height, prompt: prompt, payloadJSON: payloadJSON)
+            var out = finished.frames + call.frames + message.frames
             out += QwenProtocol.closingSSE(
                 sessionID: sessionID,
                 responseID: responseID,
                 choiceID: choiceID,
                 continueURL: continueURL,
-                output: [msg],
-                model: model,
+                output: [finished.item, call.item, message.item],
+                model: QwenBridgeConstants.siriImageModelID,
                 nowSec: nowSec
             )
             return out
@@ -1279,6 +1312,50 @@ enum QwenProtocol {
         return out
     }
 
+    private static func imageCallItem(status: String, images: [[String: Any]] = [], promptStr: String = "", toolName: String? = nil) -> [String: Any] {
+        var inner: [String: Any] = ["status": status, "images": images, "prompt": promptStr]
+        if let toolName { inner["tool_name"] = toolName }
+        return ["type": "image_generator_call", "image_generator_call": inner]
+    }
+
+    /// Frames for one completed `image_generator_call` item at `itemIndex`.
+    private static func imageCallFrames(itemIndex: Int, imageURL: String, prompt: String) -> (frames: String, item: [String: Any]) {
+        let finishedCall = imageCallItem(status: "completed", images: [["url": imageURL]], promptStr: prompt, toolName: "image_generator")
+        var out = ""
+        out += sseFrame(event: "session.response.choices[].items[].added", payload: ["choice_index": 0, "item": imageCallItem(status: "completed"), "index": itemIndex])
+        out += sseFrame(event: "session.response.choices[].items[].image_generator_call.in_progress", payload: ["item_index": itemIndex, "choice_index": 0, "item": imageCallItem(status: "in_progress")])
+        out += sseFrame(event: "session.response.choices[].items[].image_generator_call.prompt.done", payload: ["item_index": itemIndex, "choice_index": 0, "prompt": prompt])
+        out += sseFrame(event: "session.response.choices[].items[].image_generator_call.generating", payload: ["item_index": itemIndex, "choice_index": 0, "item": imageCallItem(status: "generating", promptStr: prompt)])
+        out += sseFrame(event: "session.response.choices[].items[].image_generator_call.images[].added", payload: ["item_index": itemIndex, "image": ["url": imageURL], "choice_index": 0, "index": 0])
+        out += sseFrame(event: "session.response.choices[].items[].image_generator_call.completed", payload: ["item_index": itemIndex, "choice_index": 0, "item": finishedCall])
+        out += sseFrame(event: "session.response.choices[].items[].done", payload: ["choice_index": 0, "item": finishedCall, "index": itemIndex])
+        return (out, finishedCall)
+    }
+
+    /// Frames for one `message` item carrying the generated image + structured text payload at `itemIndex`.
+    private static func imageMessageFrames(itemIndex: Int, imageURL: String, width: Int, height: Int, prompt: String, payloadJSON: String) -> (frames: String, item: [String: Any]) {
+        let imageObj: [String: Any] = [
+            "type": "image_generator_image",
+            "image_generator_image": [
+                "width": width,
+                "height": height,
+                "prompt": prompt,
+                "url": imageURL,
+            ],
+        ]
+        let msg = messageItem(content: [imageObj, textPart(payloadJSON)])
+        var out = ""
+        out += sseFrame(event: "session.response.choices[].items[].added", payload: ["choice_index": 0, "item": messageItem(content: []), "index": itemIndex])
+        out += sseFrame(event: "session.response.choices[].items[].message.content[].added", payload: ["item_index": itemIndex, "choice_index": 0, "index": 0, "content": imageObj])
+        out += sseFrame(event: "session.response.choices[].items[].message.content[].done", payload: ["item_index": itemIndex, "choice_index": 0, "index": 0, "content": imageObj])
+        out += sseFrame(event: "session.response.choices[].items[].message.content[].added", payload: ["item_index": itemIndex, "choice_index": 0, "index": 1, "content": textPart("")])
+        out += sseFrame(event: "session.response.choices[].items[].message.content[].text.value.delta", payload: ["item_index": itemIndex, "choice_index": 0, "content_index": 1, "delta": payloadJSON])
+        out += sseFrame(event: "session.response.choices[].items[].message.content[].text.value.done", payload: ["item_index": itemIndex, "choice_index": 0, "content_index": 1, "value": payloadJSON])
+        out += sseFrame(event: "session.response.choices[].items[].message.content[].done", payload: ["item_index": itemIndex, "choice_index": 0, "index": 1, "content": textPart(payloadJSON)])
+        out += sseFrame(event: "session.response.choices[].items[].done", payload: ["choice_index": 0, "item": msg, "index": itemIndex])
+        return (out, msg)
+    }
+
     static func buildSiriImageSSE(
         imageURL: String,
         width: Int,
@@ -1293,43 +1370,14 @@ enum QwenProtocol {
     ) -> String {
         let responseID = "resp_" + UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
         let choiceID = "choice_" + UUID().uuidString.lowercased()
-
-        func callItem(status: String, images: [[String: Any]] = [], promptStr: String = "", toolName: String? = nil) -> [String: Any] {
-            var inner: [String: Any] = ["status": status, "images": images, "prompt": promptStr]
-            if let toolName { inner["tool_name"] = toolName }
-            return ["type": "image_generator_call", "image_generator_call": inner]
-        }
-
-        let finishedCall = callItem(status: "completed", images: [["url": imageURL]], promptStr: prompt, toolName: "image_generator")
-        let imageObj: [String: Any] = [
-            "type": "image_generator_image",
-            "image_generator_image": [
-                "width": width,
-                "height": height,
-                "prompt": prompt,
-                "url": imageURL,
-            ],
-        ]
         let payloadJSON = jsonString(["content": caption, "suggestions": ["", "", ""], "summary": summary])
-        let msg = messageItem(content: [imageObj, textPart(payloadJSON)])
+        let call = imageCallFrames(itemIndex: 0, imageURL: imageURL, prompt: prompt)
+        let message = imageMessageFrames(itemIndex: 1, imageURL: imageURL, width: width, height: height, prompt: prompt, payloadJSON: payloadJSON)
 
         var out = openingSSE(sessionID: sessionID, resumed: resumed, responseID: responseID, choiceID: choiceID, continueURL: continueURL, nowSec: nowSec)
-        out += sseFrame(event: "session.response.choices[].items[].added", payload: ["choice_index": 0, "item": callItem(status: "completed"), "index": 0])
-        out += sseFrame(event: "session.response.choices[].items[].image_generator_call.in_progress", payload: ["item_index": 0, "choice_index": 0, "item": callItem(status: "in_progress")])
-        out += sseFrame(event: "session.response.choices[].items[].image_generator_call.prompt.done", payload: ["item_index": 0, "choice_index": 0, "prompt": prompt])
-        out += sseFrame(event: "session.response.choices[].items[].image_generator_call.generating", payload: ["item_index": 0, "choice_index": 0, "item": callItem(status: "generating", promptStr: prompt)])
-        out += sseFrame(event: "session.response.choices[].items[].image_generator_call.images[].added", payload: ["item_index": 0, "image": ["url": imageURL], "choice_index": 0, "index": 0])
-        out += sseFrame(event: "session.response.choices[].items[].image_generator_call.completed", payload: ["item_index": 0, "choice_index": 0, "item": finishedCall])
-        out += sseFrame(event: "session.response.choices[].items[].done", payload: ["choice_index": 0, "item": finishedCall, "index": 0])
-        out += sseFrame(event: "session.response.choices[].items[].added", payload: ["choice_index": 0, "item": messageItem(content: []), "index": 1])
-        out += sseFrame(event: "session.response.choices[].items[].message.content[].added", payload: ["item_index": 1, "choice_index": 0, "index": 0, "content": imageObj])
-        out += sseFrame(event: "session.response.choices[].items[].message.content[].done", payload: ["item_index": 1, "choice_index": 0, "index": 0, "content": imageObj])
-        out += sseFrame(event: "session.response.choices[].items[].message.content[].added", payload: ["item_index": 1, "choice_index": 0, "index": 1, "content": textPart("")])
-        out += sseFrame(event: "session.response.choices[].items[].message.content[].text.value.delta", payload: ["item_index": 1, "choice_index": 0, "content_index": 1, "delta": payloadJSON])
-        out += sseFrame(event: "session.response.choices[].items[].message.content[].text.value.done", payload: ["item_index": 1, "choice_index": 0, "content_index": 1, "value": payloadJSON])
-        out += sseFrame(event: "session.response.choices[].items[].message.content[].done", payload: ["item_index": 1, "choice_index": 0, "index": 1, "content": textPart(payloadJSON)])
-        out += sseFrame(event: "session.response.choices[].items[].done", payload: ["choice_index": 0, "item": msg, "index": 1])
-        out += closingSSE(sessionID: sessionID, responseID: responseID, choiceID: choiceID, continueURL: continueURL, output: [finishedCall, msg], model: QwenBridgeConstants.siriImageModelID, nowSec: nowSec)
+        out += call.frames
+        out += message.frames
+        out += closingSSE(sessionID: sessionID, responseID: responseID, choiceID: choiceID, continueURL: continueURL, output: [call.item, message.item], model: QwenBridgeConstants.siriImageModelID, nowSec: nowSec)
         return out
     }
 }
